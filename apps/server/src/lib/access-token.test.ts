@@ -7,7 +7,7 @@ const now = new Date('2026-10-18T05:00:00Z');
 describe('access tokens', () => {
   it('round-trips subject and role', async () => {
     const { token, expiresAt } = await signAccessToken(
-      { sub: 'u1', role: 'EMPLOYEE' },
+      { sub: 'u1', role: 'EMPLOYEE', tokenVersion: 3 },
       SECRET,
       now,
       15,
@@ -16,24 +16,50 @@ describe('access tokens', () => {
     expect(await verifyAccessToken(token, SECRET, now)).toEqual({
       sub: 'u1',
       role: 'EMPLOYEE',
+      tokenVersion: 3,
       expiresAt,
     });
   });
 
+  it('a token without a valid sign-in version is refused', async () => {
+    const { token } = await signAccessToken(
+      { sub: 'u1', role: 'OWNER', tokenVersion: -1 },
+      SECRET,
+      now,
+      15,
+    );
+    expect(await verifyAccessToken(token, SECRET, now)).toBeNull();
+  });
+
   it('rejects an expired token', async () => {
-    const { token } = await signAccessToken({ sub: 'u1', role: 'OWNER' }, SECRET, now, 15);
+    const { token } = await signAccessToken(
+      { sub: 'u1', role: 'OWNER', tokenVersion: 0 },
+      SECRET,
+      now,
+      15,
+    );
     expect(
       await verifyAccessToken(token, SECRET, new Date(now.getTime() + 16 * 60_000)),
     ).toBeNull();
   });
 
   it('rejects a token signed with another secret', async () => {
-    const { token } = await signAccessToken({ sub: 'u1', role: 'OWNER' }, 'y'.repeat(48), now, 15);
+    const { token } = await signAccessToken(
+      { sub: 'u1', role: 'OWNER', tokenVersion: 0 },
+      'y'.repeat(48),
+      now,
+      15,
+    );
     expect(await verifyAccessToken(token, SECRET, now)).toBeNull();
   });
 
   it('rejects a token whose role was edited', async () => {
-    const { token } = await signAccessToken({ sub: 'u1', role: 'EMPLOYEE' }, SECRET, now, 15);
+    const { token } = await signAccessToken(
+      { sub: 'u1', role: 'EMPLOYEE', tokenVersion: 3 },
+      SECRET,
+      now,
+      15,
+    );
     const [header, , signature] = token.split('.');
     const forged = Buffer.from(
       JSON.stringify({ sub: 'u1', role: 'OWNER', iss: 'lk-workforce' }),

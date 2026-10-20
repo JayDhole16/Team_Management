@@ -52,8 +52,12 @@ export interface AppEvents {
    *  idle alert). The live tracker recomputes and emits `status:changed` if it changed. */
   'presence:changed': { userId: string };
   'status:changed': { userId: string; status: LiveStatus; agentRunning: boolean; at: string };
-  /** Their open sockets are closed at once. */
-  'employee:deactivated': { userId: string };
+  /** The employee's open session started or ended (web, agent, auto-close, replayed heartbeats).
+   *  Their own browser tabs refresh the timer at once (`session:changed` to `user:<id>`). */
+  'session:changed': { userId: string; at: string };
+  /** Every login of this user ended (password reset, token reuse, deactivation): their open
+   *  sockets are closed at once, owner sockets included. */
+  'user:signed-out': { userId: string };
 }
 
 export interface EventBus {

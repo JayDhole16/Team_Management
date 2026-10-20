@@ -1,11 +1,14 @@
-// Draws the app icons (a white key on blue) as PNGs for the installable owner dashboard (PWA).
+// Draws the app icons (a white key on blue) as PNGs for the installable owner dashboard (PWA)
+// and the desktop agent (app icon, tray icon, and the black macOS menu-bar "template" icon).
 // Run once after changing the design: node scripts/generate-icons.mjs
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 
-const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'web', 'public');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const out = join(root, 'apps', 'web', 'public');
+const agentAssets = join(root, 'apps', 'agent', 'assets');
 const BLUE = [29, 78, 216];
 const WHITE = [255, 255, 255];
 
@@ -41,23 +44,30 @@ function colour(x, y, inset) {
   return BLUE;
 }
 
-function png(size, inset) {
-  const raw = Buffer.alloc((size * 3 + 1) * size);
+/**
+ * `template`: black key on a transparent background (RGBA). macOS tints menu-bar "template"
+ * images to match a light or dark menu bar.
+ */
+function png(size, inset, template = false) {
+  const channels = template ? 4 : 3;
+  const raw = Buffer.alloc((size * channels + 1) * size);
   for (let y = 0; y < size; y += 1) {
-    raw[y * (size * 3 + 1)] = 0;
+    raw[y * (size * channels + 1)] = 0;
     for (let x = 0; x < size; x += 1) {
-      const [r, g, b] = colour((x + 0.5) / size, (y + 0.5) / size, inset);
-      const i = y * (size * 3 + 1) + 1 + x * 3;
-      raw[i] = r;
-      raw[i + 1] = g;
-      raw[i + 2] = b;
+      const c = colour((x + 0.5) / size, (y + 0.5) / size, inset);
+      const i = y * (size * channels + 1) + 1 + x * channels;
+      if (template) {
+        raw[i + 3] = c === WHITE ? 255 : 0; // r, g, b stay 0 (black)
+      } else {
+        [raw[i], raw[i + 1], raw[i + 2]] = c;
+      }
     }
   }
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
   ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // RGB
+  ihdr[9] = template ? 6 : 2; // RGBA : RGB
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', ihdr),
@@ -74,4 +84,16 @@ for (const [name, size, inset] of [
 ]) {
   writeFileSync(join(out, name), png(size, inset));
   console.log(`wrote ${name}`);
+}
+
+mkdirSync(agentAssets, { recursive: true });
+for (const [name, size, inset, template] of [
+  ['icon.png', 512, 0.05, false],
+  ['tray.png', 16, 0, false],
+  ['tray@2x.png', 32, 0, false],
+  ['trayTemplate.png', 16, -0.1, true],
+  ['trayTemplate@2x.png', 32, -0.1, true],
+]) {
+  writeFileSync(join(agentAssets, name), png(size, inset, template));
+  console.log(`wrote agent/${name}`);
 }

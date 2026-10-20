@@ -1,5 +1,7 @@
 import {
+  DeviceViewSchema,
   EmployeeSchema,
+  type DeviceView,
   type Employee,
   type EmployeeListQuery,
   type EmployeePatchBody,
@@ -22,3 +24,7 @@ export const deactivateEmployee = (id: string): Promise<Employee> =>
 
 export const reactivateEmployee = (id: string): Promise<Employee> =>
   apiPost(`/employees/${encodeURIComponent(id)}/reactivate`, EmployeeSchema);
+
+/** The employee's desktop agents (owner, "Device info"). */
+export const listEmployeeDevices = (id: string): Promise<DeviceView[]> =>
+  apiGet(`/employees/${encodeURIComponent(id)}/devices`, z.array(DeviceViewSchema));

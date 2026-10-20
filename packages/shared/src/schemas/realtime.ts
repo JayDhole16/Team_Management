@@ -57,6 +57,9 @@ export const AlertStoredEventSchema = z.object({ alertId: IdSchema, at: z.iso.da
 /** To the employee only. Not the previous assignee (decided in Phase 5). */
 export const TaskAssignedEventSchema = z.object({ taskId: IdSchema, at: z.iso.datetime() });
 
+/** To the employee: their work session started or stopped somewhere (web or desktop agent). */
+export const SessionChangedEventSchema = z.object({ at: z.iso.datetime() });
+
 export const OwnerSocketEvents = {
   'status:changed': StatusChangedEventSchema,
   'idle:alert': IdleAlertEventSchema,
@@ -70,6 +73,7 @@ export const OwnerSocketEvents = {
 
 export const EmployeeSocketEvents = {
   'task:assigned': TaskAssignedEventSchema,
+  'session:changed': SessionChangedEventSchema,
 } as const;
 
 export type OwnerSocketEventMap = {

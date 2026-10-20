@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import type { AgentViewState } from '../shared/ipc-contract';
+import { formatClock, formatDuration, sessionSeconds } from '../shared/timer';
+import { buildTrayModel, type TrayItem } from './tray-model';
+
+const NOW = Date.parse('2026-10-20T06:15:00.000Z');
+
+const base: AgentViewState = {
+  screen: 'home',
+  agentVersion: '0.8.0',
+  serverUrl: 'http://localhost:4000',
+  connection: 'online',
+  employeeName: 'Rahul Sharma',
+  session: { startedAt: '2026-10-20T04:00:00.000Z' },
+  serverOffsetMs: 0,
+  queued: 0,
+  busy: false,
+  message: null,
+  startPrompt: false,
+};
+
+const labels = (items: TrayItem[]) =>
+  items.map((i) =>
+    i.kind === 'separator' ? '---' : i.kind === 'action' ? `[${i.label}]` : i.label,
+  );
+const action = (items: TrayItem[], id: string) =>
+  items.find((i) => i.kind === 'action' && i.id === id);
+
+describe('timer helpers', () => {
+  it('formats durations and clocks', () => {
+    expect(formatDuration(0)).toBe('0m');
+    expect(formatDuration(14 * 60 + 59)).toBe('14m');
+    expect(formatDuration(2 * 3600 + 5 * 60)).toBe('2h 05m');
+    expect(formatClock(2 * 3600 + 5 * 60 + 9)).toBe('2:05:09');
+  });
+
+  it('uses the server clock, like the web timer', () => {
+    expect(sessionSeconds(base, NOW)).toBe(8100);
+    // This laptop is 60 s behind the server.
+    expect(sessionSeconds({ ...base, serverOffsetMs: 60_000 }, NOW)).toBe(8160);
+    expect(sessionSeconds({ ...base, session: null }, NOW)).toBeNull();
+  });
+});
+
+describe('tray menu', () => {
+  it('working: timer in the menu bar, status line, Stop session', () => {
+    const model = buildTrayModel(base, NOW, { devMenu: false });
+    expect(model.title).toBe('2h 15m');
+    expect(model.tooltip).toBe('Leaders Key Agent · Working 2h 15m');
+    expect(labels(model.items)).toEqual([
+      'Connected · Working 2h 15m',
+      'Rahul Sharma',
+      'Restricted mode: off',
+      '---',
+      '[Stop session (break)]',
+      '---',
+      '[Show window]',
+      '[Open dashboard]',
+      '[Sign out]',
+      '---',
+      'Version 0.8.0',
+      '[Quit Leaders Key Agent]',
+    ]);
+  });
+
+  it('on break: Start work', () => {
+    const model = buildTrayModel({ ...base, session: null }, NOW, { devMenu: false });
+    expect(model.title).toBe('On break');
+    expect(action(model.items, 'start')).toMatchObject({ label: 'Start work', enabled: true });
+    expect(action(model.items, 'stop')).toBeUndefined();
+  });
+
+  it('offline: shows the waiting heartbeats and disables Start/Stop', () => {
+    const model = buildTrayModel({ ...base, connection: 'offline', queued: 4 }, NOW, {
+      devMenu: false,
+    });
+    expect(model.items[0]).toEqual({
+      kind: 'label',
+      label: 'Offline (4 waiting) · Working 2h 15m',
+    });
+    expect(action(model.items, 'stop')).toMatchObject({ enabled: false });
+  });
+
+  it('not signed in: no session actions, no Sign out; dev menu adds Test beep', () => {
+    const model = buildTrayModel({ ...base, screen: 'login', session: null }, NOW, {
+      devMenu: true,
+    });
+    expect(model.title).toBe('');
+    expect(model.items[0]).toEqual({ kind: 'label', label: 'Not signed in' });
+    expect(action(model.items, 'signOut')).toBeUndefined();
+    expect(action(model.items, 'start')).toBeUndefined();
+    expect(action(model.items, 'testBeep')).toBeDefined();
+  });
+});

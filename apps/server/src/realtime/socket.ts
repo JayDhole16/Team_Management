@@ -55,7 +55,8 @@ const MAX_CLIENT_MESSAGE_BYTES = 4096;
  * Every failure gives the same UNAUTHORIZED error. Rooms: `owner`, `user:<id>`.
  *
  * - A socket is closed when its access token expires; the web app reconnects with a fresh one.
- * - Deactivating an employee closes their sockets at once.
+ * - Deactivating an employee, or any sign-out everywhere (password reset, token reuse), closes
+ *   their sockets at once.
  * - Only ids, names and server-written messages are sent: never task or update text, emails
  *   or phone numbers.
  */
@@ -89,6 +90,7 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
       if (!claims) return unauthorized();
       const user = await ctx.data.repos.users.findById(claims.sub);
       if (!user || user.status !== 'ACTIVE') return unauthorized();
+      if (claims.tokenVersion !== user.tokenVersion) return unauthorized();
       socket.data.userId = user.id;
       socket.data.expiresAt = claims.expiresAt;
       await socket.join(user.role === 'OWNER' ? OWNER_ROOM : userRoom(user.id));
@@ -96,6 +98,7 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
       // socket, so look again now that it is in the room.
       const again = await ctx.data.repos.users.findById(user.id);
       if (again?.status !== 'ACTIVE') return unauthorized();
+      if (claims.tokenVersion !== again.tokenVersion) return unauthorized();
       next();
     })().catch(() => unauthorized());
   });
@@ -158,9 +161,19 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
     ctx.bus.on('task:assigned', (e) =>
       io.to(userRoom(e.assigneeId)).emit('task:assigned', { taskId: e.taskId, at: e.at }),
     ),
-    ctx.bus.on('employee:deactivated', ({ userId }) =>
-      io.in(userRoom(userId)).disconnectSockets(true),
+    // Their own tabs refresh the timer (the web tab or the desktop agent changed the session).
+    ctx.bus.on('session:changed', (e) =>
+      io.to(userRoom(e.userId)).emit('session:changed', { at: e.at }),
     ),
+    // Sign-out everywhere (also sent on deactivation): owner sockets are not in a user room, so
+    // match on the socket's user.
+    ctx.bus.on('user:signed-out', ({ userId }) => {
+      ctx.background.spawn('close signed-out sockets', async () => {
+        for (const s of await io.local.fetchSockets()) {
+          if (s.data.userId === userId) s.disconnect(true);
+        }
+      });
+    }),
   ];
 
   // Before the HTTP server closes: open websockets would otherwise keep `app.close()` waiting.

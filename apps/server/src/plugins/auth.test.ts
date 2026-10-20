@@ -50,6 +50,7 @@ describe('RBAC on every route', () => {
         'DELETE /api/v1/codes/:id',
         'GET /api/v1/employees',
         'GET /api/v1/employees/:id',
+        'GET /api/v1/employees/:id/devices',
         'PATCH /api/v1/employees/:id',
         'POST /api/v1/employees/:id/deactivate',
         'POST /api/v1/employees/:id/reactivate',
@@ -147,6 +148,8 @@ describe('RBAC on every route', () => {
         'POST /api/v1/updates',
         'GET /api/v1/updates/mine',
         'POST /api/v1/agent/idle-event',
+        'GET /api/v1/agent/config',
+        'POST /api/v1/agent/logout',
       ]),
     );
     for (const route of employeeOnly) {

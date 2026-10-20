@@ -244,6 +244,63 @@ describe('Socket.IO realtime', () => {
     expect(await closed).toBe('io server disconnect');
   });
 
+  it('sends session:changed to the employee only, when their session starts or stops', async () => {
+    const emp = open(employee.accessToken);
+    const owner = open(employee.ownerToken);
+    await Promise.all([connected(emp), connected(owner)]);
+    const ownerGot = record(owner);
+    const started = next<Record<string, unknown>>(emp, 'session:changed');
+    await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/sessions/start',
+      headers: bearer(employee.accessToken),
+    });
+    expect(Object.keys(await started)).toEqual(['at']);
+    const stopped = next(emp, 'session:changed');
+    await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/sessions/stop',
+      headers: bearer(employee.accessToken),
+    });
+    await stopped;
+    expect(ownerGot).not.toContain('session:changed');
+  });
+
+  it('a password reset closes the employee sockets and refuses the old token', async () => {
+    const emp = open(employee.accessToken);
+    await connected(emp);
+    const closed = disconnected(emp);
+    h.clock.advanceMs(2000);
+    const codeRes = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/codes/password-reset/${employee.userId}`,
+      headers: bearer(employee.ownerToken),
+    });
+    const { code } = codeRes.json<{ data: { code: string } }>().data;
+    await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/password-reset/complete',
+      payload: { email: employee.email, code, newPassword: 'Brand-New-Secret-77' },
+    });
+    expect(await closed).toBe('io server disconnect');
+    expect(await refused(open(employee.accessToken))).toBe(SOCKET_UNAUTHORIZED);
+  });
+
+  it('a sign-out everywhere also closes owner sockets', async () => {
+    const owner = open(employee.ownerToken);
+    await connected(owner);
+    const me = await h.app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+      headers: bearer(employee.ownerToken),
+    });
+    const closed = disconnected(owner);
+    h.app.serviceContext.bus.emit('user:signed-out', {
+      userId: me.json<{ data: { id: string } }>().data.id,
+    });
+    expect(await closed).toBe('io server disconnect');
+  });
+
   it('closes a socket when its access token expires', async () => {
     // The token has 15 min; connect 200 ms before it ends.
     h.clock.advanceMs(15 * 60_000 - 200);

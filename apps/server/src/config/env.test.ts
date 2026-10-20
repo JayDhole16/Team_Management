@@ -22,7 +22,19 @@ describe('parseEnv', () => {
       TRUST_PROXY: false,
       SESSION_AUTOCLOSE_AFTER_SEC: 180,
       SESSION_NO_HEARTBEAT_MAX_HOURS: 12,
+      HEARTBEAT_INTERVAL_SEC: 30,
+      DEVICE_TOKEN_TTL_DAYS: 30,
+      AGENT_MIN_VERSION: '0.0.0',
     });
+  });
+
+  it('checks the desktop agent settings', () => {
+    expect(parseEnv({ ...base, AGENT_MIN_VERSION: '1.4.0' }).AGENT_MIN_VERSION).toBe('1.4.0');
+    expect(() => parseEnv({ ...base, AGENT_MIN_VERSION: 'latest' })).toThrow(/AGENT_MIN_VERSION/);
+    // Above 60 s the owner would see "agent not running" (90 s) between two heartbeats.
+    expect(() => parseEnv({ ...base, HEARTBEAT_INTERVAL_SEC: '90' })).toThrow(
+      /HEARTBEAT_INTERVAL_SEC/,
+    );
   });
 
   it('coerces numbers and boolean flags', () => {

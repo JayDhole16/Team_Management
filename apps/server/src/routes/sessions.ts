@@ -10,11 +10,14 @@ import {
 } from '../services/session.service';
 
 export function registerSessionRoutes(app: FastifyInstance, ctx: ServiceContext) {
-  // Only employees track time; the owner gets 403.
-  const employee = { config: { auth: ['EMPLOYEE'] as const } };
+  // Only employees track time; the owner gets 403. The web app uses its access token, the
+  // desktop agent its device token (same session either way).
+  const employee = { config: { auth: ['EMPLOYEE'] as const, device: true } };
 
   app.post('/api/v1/sessions/start', employee, async (request) => {
-    return { data: await startSession(ctx, currentUser(request).id) };
+    return {
+      data: await startSession(ctx, currentUser(request).id, request.authDevice?.id ?? null),
+    };
   });
 
   app.post('/api/v1/sessions/stop', employee, async (request) => {
@@ -25,9 +28,8 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: ServiceContext)
     return { data: await currentSession(ctx, currentUser(request).id) };
   });
 
-  // Uses the normal access token until agent device tokens arrive (Phase 8).
   app.post('/api/v1/agent/heartbeat', employee, async (request) => {
     const body = HeartbeatBatchBodySchema.parse(request.body);
-    return { data: await recordHeartbeats(ctx, currentUser(request).id, body) };
+    return { data: await recordHeartbeats(ctx, currentUser(request), body) };
   });
 }

@@ -1,0 +1,17 @@
+/**
+ * Channel names only (no imports), so the sandboxed preload script stays tiny. The payload
+ * schemas live in ipc-contract.ts and are checked by the main process.
+ */
+export const IPC = {
+  getState: 'agent:get-state',
+  /** main -> renderer, whenever the state changes. */
+  state: 'agent:state',
+  acceptConsent: 'agent:accept-consent',
+  login: 'agent:login',
+  startSession: 'agent:start-session',
+  stopSession: 'agent:stop-session',
+  dismissStartPrompt: 'agent:dismiss-start-prompt',
+  openDashboard: 'agent:open-dashboard',
+  signOut: 'agent:sign-out',
+  backToLogin: 'agent:back-to-login',
+} as const;

@@ -1,0 +1,48 @@
+import { CONSENT_VERSION } from '@lk/shared';
+import { ipcMain, type IpcMainInvokeEvent } from 'electron';
+import type { z } from 'zod';
+import type { AgentCore } from '../sync/agent-core';
+import {
+  AcceptConsentInputSchema,
+  IPC,
+  LoginInputSchema,
+  NoInputSchema,
+} from '../shared/ipc-contract';
+import { isOwnPage } from './window';
+
+/**
+ * Handlers for the channels in ipc-contract.ts. Only our own page may call them, and every
+ * payload is checked before it reaches the agent core. Passwords pass through to the server
+ * once and are never stored or logged.
+ */
+export function registerIpc(core: AgentCore, actions: { openDashboard: () => void }): void {
+  function handle<S extends z.ZodType>(
+    channel: string,
+    schema: S,
+    run: (input: z.infer<S>) => unknown,
+  ) {
+    ipcMain.handle(channel, async (event: IpcMainInvokeEvent, payload: unknown) => {
+      if (!isOwnPage(event.senderFrame?.url)) throw new Error('Refused: unknown sender');
+      const input = schema.safeParse(payload);
+      if (!input.success) throw new Error('Refused: invalid input');
+      await run(input.data);
+    });
+  }
+
+  ipcMain.handle(IPC.getState, (event) => {
+    if (!isOwnPage(event.senderFrame?.url)) throw new Error('Refused: unknown sender');
+    return core.getState();
+  });
+  // Only the consent text this build shows can be accepted.
+  handle(IPC.acceptConsent, AcceptConsentInputSchema, (input) => {
+    if (input.version !== CONSENT_VERSION) throw new Error('Refused: unknown consent version');
+    return core.acceptConsent(CONSENT_VERSION);
+  });
+  handle(IPC.login, LoginInputSchema, (input) => core.login(input));
+  handle(IPC.startSession, NoInputSchema, () => core.startSession());
+  handle(IPC.stopSession, NoInputSchema, () => core.stopSession());
+  handle(IPC.dismissStartPrompt, NoInputSchema, () => core.dismissStartPrompt());
+  handle(IPC.openDashboard, NoInputSchema, () => actions.openDashboard());
+  handle(IPC.signOut, NoInputSchema, () => core.signOut());
+  handle(IPC.backToLogin, NoInputSchema, () => core.backToLogin());
+}

@@ -2,7 +2,7 @@ import type { Db } from './index';
 
 export function createRefreshTokenRepository(db: Db) {
   return {
-    create: (data: { userId: string; tokenHash: string; expiresAt: Date }) =>
+    create: (data: { userId: string; tokenHash: string; tokenVersion: number; expiresAt: Date }) =>
       db.refreshToken.create({ data }),
 
     findByHash: (tokenHash: string) => db.refreshToken.findUnique({ where: { tokenHash } }),

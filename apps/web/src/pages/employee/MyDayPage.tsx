@@ -120,8 +120,8 @@ export function MyDayPage() {
         </div>
         {working && !agentOk && (
           <p className="mt-3 text-xs text-gray-600">
-            The desktop agent is not available yet. Your time is still counted while this session is
-            open.
+            The desktop agent is not running on your computer. Start Leaders Key Agent so your time
+            is tracked.
           </p>
         )}
       </Card>

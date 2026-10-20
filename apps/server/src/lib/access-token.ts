@@ -7,6 +7,8 @@ const ISSUER = 'lk-workforce';
 export interface AccessTokenClaims {
   sub: string;
   role: UserRole;
+  /** The user's sign-in version (`users.token_version`) when the token was issued. */
+  tokenVersion: number;
 }
 
 function key(secret: string) {
@@ -21,7 +23,7 @@ export async function signAccessToken(
 ): Promise<{ token: string; expiresAt: Date }> {
   const iat = Math.floor(now.getTime() / 1000);
   const exp = iat + ttlMinutes * 60;
-  const token = await new SignJWT({ role: claims.role })
+  const token = await new SignJWT({ role: claims.role, tv: claims.tokenVersion })
     .setProtectedHeader({ alg: ALG })
     .setSubject(claims.sub)
     .setIssuer(ISSUER)
@@ -51,7 +53,14 @@ export async function verifyAccessToken(
     if (typeof payload.sub !== 'string') return null;
     if (payload.role !== 'OWNER' && payload.role !== 'EMPLOYEE') return null;
     if (typeof payload.exp !== 'number') return null;
-    return { sub: payload.sub, role: payload.role, expiresAt: new Date(payload.exp * 1000) };
+    const tv = payload.tv;
+    if (typeof tv !== 'number' || !Number.isInteger(tv) || tv < 0) return null;
+    return {
+      sub: payload.sub,
+      role: payload.role,
+      tokenVersion: tv,
+      expiresAt: new Date(payload.exp * 1000),
+    };
   } catch {
     return null;
   }

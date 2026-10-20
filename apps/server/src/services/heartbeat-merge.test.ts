@@ -126,6 +126,24 @@ describe('planHeartbeatMerge', () => {
     expect(p.gaps).toEqual([{ sessionId: 'a', fromAt: ago(1200), toAt: ago(1110) }]);
   });
 
+  it('closes an open session silent past the threshold before a wake-up heartbeat (no sleep counted)', () => {
+    // Last heartbeat 200 s ago (> 180 s), the auto-close job has not run yet.
+    const p = plan([open(3600, 200)], [0]);
+    expect(p.attach).toEqual([]);
+    expect(p.ignored).toBe(1);
+    expect(p.sessionUpdates.get('open')).toEqual({
+      endedAt: ago(200),
+      endReason: 'AUTO_CLOSED',
+      lastHeartbeatAt: ago(200),
+    });
+  });
+
+  it('a replayed offline queue with no long silence still attaches to the open session', () => {
+    const p = plan([open(3600, 200)], [170, 140, 110, 80, 50, 20]);
+    expect(p.attach).toHaveLength(6);
+    expect(p.sessionUpdates.get('open')?.endedAt).toBeNull();
+  });
+
   it('processes an unsorted batch in time order', () => {
     const p = plan([closed('a', 3600, 600, 'AUTO_CLOSED')], [0, 450, 570, 300, 150]);
     expect(p.ignored).toBe(0);

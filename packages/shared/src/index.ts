@@ -1,3 +1,4 @@
+export * from './schemas/agent';
 export * from './schemas/ai';
 export * from './schemas/alerts';
 export * from './schemas/api';

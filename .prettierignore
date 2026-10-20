@@ -10,3 +10,4 @@ docs
 *.md
 playwright-report
 test-results
+release

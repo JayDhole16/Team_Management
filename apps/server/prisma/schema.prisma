@@ -115,6 +115,10 @@ model User {
   createdAt             DateTime    @default(now()) @map("created_at")
   updatedAt             DateTime    @updatedAt @map("updated_at")
   deactivatedAt         DateTime?   @map("deactivated_at")
+  /// Sign-in version. Every access, refresh and device token carries the value it was issued
+  /// with; "sign out everywhere" (password reset, token reuse, deactivation) adds 1, so every
+  /// older token stops working at once, including ones issued while the reset was running.
+  tokenVersion          Int         @default(0) @map("token_version")
 
   jobRole         JobRole?           @relation(fields: [jobRoleId], references: [id])
   devices         Device[]
@@ -151,19 +155,32 @@ model JobRole {
   @@map("job_roles")
 }
 
+/// A desktop agent install, signed in as one employee (ARCHITECTURE section 13).
 model Device {
   id           String     @id @default(uuid()) @db.Uuid
   userId       String     @map("user_id") @db.Uuid
+  /// Random id the agent created on first run.
+  installId    String     @map("install_id") @db.Uuid
+  /// macos | windows
   os           String
+  osVersion    String?    @map("os_version")
   hostname     String
   agentVersion String     @map("agent_version")
+  /// The employee's device mode when the agent signed in (the user row is the source of truth).
   mode         DeviceMode
+  /// HMAC-SHA256 of the device token (keyed with REFRESH_TOKEN_SECRET). Null once signed out.
+  tokenHash    String?    @unique @map("token_hash")
+  /// The user's tokenVersion at sign-in; the token is refused once that changes.
+  tokenVersion Int        @default(0) @map("token_version")
+  /// Signed out, deactivated, password reset or token reuse.
+  revokedAt    DateTime?  @map("revoked_at")
   lastSeenAt   DateTime?  @map("last_seen_at")
   createdAt    DateTime   @default(now()) @map("created_at")
 
   user         User          @relation(fields: [userId], references: [id])
   workSessions WorkSession[]
 
+  @@unique([userId, installId])
   @@index([userId])
   @@map("devices")
 }
@@ -201,13 +218,15 @@ model AccessCode {
 }
 
 model RefreshToken {
-  id        String    @id @default(uuid()) @db.Uuid
-  userId    String    @map("user_id") @db.Uuid
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
   /// HMAC-SHA256 of the token (keyed with REFRESH_TOKEN_SECRET).
-  tokenHash String    @unique @map("token_hash")
-  expiresAt DateTime  @map("expires_at")
-  revokedAt DateTime? @map("revoked_at")
-  createdAt DateTime  @default(now()) @map("created_at")
+  tokenHash    String    @unique @map("token_hash")
+  /// The user's tokenVersion when it was issued; refused once that changes.
+  tokenVersion Int       @default(0) @map("token_version")
+  expiresAt    DateTime  @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id])
 

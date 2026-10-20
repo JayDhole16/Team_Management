@@ -123,7 +123,7 @@ describe('work sessions and heartbeats', () => {
     await post('/api/v1/sessions/stop');
     h.clock.advanceMs(30_000);
     const onBreak = await heartbeat([h.clock.now()]);
-    expect(onBreak).toEqual({ accepted: 0, ignored: 1, session: null });
+    expect(onBreak).toMatchObject({ accepted: 0, ignored: 1, session: null });
   });
 
   it('auto-closes a session at its last heartbeat when the agent goes silent', async () => {
@@ -227,6 +227,36 @@ describe('work sessions and heartbeats', () => {
     expect(row).toMatchObject({ endReason: 'DEACTIVATED', endedAt: h.clock.now() });
   });
 
+  it('session:changed is announced exactly when the open session starts or ends', async () => {
+    const count = () => h.events.sessionChanged.filter((e) => e.userId === userId).length;
+    await start();
+    expect(count()).toBe(1);
+    await start(); // idempotent: nothing new
+    h.clock.advanceMs(30_000);
+    await heartbeat([h.clock.now()]); // a heartbeat on the open session
+    expect(count()).toBe(1);
+
+    await post('/api/v1/sessions/stop');
+    await post('/api/v1/sessions/stop'); // nothing open
+    expect(count()).toBe(2);
+
+    await start();
+    h.clock.advanceMs(30_000);
+    await heartbeat([h.clock.now()]);
+    const lastLive = h.clock.now();
+    h.clock.advanceMinutes(4);
+    await autoClose();
+    expect(count()).toBe(4);
+
+    // Replayed heartbeats reopen it.
+    await heartbeat([secondsAfter(lastLive, 30), secondsAfter(lastLive, 60)]);
+    expect(count()).toBe(5);
+    expect(h.events.sessionChanged.at(-1)).toEqual({
+      userId,
+      at: h.clock.now().toISOString(),
+    });
+  });
+
   it('logout closes the open session', async () => {
     const login = await h.app.inject({
       method: 'POST',
@@ -245,5 +275,6 @@ describe('work sessions and heartbeats', () => {
     expect(res.statusCode).toBe(200);
     const [row] = await rows();
     expect(row).toMatchObject({ endReason: 'LOGOUT', endedAt: h.clock.now() });
+    expect(h.events.sessionChanged.filter((e) => e.userId === userId)).toHaveLength(2);
   });
 });

@@ -13,6 +13,7 @@ export default defineConfig([
     'apps/server/src/generated/**',
     '**/playwright-report/**',
     '**/test-results/**',
+    'apps/agent/release/**',
   ]),
   js.configs.recommended,
   tseslint.configs.strict,
@@ -29,7 +30,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['apps/web/**/*.{ts,tsx}'],
+    files: ['apps/web/**/*.{ts,tsx}', 'apps/agent/src/renderer/**/*.{ts,tsx}'],
     languageOptions: {
       globals: { ...globals.browser },
     },

@@ -1,17 +1,36 @@
 {
   "name": "agent",
-  "version": "0.0.0",
+  "productName": "Leaders Key Agent",
+  "version": "0.8.0",
   "private": true,
+  "description": "Leaders Key desktop agent (Electron): time tracking, heartbeats, tray timer.",
+  "author": "Leaders Key",
   "type": "module",
-  "description": "Desktop agent (Electron). Placeholder until Phase 8.",
+  "main": "dist/main/index.cjs",
   "scripts": {
-    "dev": "tsx src/main/index.ts",
-    "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "dev": "node scripts/dev.mjs",
+    "build": "vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts && vite build --config vite.renderer.config.ts",
+    "start": "electron .",
+    "package": "node scripts/check-pack-env.mjs && pnpm build && electron-builder --dir",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.renderer.json",
+    "test": "vitest run",
+    "test:e2e": "pnpm build && playwright test"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
-    "tsx": "^4.23.15",
-    "vitest": "^5.0.5"
+    "@lk/shared": "workspace:*",
+    "@playwright/test": "^1.64.1",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "electron": "44.9.1",
+    "electron-builder": "^26.15.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.3",
+    "vite": "^8.3.4",
+    "vitest": "^5.0.5",
+    "zod": "^4.6.7"
   }
 }

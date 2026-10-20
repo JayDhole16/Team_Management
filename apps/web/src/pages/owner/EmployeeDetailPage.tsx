@@ -16,6 +16,7 @@ import { createPasswordResetCode, revokeCode } from '../../api/codes';
 import {
   deactivateEmployee,
   getEmployee,
+  listEmployeeDevices,
   reactivateEmployee,
   updateEmployee,
 } from '../../api/employees';
@@ -43,7 +44,7 @@ import {
   Spinner,
 } from '../../components/ui';
 import { DEVICE_MODE_LABEL, roleLabel } from '../../lib/labels';
-import { formatDay, formatHours, istMonth } from '../../lib/time';
+import { formatDateTime, formatDay, formatHours, istMonth } from '../../lib/time';
 import { StatusBadge } from './EmployeesPage';
 
 export function EmployeeDetailPage() {
@@ -70,6 +71,7 @@ export function EmployeeDetailPage() {
       <Tasks userId={emp.id} />
       <Updates userId={emp.id} />
       <IdleEvents userId={emp.id} />
+      <Devices userId={emp.id} />
       {emp.status === 'ACTIVE' && <Settings key={emp.id} emp={emp} roles={roles.data ?? []} />}
       <Actions emp={emp} />
     </div>
@@ -170,6 +172,43 @@ function IdleEvents({ userId }: { userId: string }) {
           See all alerts for this employee
         </Link>
       )}
+    </Card>
+  );
+}
+
+const OS_LABEL: Record<string, string> = { macos: 'macOS', windows: 'Windows' };
+
+/** The employee's desktop agents (docs/SCREENS.md, employee page, "Device info"). */
+function Devices({ userId }: { userId: string }) {
+  const devices = useQuery({
+    queryKey: ['employee-devices', userId],
+    queryFn: () => listEmployeeDevices(userId),
+    refetchInterval: 60_000,
+  });
+  return (
+    <Card className="space-y-2">
+      <h2 className="font-semibold">Device info</h2>
+      <ErrorBox error={devices.error} />
+      {devices.data?.length === 0 && (
+        <p className="text-sm text-gray-600">
+          The desktop agent has not been signed in on any computer yet.
+        </p>
+      )}
+      <ul className="space-y-2">
+        {devices.data?.map((d) => (
+          <li key={d.id} className="rounded-md border border-gray-200 p-3 text-sm">
+            <p className="font-medium break-words">
+              {d.hostname} · {OS_LABEL[d.os] ?? d.os}
+              {d.osVersion ? ` ${d.osVersion}` : ''}
+            </p>
+            <p className="text-gray-600">
+              Agent {d.agentVersion} ·{' '}
+              {d.lastSeenAt ? `last seen ${formatDateTime(d.lastSeenAt)}` : 'never seen'} ·{' '}
+              {d.signedIn ? 'signed in' : 'signed out'}
+            </p>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }

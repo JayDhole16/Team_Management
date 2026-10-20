@@ -4,6 +4,7 @@ import { signAccessToken } from '../lib/access-token';
 import { keyedHash, randomToken } from '../lib/crypto';
 import { AppError, rateLimited } from '../lib/errors';
 import { burnPasswordCheck, verifyPassword } from '../lib/passwords';
+import type { Repos } from '../repositories';
 import type { ServiceContext } from './context';
 import { toMe } from './mappers';
 import { closeOpenSession } from './session.service';
@@ -29,13 +30,16 @@ async function issueSession(ctx: ServiceContext, user: User): Promise<IssuedSess
   const refreshTokenExpiresAt = new Date(
     now.getTime() + ctx.env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60_000,
   );
+  // `user` was read before the password check / refresh: if a sign-out everywhere ran
+  // meanwhile, these tokens carry the old version and are refused.
   await ctx.data.repos.refreshTokens.create({
     userId: user.id,
     tokenHash: keyedHash(ctx.env.REFRESH_TOKEN_SECRET, refreshToken),
+    tokenVersion: user.tokenVersion,
     expiresAt: refreshTokenExpiresAt,
   });
   const access = await signAccessToken(
-    { sub: user.id, role: user.role },
+    { sub: user.id, role: user.role, tokenVersion: user.tokenVersion },
     ctx.env.JWT_SECRET,
     now,
     ctx.env.ACCESS_TOKEN_TTL_MIN,
@@ -49,10 +53,26 @@ async function issueSession(ctx: ServiceContext, user: User): Promise<IssuedSess
   };
 }
 
-export async function login(
+/**
+ * Ends every login of a user: web refresh tokens, desktop agent device tokens and access
+ * tokens. The sign-in version goes up by one, so every token issued before, or still being
+ * issued while this runs, is refused. Call inside a transaction; after the commit emit
+ * `user:signed-out` so their sockets close too.
+ */
+export async function signOutEverywhere(repos: Repos, userId: string, now: Date): Promise<void> {
+  await repos.users.update(userId, { tokenVersion: { increment: 1 } });
+  await repos.refreshTokens.revokeAllForUser(userId, now);
+  await repos.devices.revokeAllForUser(userId, now);
+}
+
+/**
+ * Email + password check shared by the web and the desktop agent login: the IP and account
+ * limiters, the same error for an unknown email and a wrong password, the account-lock alert.
+ */
+export async function verifyCredentials(
   ctx: ServiceContext,
   input: LoginBody & { ip: string },
-): Promise<IssuedSession> {
+): Promise<User> {
   const { login: byIp, loginAccount: byAccount } = ctx.limiters;
   if (byIp.isBlocked(input.ip) || byAccount.isBlocked(input.email)) throw rateLimited();
 
@@ -82,8 +102,14 @@ export async function login(
   }
   // Only after the correct password, so this does not reveal which emails exist.
   if (user.status !== 'ACTIVE') throw accountDeactivated();
+  return user;
+}
 
-  return issueSession(ctx, user);
+export async function login(
+  ctx: ServiceContext,
+  input: LoginBody & { ip: string },
+): Promise<IssuedSession> {
+  return issueSession(ctx, await verifyCredentials(ctx, input));
 }
 
 /** Rotates the refresh token: the old one stops working, a new one is issued. */
@@ -97,13 +123,16 @@ export async function refresh(ctx: ServiceContext, refreshToken: string): Promis
 
   if (stored.revokedAt) {
     // A revoked token being reused means it may have been stolen: end every session.
-    await repos.refreshTokens.revokeAllForUser(stored.userId, now);
-    await repos.audit.record({
-      action: 'auth.refresh_token_reuse',
-      entity: 'user',
-      entityId: stored.userId,
-      at: now,
+    await ctx.data.transaction(async (tx) => {
+      await signOutEverywhere(tx, stored.userId, now);
+      await tx.audit.record({
+        action: 'auth.refresh_token_reuse',
+        entity: 'user',
+        entityId: stored.userId,
+        at: now,
+      });
     });
+    ctx.bus.emit('user:signed-out', { userId: stored.userId });
     ctx.bus.emit('security:alert', {
       kind: 'REFRESH_TOKEN_REUSE',
       message: 'An old login token was reused. All sessions of that user were signed out.',
@@ -115,6 +144,8 @@ export async function refresh(ctx: ServiceContext, refreshToken: string): Promis
 
   const user = await repos.users.findById(stored.userId);
   if (!user || user.status !== 'ACTIVE') throw invalidRefresh();
+  // Issued before a sign-out everywhere that did not reach this row yet.
+  if (stored.tokenVersion !== user.tokenVersion) throw invalidRefresh();
   return issueSession(ctx, user);
 }
 
@@ -128,7 +159,10 @@ export async function logout(ctx: ServiceContext, refreshToken: string | undefin
   // Only a still-valid login ends the work session (an old cookie just gets cleared).
   const revoked = await ctx.data.repos.refreshTokens.revoke(stored.id, now);
   if (revoked === 1 && stored.expiresAt > now) {
-    await ctx.data.transaction((repos) => closeOpenSession(repos, stored.userId, now, 'LOGOUT'));
+    const closed = await ctx.data.transaction((repos) =>
+      closeOpenSession(repos, stored.userId, now, 'LOGOUT'),
+    );
     ctx.bus.emit('presence:changed', { userId: stored.userId });
+    if (closed) ctx.bus.emit('session:changed', { userId: stored.userId, at: now.toISOString() });
   }
 }

@@ -83,6 +83,14 @@ describe('employee realtime effects', () => {
     expect(fx.invalidate).toEqual(['my-tasks']);
     expect(fx.beep).toBe(false);
   });
+
+  it('a session started or stopped elsewhere (desktop agent) refreshes the timer quietly', () => {
+    expect(employeeEffects({ event: 'session:changed', payload: { at: AT } })).toEqual({
+      invalidate: ['my-today', 'my-hours'],
+      toast: null,
+      beep: false,
+    });
+  });
 });
 
 describe('after a reconnect', () => {
@@ -90,6 +98,6 @@ describe('after a reconnect', () => {
     expect(reconnectKeys('OWNER')).toEqual(
       expect.arrayContaining(['live', 'alerts', 'alerts-open', 'updates-unread']),
     );
-    expect(reconnectKeys('EMPLOYEE')).toEqual(['my-tasks']);
+    expect(reconnectKeys('EMPLOYEE')).toEqual(['my-tasks', 'my-today', 'my-hours']);
   });
 });

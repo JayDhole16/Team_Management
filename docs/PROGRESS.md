@@ -12,7 +12,7 @@ Update this at the end of every phase (the `/phase` command does it).
 | 5 | Projects and tasks | done | 2026-10-20 | Projects (AI breakdown or by hand), assign/reassign, direct tasks, owner board, employee My tasks; Playwright on desktop and phone with a fake Ollama. See "Phase 5" below. |
 | 6 | Progress updates | done | 2026-10-20 | Employee Updates page (write, AI preview, send; send without plain text when the AI is offline), owner Updates inbox with unread badge, signed previews. See "Phase 6" below. |
 | 7 | Realtime status and alerts | done | 2026-10-20 | Socket.IO (token auth, owner/user rooms), live status board, beep + toasts, alerts list with acknowledge, PWA + Web Push, agent simulator. See "Phase 7" below. |
-| 8 | Desktop agent core | todo | | |
+| 8 | Desktop agent core | done | 2026-10-20 | Electron agent (consent, sign-in, tray timer, Stop/Start, 30 s heartbeats with a disk queue, config sync, OS layer), device tokens, sign-in version, owner Device info; Playwright drives the real agent. See "Phase 8" below. |
 | 9 | Face scan, idle detection and verification | todo | | |
 | 10 | Restricted mode | todo | | |
 | 11 | Packaging and deployment | todo | | |
@@ -443,6 +443,107 @@ Update this at the end of every phase (the `/phase` command does it).
   - **Quiet idle events:** an idle event beeps, pops up and pushes only when it is happening now: it reached the server within 5 minutes and a work session is open. A late one (agent offline queue) or one outside a session is stored and listed until acknowledged, but quietly, labelled "Reported late by the desktop agent…" or "Reported outside a work session…". The owner's lists refresh through a new socket event `alert:stored`.
 - The real agent (Phase 9) should send AWAY heartbeats while its "Are you there?" prompt is open. An ACTIVE heartbeat after an idle alert shows the employee as Working again.
 
+## Phase 8 — Desktop agent core (done 2026-10-20)
+**Decided with the user (2026-10-20)**
+1. The agent opens by itself (computer start-up, waking from sleep) with no open session: it asks "Start work?" with a Start button. Hours start only on Start. An open session simply continues. Signing in on the agent starts the session (E-1).
+2. Until the Phase 9 idle check, heartbeats say IDLE when there was no keyboard or mouse input for the employee's idle interval, or the screen is locked; otherwise ACTIVE. No beep.
+3. Quitting the agent raises no alert. The owner sees "Agent not running" (~90 s), then Offline when the session auto-closes (~3 min). Tray Quit asks first ("Quitting stops time tracking").
+
+**Built**
+- **Server**
+  - Migrations `20261020140000_agent_devices` and `20261020150000_token_version`:
+    - `devices`: install_id (unique per user), os_version, token_hash, token_version, revoked_at;
+    - `users.token_version` and `refresh_tokens.token_version`.
+  - **Device tokens** (`services/agent.service.ts`, `repositories/device.repository.ts`):
+    - `POST /agent/login` (email, password, consent version, device facts). It uses the web login's limiters and generic error (`verifyCredentials`). Old agents get 426; the owner gets 403 `AGENT_EMPLOYEE_ONLY`. It records the agent's consent if that version is new and is audited.
+    - It returns an `lkd_…` token, stored only as an HMAC. One device row per install; signing in again replaces the token. Sliding expiry: `DEVICE_TOKEN_TTL_DAYS` (30) since last seen.
+  - **Auth plugin:**
+    - A device token works only on routes marked `config.device` (sessions start/stop/current, agent heartbeat/idle-event/config/logout), for an active employee. Startup fails if an owner or public route is marked.
+    - Agents send `x-lk-agent-version`; below `AGENT_MIN_VERSION` they get 426.
+    - Sessions started by the agent record `work_sessions.device_id`; `devices.last_seen_at` is updated at most once a minute.
+  - **Sign-in version (sign out everywhere):** every access, refresh and device token carries the user's `token_version`. A password reset, refresh-token reuse or deactivation adds 1 and revokes the rows, so every older token, including one issued while the reset was running, is refused at once (REST and Socket.IO). Sockets of that user, owner included, are closed (`user:signed-out`). This closes the Phase 1/7 items (access tokens valid 15 min after a reset; security L5).
+  - `GET /agent/config`: name, device mode, idle interval, heartbeat interval (`HEARTBEAT_INTERVAL_SEC`, 30), min version, `configRev`, the open session, server time. Every heartbeat reply carries `configRev`, so an owner change reaches the agent at the next sync (O-7).
+  - `POST /agent/logout` revokes this device and ends the session (LOGOUT).
+  - `GET /employees/:id/devices` (owner).
+  - **`session:changed`** goes to the employee's own sockets when their session really starts or ends: start that created one, stop, logout, agent sign-out, auto-close, replayed heartbeats that reopen one. The web My Day refreshes at once.
+  - Heartbeat merge: an open session silent for longer than the auto-close time (the 30 s job had not closed it yet) is closed at its last heartbeat before a later heartbeat is placed, so a sleep never counts as work.
+- **Agent** (apps/agent, Electron 44, built with Vite into three bundles; no node_modules shipped):
+  - `sync/agent-core.ts`, the controller with no Electron imports (tested with fakes):
+    - first run: consent, then sign-in, then start session and first heartbeat;
+    - later runs and wake: an open session continues, otherwise "Start work?";
+    - every 30 s while working, a heartbeat stamped with the server's clock goes into `queue.json`, then the queue is sent oldest first;
+    - on break, the config is fetched instead, so a Resume on the web shows within 30 s;
+    - a new `configRev` loads the config;
+    - a refused token shows "You were signed out"; 426 shows "Update needed";
+    - Start/Stop need the connection and say so;
+    - all actions run one at a time.
+  - `sync/queue.ts`: disk queue, keeps 12 h minus 5 min, cap 1440, batches of up to 1500, removed only after the server accepted them. A failed disk write keeps it in memory.
+  - `sync/api-client.ts`: no answer, 5xx, 408 and 429 count as "offline": retry, keep the queue. Redirects are refused.
+  - `sync/stores.ts`: the device token via Electron `safeStorage` (Keychain / DPAPI); memory only if the OS cannot encrypt. The random install id and the accepted consent version go to `agent.json`.
+  - `os/`: `OsAdapter` (idle seconds, screen locked, running apps, beep) with macOS, Windows and fake versions.
+    - Idle time and lock state from `powerMonitor`.
+    - Running apps: `/bin/ps` (.app bundles) or `System32\tasklist.exe /v` (windowed processes; window titles are dropped by the parser).
+    - Beep: `/usr/bin/afplay` or PowerShell `SystemSounds`, falling back to `shell.beep()`.
+    - Full program paths only. Running apps and beep are used from Phase 9/10 (a dev-only tray item "Test beep").
+  - `main/`: single-instance lock, tray with timer and menu (`tray-model.ts`, pure), window (React + Tailwind: consent, sign-in, home with timer, Start prompt, signed-out, update needed).
+    - Start at OS login: packaged builds only, hidden in the tray.
+    - Sleep/wake from `powerMonitor`.
+    - macOS: no Dock icon (menu-bar app).
+  - **Security:**
+    - contextIsolation, sandbox and nodeIntegration off.
+    - Typed preload bridge; IPC checks the sender page and Zod-validates every payload.
+    - All permissions denied; navigation, `window.open` and `<webview>` blocked; CSP with own files only (relaxed only for `vite serve`).
+    - The server address is fixed at build time and https-only, except in development and in test builds made with `AGENT_ALLOW_HTTP=1` (localhost or private LAN only).
+    - Packaged builds set Electron fuses: no RunAsNode, no NODE_OPTIONS or inspector, asar only with an integrity check.
+  - Scripts: `pnpm agent:dev` (renderer on :5180, main and preload rebuilt on change, Electron restarted), `pnpm --filter agent package` (unpacked, unsigned test build in `release/`; refuses without `AGENT_SERVER_URL`), `build`, `typecheck`, `test`.
+  - Icons from `scripts/generate-icons.mjs`: app icon, tray icon, black macOS menu-bar template.
+- **Web:** `session:changed` refreshes My Day and My hours; reconnect refreshes them too. The owner's Employee page has "Device info" (computer, OS, agent version, last seen, signed in/out). Updated My Day text when the agent is not running.
+- **Tests**
+  - 358 server in 34 files:
+    - new `agent.test.ts` (20: sign-in, generic error and shared limiter, owner refused, 426, consent, device token only on agent routes, config/configRev after an owner change, logout, sliding expiry, deactivation, password reset, token reuse, sign-in version race, devices list);
+    - heartbeat-merge +2; sessions +1 (`session:changed` emission points); socket +3; env +1; RBAC lists.
+  - 64 shared (new `agent.test.ts`), 108 web (`session:changed` effect).
+  - 59 agent in 9 files: agent-core 22, queue 5, api-client 5, stores 6, tray/timer 6, server URL 5, OS parsers and adapters 5, IPC 3, heartbeat state 2.
+  - Playwright 25 (all pass): new `e2e/agent.spec.ts` (desktop project) builds and starts the real Electron agent against the e2e API:
+    1. consent, sign-in, "Working" and "Agent running" on the web;
+    2. agent Stop → web On break live;
+    3. agent Resume → web Working;
+    4. web Stop → agent On break and web Resume → agent Working, each within one sync;
+    5. agent Sign out → web On break.
+- **Checked live on this Windows laptop** (real agent and API on :4100, throwaway `_e2e` database; run before and again after the review fixes, same result; final run):
+  - API stopped 12:54:10–12:56:12 UTC. The agent showed "Offline · 1…4 waiting", then sent the 4 queued heartbeats with that tick's live one in one batch (same `received_at`).
+  - The database holds 9 heartbeats over 4 minutes, largest step 30.01 s, session still open, no gap flagged.
+  - Agent closed at 12:57:46: Live status showed Working + "Agent not running" 100 s later and OFFLINE 250 s later, with the session AUTO_CLOSED at its last heartbeat (12:57:25.080).
+  - A Windows test build was made with `package` (fuses read back as set). It was not started here: it would register itself at login on this laptop.
+- **Reviews**
+  - security-reviewer: no Critical or High.
+    - Fixed: M1 (second-granular `sessions_valid_after` and refresh/agent-login races → integer sign-in version); L1 (`127.evil.com` counted as localhost); L2 (packaged http, and a test build without a server address); L3 (full program paths); L4 (Electron fuses).
+    - Open: M2, L5, L6, L7 (below).
+  - code-reviewer:
+    - Fixed all three Must-fix: no config after a restart with a queue; no sync timer if the start after sign-in failed; a 500 deleted the queue.
+    - Fixed the Should-fix: server-clock heartbeats; a wake-up heartbeat stretching a session over a sleep; `session:changed` tests; emit only for a new session.
+    - Fixed the Nice-to-haves: empty batch; consent version checked in main; packaged https; My Day text; one socket close on deactivation; queue save errors.
+
+**Deviations from the plan**
+- New beyond ARCHITECTURE §4/§8:
+  - devices `install_id`, `os_version`, `token_hash`, `token_version`, `revoked_at`;
+  - `token_version` on users and refresh tokens (instead of the planned `sessions_valid_after`, which the security review showed was racy);
+  - endpoints `POST /agent/login`, `POST /agent/logout`, `GET /employees/:id/devices`;
+  - socket event `session:changed`;
+  - env `HEARTBEAT_INTERVAL_SEC`, `DEVICE_TOKEN_TTL_DAYS`, `AGENT_MIN_VERSION` (defaults apply; `pnpm env:setup --add-missing` adds them to `.env`).
+- `employee:deactivated` bus event removed; `user:signed-out` does the socket closing.
+- The heartbeat route also still accepts the web access token (used by `pnpm sim:agent`).
+- No camera test on first run (ARCHITECTURE §13.2): the camera arrives in Phase 9, which adds that step.
+- "Agent stopped" event (§13.9) is the status change only (decision 3).
+- The agent's script is `pnpm --filter agent package`, not `pack` (`pnpm pack` is a built-in pnpm command).
+- Dev-only env for an unpackaged run: `LK_AGENT_SERVER_URL`, `LK_AGENT_WEB_URL`, `LK_AGENT_USER_DATA` (the e2e test uses them; packaged builds ignore them).
+- Open for later phases (from the security review):
+  - M2 (before Phase 10): device mode is per employee, not per computer. An employee marked COMPANY_MACBOOK who also signs in on a personal computer gets COMPANY_MACBOOK there too. Phase 10 must only restrict when the mode is COMPANY_MACBOOK and the agent runs on macOS (ARCHITECTURE §9), and should consider an owner-set mode per device. Needs a decision then.
+  - L5 (Phase 12): the owner cannot sign out one lost laptop (only deactivate or reset the password), and there is no cap on devices per employee.
+  - L6 (accepted): the agent reports its own version, and an employee could pull their own token out of the keychain and script heartbeats. Neither is a security control.
+  - L7 (Phase 10): Windows `tasklist /v` reads window titles to know which processes have a window. The parser drops them; keep it that way.
+- Seen while testing: Electron must not inherit `ELECTRON_RUN_AS_NODE`, which VS Code's terminal sets; the dev script and the e2e test remove it.
+
 ## Decisions
 (Record decisions made with the client, e.g. answers to PRD open questions.)
 Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The ones that affect the build:
@@ -465,6 +566,7 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - Q17: GPU PC runs Windows, on during office hours only.
 - Q19: phone push alerts wanted.
 - Q20: "do whatever is best": standard (non-admin) macOS accounts for company MacBook users.
+- Phase 8 (2026-10-20): agent opened by itself without an open session asks "Start work?"; heartbeats IDLE after the idle interval without input or when locked; quitting the agent raises no alert.
 - Phase 7 (2026-10-20): "On break" lasts until midnight IST. Acknowledged alerts are deleted after 6 months. Idle events beep and push only when received within 5 minutes with a work session open; others are stored quietly ("do whichever is best").
 
 ## Manual checks pending
@@ -509,5 +611,10 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - [ ] Phase 7 [SETUP]: for phone push run `pnpm env:setup --add-missing`, set `VAPID_SUBJECT=mailto:<owner email>` in `.env`, restart `pnpm dev`.
 - [ ] Phase 7 [TEST]: on your phone through the tunnel (`LK_TUNNEL=1 pnpm dev`, `cloudflared tunnel --url http://localhost:5173`): the beep works only while the page is open and the phone unlocked; Alerts → "Enable notifications", then close the page and trigger an idle event with the simulator: a notification must arrive. On iPhone: Share → Add to Home Screen first and open the app from the icon. A quick tunnel address changes every run, so a phone subscription only lasts while that tunnel runs; repeat the final check on the deployed site (Phase 11).
 - [x] Phase 7 [DECISION]: acknowledged alerts are deleted 6 months after they happened; late or out-of-session idle events are stored quietly (decided 2026-10-20, see Phase 7).
+- [ ] Phase 8 [SETUP]: optional, `pnpm env:setup --add-missing` adds `HEARTBEAT_INTERVAL_SEC`, `DEVICE_TOKEN_TTL_DAYS`, `AGENT_MIN_VERSION` to `.env` (the defaults apply without them). Restart `pnpm dev` once so it loads the new code (the migrations are already applied to the dev database).
+- [ ] Phase 8 [TEST] on this Windows laptop: `pnpm dev`, then `pnpm agent:dev`. Consent → sign in as a test employee → tray timer. Stop/Resume in the tray and on My Day (same employee in the browser) must match. Close the window (agent stays in the tray), Quit (asks first).
+- [ ] Phase 8 [SETUP] MacBook: clone the repo, `pnpm install`, then on the MacBook `AGENT_SERVER_URL=http://<laptop LAN IP>:4000 AGENT_ALLOW_HTTP=1 pnpm --filter agent package` and open `apps/agent/release/mac*/Leaders Key Agent.app` (right-click → Open the first time; it is unsigned). The laptop's `pnpm dev` must be reachable: allow port 4000 for Private networks in the Windows firewall. Same for a Windows test build (`release/win-unpacked/Leaders Key Agent.exe`).
+- [ ] Phase 8 [TEST] on the MacBook and Windows test builds: approve OS prompts; sleep and wake (the agent must ask "Start work?" if the session ended while asleep); Wi-Fi off for 5 minutes while working (tray says Offline with heartbeats waiting, then Connected; the owner's hours show no hole); shutdown and restart (the agent opens hidden at login and asks "Start work?"); log out of the OS. Check the menu-bar timer and "Device info" on the owner's Employee page.
+- [ ] Phase 8: when done testing, remove the test build from login items (Windows Settings > Apps > Startup; macOS System Settings > General > Login Items) and delete it.
 - [ ] Phase 11 / on-site: on the client's 4 GB RTX 3050, pull qwen3.5:4b, run the eval and check `ollama ps` says 100% GPU. If not, try `ollama pull qwen3.5:2b` (or `OLLAMA_NUM_CTX=3072`) and re-run. Record the final model (PRD Q21).
 - [ ] Phase 11: behind Cloudflare Tunnel, set `TRUST_PROXY=true` and use the real client IP (CF-Connecting-IP); otherwise every request looks like one IP and the per-IP limits act globally.

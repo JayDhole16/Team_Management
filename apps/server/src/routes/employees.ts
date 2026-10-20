@@ -2,6 +2,7 @@ import { EmployeeListQuerySchema, EmployeePatchBodySchema, IdSchema } from '@lk/
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { currentUser } from '../plugins/auth';
+import { listEmployeeDevices } from '../services/agent.service';
 import type { ServiceContext } from '../services/context';
 import {
   deactivateEmployee,
@@ -24,6 +25,11 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: ServiceContext
   app.get('/api/v1/employees/:id', owner, async (request) => {
     const { id } = IdParams.parse(request.params);
     return { data: await getEmployee(ctx, id) };
+  });
+
+  app.get('/api/v1/employees/:id/devices', owner, async (request) => {
+    const { id } = IdParams.parse(request.params);
+    return { data: await listEmployeeDevices(ctx, id) };
   });
 
   app.patch('/api/v1/employees/:id', owner, async (request) => {

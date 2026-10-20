@@ -93,6 +93,7 @@ export async function createHarness(options: HarnessOptions = {}) {
     updates: [] as AppEvents['update:sent'][],
     alertsCreated: [] as AppEvents['alert:created'][],
     statusChanged: [] as AppEvents['status:changed'][],
+    sessionChanged: [] as AppEvents['session:changed'][],
   };
   bus.on('employee:registered', (e) => events.registered.push(e));
   bus.on('security:alert', (e) => events.alerts.push(e));
@@ -101,6 +102,7 @@ export async function createHarness(options: HarnessOptions = {}) {
   bus.on('update:sent', (e) => events.updates.push(e));
   bus.on('alert:created', (e) => events.alertsCreated.push(e));
   bus.on('status:changed', (e) => events.statusChanged.push(e));
+  bus.on('session:changed', (e) => events.sessionChanged.push(e));
   const logs: string[] = [];
   const llm = options.llm ?? mockLlm();
 

@@ -6,6 +6,7 @@ import {
 import { badRequest } from '../lib/errors';
 import { hashPassword } from '../lib/passwords';
 import { hashCode } from './access-code.service';
+import { signOutEverywhere } from './auth.service';
 import { assertCodeAttemptAllowed, failCodeAttempt, type CodeFlow } from './code-attempts';
 import type { ServiceContext } from './context';
 
@@ -45,8 +46,9 @@ export async function completePasswordReset(
     });
     if (!code) return false;
     await repos.users.update(user.id, { passwordHash });
-    // Every existing login ends; the employee signs in again with the new password.
-    await repos.refreshTokens.revokeAllForUser(user.id, now);
+    // Every existing login ends (web, desktop agent, access tokens); the employee signs in
+    // again with the new password.
+    await signOutEverywhere(repos, user.id, now);
     await repos.audit.record({
       actorUserId: user.id,
       action: 'auth.password_reset',
@@ -57,5 +59,6 @@ export async function completePasswordReset(
     });
     return true;
   });
-  if (!done) await failCodeAttempt(ctx, FLOW, input.ip);
+  if (!done) return failCodeAttempt(ctx, FLOW, input.ip);
+  ctx.bus.emit('user:signed-out', { userId: user.id });
 }

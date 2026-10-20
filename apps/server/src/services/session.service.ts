@@ -5,7 +5,9 @@ import type {
   SessionEndReason,
   WorkSession,
 } from '@lk/shared';
+import type { User } from '../generated/prisma/client';
 import { isUniqueViolation, type Repos } from '../repositories';
+import { agentConfigRev } from './agent-config';
 import type { ServiceContext } from './context';
 import { HEARTBEAT_MAX_AGE_MS, planHeartbeatMerge } from './heartbeat-merge';
 import { toWorkSession } from './mappers';
@@ -17,27 +19,39 @@ export const HEARTBEAT_RETENTION_MS = 90 * 24 * 60 * 60_000;
  * E-1 / E-2: starts the employee's session. Idempotent: if one is open it is returned, so
  * calling start twice (two tabs, web + agent) never creates a second open session.
  */
-export async function startSession(ctx: ServiceContext, userId: string): Promise<WorkSession> {
-  const session = await startSessionTx(ctx, userId);
+export async function startSession(
+  ctx: ServiceContext,
+  userId: string,
+  /** Set when the desktop agent starts it (`work_sessions.device_id`). */
+  deviceId: string | null = null,
+): Promise<WorkSession> {
+  const { session, created } = await startSessionTx(ctx, userId, deviceId);
   ctx.bus.emit('presence:changed', { userId });
+  // Start is idempotent (the agent calls it at every sign-in): only a new session is news.
+  if (created) ctx.bus.emit('session:changed', { userId, at: ctx.clock().toISOString() });
   return session;
 }
 
-async function startSessionTx(ctx: ServiceContext, userId: string): Promise<WorkSession> {
+async function startSessionTx(
+  ctx: ServiceContext,
+  userId: string,
+  deviceId: string | null,
+): Promise<{ session: WorkSession; created: boolean }> {
   const now = ctx.clock();
   try {
     return await ctx.data.transaction(async (repos) => {
       await repos.sessions.lockUser(userId);
       const open = await repos.sessions.findOpen(userId);
-      if (open) return toWorkSession(open);
-      return toWorkSession(await repos.sessions.create({ userId, startedAt: now }));
+      if (open) return { session: toWorkSession(open), created: false };
+      const session = await repos.sessions.create({ userId, startedAt: now, deviceId });
+      return { session: toWorkSession(session), created: true };
     });
   } catch (err) {
     // The lock serialises starts; the partial unique index is the last line of defence.
     if (!isUniqueViolation(err)) throw err;
     const open = await ctx.data.repos.sessions.findOpen(userId);
     if (!open) throw err;
-    return toWorkSession(open);
+    return { session: toWorkSession(open), created: false };
   }
 }
 
@@ -69,6 +83,7 @@ export async function stopSession(
     closeOpenSession(repos, userId, now, reason),
   );
   ctx.bus.emit('presence:changed', { userId });
+  if (closed) ctx.bus.emit('session:changed', { userId, at: now.toISOString() });
   return closed;
 }
 
@@ -80,13 +95,15 @@ export async function currentSession(ctx: ServiceContext, userId: string): Promi
 /** Agent heartbeats, live or replayed from the offline queue. See heartbeat-merge.ts. */
 export async function recordHeartbeats(
   ctx: ServiceContext,
-  userId: string,
+  user: User,
   body: HeartbeatBatchBody,
 ): Promise<HeartbeatResult> {
+  const userId = user.id;
   const now = ctx.clock();
   const autocloseSec = ctx.env.SESSION_AUTOCLOSE_AFTER_SEC;
-  const result = await ctx.data.transaction(async (repos) => {
+  const { result, openBefore } = await ctx.data.transaction(async (repos) => {
     await repos.sessions.lockUser(userId);
+    const openBefore = (await repos.sessions.findOpen(userId))?.id ?? null;
     const since = new Date(now.getTime() - HEARTBEAT_MAX_AGE_MS - autocloseSec * 1000);
     const sessions = await repos.sessions.listForMerge(userId, since);
     const plan = planHeartbeatMerge({
@@ -106,12 +123,20 @@ export async function recordHeartbeats(
 
     const open = await repos.sessions.findOpen(userId);
     return {
-      accepted: plan.attach.length,
-      ignored: plan.ignored,
-      session: open ? toWorkSession(open) : null,
+      openBefore,
+      result: {
+        accepted: plan.attach.length,
+        ignored: plan.ignored,
+        session: open ? toWorkSession(open) : null,
+        configRev: agentConfigRev(user, ctx.env),
+      },
     };
   });
   ctx.bus.emit('presence:changed', { userId });
+  // Replayed heartbeats can reopen an auto-closed session.
+  if ((result.session?.id ?? null) !== openBefore) {
+    ctx.bus.emit('session:changed', { userId, at: now.toISOString() });
+  }
   return result;
 }
 
@@ -140,7 +165,10 @@ export async function autoCloseSessions(
       return tx.sessions.closeIfSilent(s.id, last);
     });
     autoClosed += closed;
-    if (closed > 0) ctx.bus.emit('presence:changed', { userId: s.userId });
+    if (closed > 0) {
+      ctx.bus.emit('presence:changed', { userId: s.userId });
+      ctx.bus.emit('session:changed', { userId: s.userId, at: now.toISOString() });
+    }
   }
 
   let maxDuration = 0;
@@ -150,7 +178,10 @@ export async function autoCloseSessions(
       return tx.sessions.closeIfNoHeartbeat(s.id, new Date(s.startedAt.getTime() + capMs));
     });
     maxDuration += closed;
-    if (closed > 0) ctx.bus.emit('presence:changed', { userId: s.userId });
+    if (closed > 0) {
+      ctx.bus.emit('presence:changed', { userId: s.userId });
+      ctx.bus.emit('session:changed', { userId: s.userId, at: now.toISOString() });
+    }
   }
   return { autoClosed, maxDuration };
 }

@@ -47,6 +47,8 @@ export interface MergePlan {
  * - Sessions the user or owner ended (stop, logout, deactivation, no-agent cap) never reopen.
  * - Anything else (too old, too far in the future, during a break) is ignored.
  * - A session left open with a stale last heartbeat is closed again at that heartbeat.
+ * - An open session whose last heartbeat is older than `autocloseSec` (the job has not closed it
+ *   yet) is closed at that heartbeat before a later heartbeat is placed: a sleep never counts.
  */
 export function planHeartbeatMerge(input: MergeInput): MergePlan {
   const { now, autocloseSec } = input;
@@ -79,7 +81,18 @@ export function planHeartbeatMerge(input: MergeInput): MergePlan {
     const containing = sessions.find(
       (s) => s.startedAt <= at && (s.endedAt === null || at <= s.endedAt),
     );
-    if (containing) {
+    if (
+      containing?.endedAt === null &&
+      containing.lastHeartbeatAt &&
+      at.getTime() - containing.lastHeartbeatAt.getTime() > autocloseMs
+    ) {
+      // Still open only because the auto-close job (every 30 s) has not run yet: the agent was
+      // silent too long (e.g. the laptop slept). Close it at its last heartbeat first, so the
+      // silence never counts as work; this heartbeat then follows the normal rules below.
+      containing.endedAt = containing.lastHeartbeatAt;
+      containing.endReason = 'AUTO_CLOSED';
+      touched.add(containing);
+    } else if (containing) {
       attach(containing, at, hb.state);
       continue;
     }

@@ -1,0 +1,129 @@
+import {
+  AGENT_VERSION_HEADER,
+  AgentConfigSchema,
+  AgentLoginResponseSchema,
+  ApiErrorSchema,
+  HeartbeatResultSchema,
+  WorkSessionSchema,
+  type AgentConfig,
+  type AgentLoginBody,
+  type AgentLoginResponse,
+  type Heartbeat,
+  type HeartbeatResult,
+  type WorkSession,
+} from '@lk/shared';
+import { z } from 'zod';
+
+/**
+ * - offline: no answer, or a temporary server problem (network down, server stopped or starting,
+ *   timeout, 5xx, 408, 429). Try again later; queued heartbeats are kept.
+ * - unauthorized: the device token no longer works (signed out, deactivated, password reset).
+ * - outdated: the server refuses this agent version.
+ * - rejected: the server answered with an error for this request (wrong password, bad input).
+ */
+export type AgentErrorKind = 'offline' | 'unauthorized' | 'outdated' | 'rejected';
+
+export class AgentApiError extends Error {
+  constructor(
+    readonly kind: AgentErrorKind,
+    message: string,
+    readonly status: number | null = null,
+    readonly code: string | null = null,
+  ) {
+    super(message);
+    this.name = 'AgentApiError';
+  }
+}
+
+export interface AgentApi {
+  login(body: AgentLoginBody): Promise<AgentLoginResponse>;
+  config(): Promise<AgentConfig>;
+  heartbeat(beats: Heartbeat[]): Promise<HeartbeatResult>;
+  startSession(): Promise<WorkSession>;
+  stopSession(): Promise<WorkSession | null>;
+  logout(): Promise<void>;
+}
+
+interface Options {
+  baseUrl: string;
+  agentVersion: string;
+  /** The saved device token, or null before sign-in. */
+  token: () => string | null;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+}
+
+const OFFLINE_MESSAGE = "Can't reach the server. Check your internet connection.";
+const BUSY_MESSAGE = 'The server is not ready. Try again in a moment.';
+
+/** Worth retrying later (never drop queued heartbeats for these). */
+const isTemporary = (status: number) => status >= 500 || status === 408 || status === 429;
+
+export function createAgentApi(options: Options): AgentApi {
+  const doFetch = options.fetch ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 20_000;
+
+  async function request<S extends z.ZodType>(
+    method: 'GET' | 'POST',
+    path: string,
+    schema: S,
+    body?: unknown,
+    auth = true,
+  ): Promise<z.infer<S>> {
+    const headers: Record<string, string> = { [AGENT_VERSION_HEADER]: options.agentVersion };
+    const token = options.token();
+    if (auth && token) headers.authorization = `Bearer ${token}`;
+    if (body !== undefined) headers['content-type'] = 'application/json';
+
+    let res: Response;
+    try {
+      res = await doFetch(`${options.baseUrl}/api/v1${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+        // The server address is fixed; never follow a redirect somewhere else with the token.
+        redirect: 'error',
+      });
+    } catch {
+      throw new AgentApiError('offline', OFFLINE_MESSAGE);
+    }
+
+    let json: unknown;
+    try {
+      json = await res.json();
+    } catch {
+      json = undefined;
+    }
+    if (!res.ok) {
+      const parsed = ApiErrorSchema.safeParse(json);
+      const code = parsed.success ? parsed.data.error.code : null;
+      const message = parsed.success ? parsed.data.error.message : `Server error (${res.status})`;
+      if (isTemporary(res.status)) {
+        throw new AgentApiError('offline', BUSY_MESSAGE, res.status, code);
+      }
+      if (res.status === 401 && auth) {
+        throw new AgentApiError('unauthorized', message, res.status, code);
+      }
+      if (res.status === 426) throw new AgentApiError('outdated', message, res.status, code);
+      throw new AgentApiError('rejected', message, res.status, code);
+    }
+    const envelope = z.object({ data: schema }).safeParse(json);
+    if (!envelope.success) {
+      throw new AgentApiError('rejected', 'The server sent an unexpected answer.', res.status);
+    }
+    return (envelope.data as { data: z.infer<S> }).data;
+  }
+
+  return {
+    login: (body) => request('POST', '/agent/login', AgentLoginResponseSchema, body, false),
+    config: () => request('GET', '/agent/config', AgentConfigSchema),
+    heartbeat: (beats) =>
+      request('POST', '/agent/heartbeat', HeartbeatResultSchema, { heartbeats: beats }),
+    startSession: () => request('POST', '/sessions/start', WorkSessionSchema),
+    stopSession: () => request('POST', '/sessions/stop', WorkSessionSchema.nullable()),
+    logout: async () => {
+      await request('POST', '/agent/logout', z.object({ ok: z.literal(true) }));
+    },
+  };
+}

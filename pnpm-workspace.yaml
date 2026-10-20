@@ -4,5 +4,6 @@ packages:
 
 onlyBuiltDependencies:
   - '@prisma/engines'
+  - electron
   - esbuild
   - prisma

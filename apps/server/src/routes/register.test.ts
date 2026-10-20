@@ -265,6 +265,7 @@ describe('POST /register/complete', () => {
             fn({
               ...repos,
               consent: {
+                ...repos.consent,
                 create: async () => {
                   throw new Error('simulated failure after user insert');
                 },

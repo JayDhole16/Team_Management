@@ -27,8 +27,9 @@ export default defineConfig({
       testIgnore: /phone\.spec\.ts/,
     },
     {
-      // The owner dashboard must work on a phone (390 px wide).
+      // The owner dashboard must work on a phone (390 px wide). The desktop agent is not a phone thing.
       name: 'phone',
+      testIgnore: /agent\.spec\.ts/,
       use: {
         browserName: 'chromium',
         viewport: { width: 390, height: 844 },

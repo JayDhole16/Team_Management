@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { PlainLanguageSchema } from '@lk/shared';
+import { PlainLanguageSchema, SemverSchema } from '@lk/shared';
 import { z } from 'zod';
 
 const secret = z
@@ -51,6 +51,12 @@ const EnvSchema = LlmEnvSchema.extend({
   SESSION_AUTOCLOSE_AFTER_SEC: z.coerce.number().int().min(60).max(3600).default(180),
   /** A session that never got an agent heartbeat is closed this many hours after it started. */
   SESSION_NO_HEARTBEAT_MAX_HOURS: z.coerce.number().int().min(1).max(24).default(12),
+  /** Desktop agent heartbeat period (PRD A-2: 30 s). Well below the auto-close time. */
+  HEARTBEAT_INTERVAL_SEC: z.coerce.number().int().min(10).max(60).default(30),
+  /** An agent's sign-in ends after this many days without contact (sliding). */
+  DEVICE_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** Agents older than this are refused (ARCHITECTURE section 13, point 8). */
+  AGENT_MIN_VERSION: SemverSchema.default('0.0.0'),
   /** Set to true only behind a trusted reverse proxy / tunnel (Phase 11). */
   TRUST_PROXY: booleanFlag.default(false),
   /** Web Push (PRD O-14). Push is on only when all three are set (pnpm env:setup makes the

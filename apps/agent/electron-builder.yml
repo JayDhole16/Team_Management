@@ -1,0 +1,32 @@
+# Unpacked, unsigned test build (`pnpm --filter agent package`) for the MacBook and the Windows
+# laptop. Installers (.dmg / .exe), signing and the download page come in Phase 11.
+appId: com.leaderskey.agent
+productName: Leaders Key Agent
+directories:
+  output: release
+files:
+  - dist/**
+  - assets/**
+  - package.json
+# Everything is bundled by Vite (all packages are devDependencies), so no node_modules ship.
+npmRebuild: false
+asar: true
+# Harden the packaged app: it cannot be started as plain Node, given NODE_OPTIONS or a debugger,
+# and loads only its own (integrity-checked) app.asar. Development runs are not affected.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableCookieEncryption: true
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+mac:
+  target: dir
+  category: public.app-category.productivity
+  icon: assets/icon.png
+  # A menu-bar app: no Dock icon.
+  extendInfo:
+    LSUIElement: true
+win:
+  target: dir
+  icon: assets/icon.png

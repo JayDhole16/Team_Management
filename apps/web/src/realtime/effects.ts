@@ -87,7 +87,7 @@ export function ownerEffects(e: OwnerEvent): RealtimeEffects {
 export function reconnectKeys(role: 'OWNER' | 'EMPLOYEE'): string[] {
   return role === 'OWNER'
     ? ['live', 'alerts', 'alerts-open', 'updates', 'updates-unread', 'tasks']
-    : ['my-tasks'];
+    : ['my-tasks', 'my-today', 'my-hours'];
 }
 
 export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
@@ -104,5 +104,8 @@ export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
         },
         beep: false,
       };
+    case 'session:changed':
+      // Started or stopped in another tab or the desktop agent: refresh the timer at once.
+      return none('my-today', 'my-hours');
   }
 }

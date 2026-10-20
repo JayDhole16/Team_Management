@@ -52,5 +52,7 @@ export const HeartbeatResultSchema = z.object({
   /** Too old, in the future, or outside any session (e.g. during a break). */
   ignored: z.number().int(),
   session: WorkSessionSchema.nullable(),
+  /** Changes when the agent's settings change; the agent then fetches GET /agent/config. */
+  configRev: z.string(),
 });
 export type HeartbeatResult = z.infer<typeof HeartbeatResultSchema>;

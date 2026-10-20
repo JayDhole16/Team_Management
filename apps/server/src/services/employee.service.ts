@@ -3,6 +3,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { dateOnlyToDb, dbDateToString } from '../lib/clock';
 import { badRequest, notFound } from '../lib/errors';
 import type { Repos } from '../repositories';
+import { signOutEverywhere } from './auth.service';
 import type { ServiceContext } from './context';
 import { toEmployee } from './mappers';
 import { closeOpenSession } from './session.service';
@@ -76,8 +77,8 @@ export async function updateEmployee(
 }
 
 /**
- * Offboarding: blocks login, ends every login session (refresh tokens; access tokens are
- * rejected because the auth check reads the user status), closes the open work session,
+ * Offboarding: blocks login, ends every login (refresh tokens, desktop agent device tokens;
+ * access tokens are rejected because the auth check reads the user status), closes the open work session,
  * revokes open codes for this employee and deletes the face template. Task and hours
  * history is kept.
  */
@@ -97,7 +98,7 @@ export async function deactivateEmployee(
       faceModelVersion: null,
       faceEnrolledAt: null,
     });
-    await repos.refreshTokens.revokeAllForUser(id, now);
+    await signOutEverywhere(repos, id, now);
     const closedSession = await closeOpenSession(repos, id, now, 'DEACTIVATED');
     await repos.accessCodes.revokeOpenForUser(id);
     await repos.audit.record({
@@ -114,7 +115,7 @@ export async function deactivateEmployee(
     return toEmployee(updated);
   });
   // After the commit: close their sockets and update the live board.
-  ctx.bus.emit('employee:deactivated', { userId: id });
+  ctx.bus.emit('user:signed-out', { userId: id });
   ctx.bus.emit('presence:changed', { userId: id });
   return result;
 }
