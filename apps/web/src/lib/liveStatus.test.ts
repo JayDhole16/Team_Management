@@ -34,7 +34,7 @@ describe('live status helpers', () => {
       emp({ status: 'WORKING' }),
       emp({ status: 'IDLE' }),
     ]);
-    expect(counts).toEqual({ WORKING: 2, IDLE: 1, ON_BREAK: 0, OFFLINE: 0 });
+    expect(counts).toEqual({ WORKING: 2, IDLE: 1, ON_BREAK: 0, DAY_ENDED: 0, OFFLINE: 0 });
   });
 
   it('sorts idle first, then working, on break, offline, by name', () => {

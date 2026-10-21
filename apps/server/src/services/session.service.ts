@@ -1,4 +1,5 @@
 import type {
+  DayInfo,
   HeartbeatBatchBody,
   HeartbeatResult,
   SessionCurrent,
@@ -6,11 +7,14 @@ import type {
   WorkSession,
 } from '@lk/shared';
 import type { User } from '../generated/prisma/client';
+import { istDateString } from '../lib/clock';
+import { conflict } from '../lib/errors';
 import { isUniqueViolation, type Repos } from '../repositories';
 import { agentConfigRev } from './agent-config';
 import type { ServiceContext } from './context';
 import { HEARTBEAT_MAX_AGE_MS, planHeartbeatMerge } from './heartbeat-merge';
 import { toWorkSession } from './mappers';
+import { loadToday } from './report.service';
 
 /** Heartbeats are kept 90 days (ARCHITECTURE section 4). */
 export const HEARTBEAT_RETENTION_MS = 90 * 24 * 60 * 60_000;
@@ -85,6 +89,29 @@ export async function stopSession(
   ctx.bus.emit('presence:changed', { userId });
   if (closed) ctx.bus.emit('session:changed', { userId, at: now.toISOString() });
   return closed;
+}
+
+/**
+ * "End day" (decided with the user 2026-10-21): ends the open session (END_OF_DAY) and marks
+ * today as finished, also when the employee is on a break. The employee may start again later;
+ * ending again moves the mark forward. Nothing to end before any work today.
+ */
+export async function endDay(ctx: ServiceContext, userId: string): Promise<DayInfo> {
+  const now = ctx.clock();
+  const before = await loadToday(ctx, userId, now);
+  if (before.day.status === 'NOT_STARTED') {
+    throw conflict('You have not started work today.', 'DAY_NOT_STARTED');
+  }
+  // Already ended (a double click, or the web and the agent both): nothing changes.
+  if (before.day.status === 'ENDED') return before.day;
+  await ctx.data.transaction(async (repos) => {
+    await closeOpenSession(repos, userId, now, 'END_OF_DAY');
+    await repos.dayEnds.record(userId, istDateString(now), now);
+  });
+  ctx.bus.emit('presence:changed', { userId });
+  // Their tabs and agents refresh the day state even when only the mark changed (on a break).
+  ctx.bus.emit('session:changed', { userId, at: now.toISOString() });
+  return (await loadToday(ctx, userId, now)).day;
 }
 
 export async function currentSession(ctx: ServiceContext, userId: string): Promise<SessionCurrent> {

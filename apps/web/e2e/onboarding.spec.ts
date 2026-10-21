@@ -81,12 +81,15 @@ test('owner invites, employee registers, and the work timer runs', async ({
   await expect(emp.getByText('You are registered.')).toBeVisible();
   await emp.getByRole('link', { name: 'Log in' }).click();
 
-  // --- Employee logs in: the session starts and the timer runs ---
+  // --- Employee logs in: nothing starts until Start day, then the timer runs ---
   await emp.getByLabel('Email').fill(employeeEmail);
   await emp.getByLabel('Password', { exact: true }).fill(EMPLOYEE_PASSWORD);
   await emp.getByRole('button', { name: 'Log in' }).click();
   await expect(emp).toHaveURL(/\/me$/);
   const timer = emp.getByTestId('session-timer');
+  await expect(emp.getByText('Not started', { exact: true })).toBeVisible();
+  await expect(timer).toHaveText('--:--:--');
+  await emp.getByRole('button', { name: 'Start day' }).click();
   await expect(timer).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
   await expect(emp.getByText('Working', { exact: true })).toBeVisible();
   const t1 = clockToSec(await timer.innerText());
@@ -112,6 +115,22 @@ test('owner invites, employee registers, and the work timer runs', async ({
   await emp.getByRole('button', { name: 'Resume' }).click();
   await expect(emp.getByText('Working', { exact: true })).toBeVisible();
   await expect(timer).toHaveText(/^00:00:\d{2}$/); // a new session starts from zero
+
+  // End day (with a confirm): the day summary, and the owner sees "Day ended".
+  await emp.getByRole('button', { name: 'End day' }).click();
+  await emp.getByRole('dialog').getByRole('button', { name: 'End day' }).click();
+  await expect(emp.getByText('Day ended', { exact: true })).toBeVisible();
+  await expect(emp.getByText(/^Today you worked /)).toBeVisible();
+  await expect(timer).toHaveText('--:--:--');
+  await page.goto('/owner/live');
+  await expect(page.getByTestId('live-card').filter({ hasText: employeeName })).toHaveAttribute(
+    'data-status',
+    'DAY_ENDED',
+  );
+  // Start work again (with a confirm).
+  await emp.getByRole('button', { name: 'Start work again' }).click();
+  await emp.getByRole('dialog').getByRole('button', { name: 'Start work again' }).click();
+  await expect(emp.getByText('Working', { exact: true })).toBeVisible();
 
   // --- Owner sees the code used and the new employee ---
   await page.goto('/owner/invites');

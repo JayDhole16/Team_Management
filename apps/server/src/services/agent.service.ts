@@ -14,7 +14,7 @@ import { AppError, badRequest, notFound } from '../lib/errors';
 import { agentConfigRev, agentSettings } from './agent-config';
 import { verifyCredentials } from './auth.service';
 import type { ServiceContext } from './context';
-import { toWorkSession } from './mappers';
+import { loadToday } from './report.service';
 import { closeOpenSession } from './session.service';
 
 /** `last_seen_at` is written at most this often per device (every request authenticates). */
@@ -47,7 +47,8 @@ function deviceTokenAlive(ctx: ServiceContext, device: Device, now: Date): boole
 
 async function buildConfig(ctx: ServiceContext, user: User, device: Device): Promise<AgentConfig> {
   const settings = agentSettings(user, ctx.env);
-  const open = await ctx.data.repos.sessions.findOpen(user.id);
+  const now = ctx.clock();
+  const { openSession, day } = await loadToday(ctx, user.id, now);
   return {
     employee: { id: user.id, name: settings.name },
     deviceId: device.id,
@@ -56,8 +57,9 @@ async function buildConfig(ctx: ServiceContext, user: User, device: Device): Pro
     heartbeatIntervalSec: settings.heartbeatIntervalSec,
     minAgentVersion: settings.minAgentVersion,
     configRev: agentConfigRev(user, ctx.env),
-    session: open ? toWorkSession(open) : null,
-    serverTime: ctx.clock().toISOString(),
+    session: openSession,
+    day,
+    serverTime: now.toISOString(),
   };
 }
 

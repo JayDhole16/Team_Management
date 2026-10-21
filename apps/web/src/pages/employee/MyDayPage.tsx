@@ -1,14 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import type { DayStatus } from '@lk/shared';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { fetchTodayHours } from '../../api/reports';
-import { startSession, stopSession } from '../../api/sessions';
+import { endDay, startSession, stopSession } from '../../api/sessions';
 import { useAuth, useUser } from '../../auth/AuthProvider';
 import { authSession } from '../../auth/session';
 import { Stat } from '../../components/HoursViews';
-import { Badge, Button, Card, ErrorBox, Notice, Spinner } from '../../components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  ErrorBox,
+  Modal,
+  Notice,
+  Spinner,
+  type Tone,
+} from '../../components/ui';
 import { useNow } from '../../hooks/useNow';
-import { formatClock, formatHours, istDate } from '../../lib/time';
+import { formatClock, formatHours, formatTime, istDate } from '../../lib/time';
 import { nextTask } from '../../lib/tasks';
 import { agentRunning, liveTotals, serverNowFrom } from '../../lib/timer';
 import { PriorityBadge, TaskStatusBadge } from '../../components/TaskViews';
@@ -16,8 +26,16 @@ import { useMyTasks } from './MyTasksPage';
 
 export const MY_TODAY_KEY = ['my-today'] as const;
 
+const DAY_BADGE: Record<DayStatus, { label: string; tone: Tone }> = {
+  NOT_STARTED: { label: 'Not started', tone: 'grey' },
+  WORKING: { label: 'Working', tone: 'green' },
+  PAUSED: { label: 'On break', tone: 'blue' },
+  ENDED: { label: 'Day ended', tone: 'grey' },
+};
+
 /**
- * Large session timer with Stop (break) and Resume. The timer is derived from the server's
+ * Large session timer with Start day, Stop (break), Resume and End day (decided with the user
+ * 2026-10-21: nothing starts by itself at login). The timer is derived from the server's
  * `startedAt` and `serverTime`; a page reload shows the same time.
  */
 export function MyDayPage() {
@@ -32,11 +50,19 @@ export function MyDayPage() {
   });
   const now = useNow();
 
-  const afterChange = () => queryClient.invalidateQueries({ queryKey: MY_TODAY_KEY });
+  const [confirm, setConfirm] = useState<'end' | 'restart' | null>(null);
+  const afterChange = async () => {
+    setConfirm(null);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: MY_TODAY_KEY }),
+      queryClient.invalidateQueries({ queryKey: ['my-hours'] }),
+    ]);
+  };
   const stop = useMutation({
     mutationFn: stopSession,
     onSuccess: async () => {
       resume.reset();
+      end.reset();
       await afterChange();
     },
   });
@@ -44,7 +70,16 @@ export function MyDayPage() {
     mutationFn: startSession,
     onSuccess: async () => {
       stop.reset();
+      end.reset();
       authSession.clearNotice();
+      await afterChange();
+    },
+  });
+  const end = useMutation({
+    mutationFn: endDay,
+    onSuccess: async () => {
+      stop.reset();
+      resume.reset();
       await afterChange();
     },
   });
@@ -66,6 +101,8 @@ export function MyDayPage() {
   const report = today.data;
   const totals = liveTotals(report, today.dataUpdatedAt, now);
   const working = totals.sessionSec !== null;
+  const dayStatus: DayStatus = working ? 'WORKING' : report.day.status;
+  const badge = DAY_BADGE[dayStatus];
   const serverNowMs = serverNowFrom(report.serverTime, today.dataUpdatedAt, now);
   const agentOk = agentRunning(report.openSession?.lastHeartbeatAt ?? null, serverNowMs);
 
@@ -78,7 +115,7 @@ export function MyDayPage() {
       )}
       <Card className="text-center">
         <div className="mb-2 flex flex-wrap justify-center gap-2">
-          {working ? <Badge tone="green">Working</Badge> : <Badge tone="blue">On break</Badge>}
+          <Badge tone={badge.tone}>{badge.label}</Badge>
           {working &&
             (agentOk ? (
               <Badge tone="green">Agent running</Badge>
@@ -92,7 +129,16 @@ export function MyDayPage() {
           )}
         </div>
         <p className="text-sm text-gray-600">
-          {working ? 'This session' : 'Your session is stopped'}
+          {
+            {
+              NOT_STARTED: 'Your day has not started. Hours count only after you press Start day.',
+              WORKING: 'This session',
+              PAUSED: 'Your session is stopped',
+              ENDED: report.day.endedAt
+                ? `You ended your day at ${formatTime(report.day.endedAt)}.`
+                : 'You ended your day.',
+            }[dayStatus]
+          }
         </p>
         <p
           data-testid="session-timer"
@@ -101,9 +147,19 @@ export function MyDayPage() {
         >
           {working ? formatClock(totals.sessionSec ?? 0) : '--:--:--'}
         </p>
-        <ErrorBox error={stop.error ?? resume.error} />
-        <div className="mx-auto mt-3 max-w-xs">
-          {working ? (
+        {dayStatus === 'ENDED' && (
+          <p className="text-sm font-medium text-gray-900">
+            Today you worked {formatHours(totals.todaySec)}.
+          </p>
+        )}
+        <ErrorBox error={stop.error ?? resume.error ?? end.error} />
+        <div className="mx-auto mt-3 flex max-w-xs flex-col gap-2">
+          {dayStatus === 'NOT_STARTED' && (
+            <Button className="w-full" loading={resume.isPending} onClick={() => resume.mutate()}>
+              Start day
+            </Button>
+          )}
+          {dayStatus === 'WORKING' && (
             <Button
               variant="secondary"
               className="w-full"
@@ -112,9 +168,20 @@ export function MyDayPage() {
             >
               Stop session (break)
             </Button>
-          ) : (
+          )}
+          {dayStatus === 'PAUSED' && (
             <Button className="w-full" loading={resume.isPending} onClick={() => resume.mutate()}>
               Resume
+            </Button>
+          )}
+          {(dayStatus === 'WORKING' || dayStatus === 'PAUSED') && (
+            <Button variant="secondary" className="w-full" onClick={() => setConfirm('end')}>
+              End day
+            </Button>
+          )}
+          {dayStatus === 'ENDED' && (
+            <Button variant="secondary" className="w-full" onClick={() => setConfirm('restart')}>
+              Start work again
             </Button>
           )}
         </div>
@@ -125,6 +192,43 @@ export function MyDayPage() {
           </p>
         )}
       </Card>
+      <Modal open={confirm === 'end'} title="End your day?" onClose={() => setConfirm(null)}>
+        <div className="space-y-4">
+          <p className="text-sm text-gray-700">
+            You worked {formatHours(totals.todaySec)} today. Work stops now. If you need to, you can
+            start again later today.
+          </p>
+          <ErrorBox error={end.error} />
+          <div className="flex flex-col gap-2 sm:flex-row-reverse">
+            <Button loading={end.isPending} onClick={() => end.mutate()}>
+              End day
+            </Button>
+            <Button variant="secondary" onClick={() => setConfirm(null)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal
+        open={confirm === 'restart'}
+        title="Start work again?"
+        onClose={() => setConfirm(null)}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-gray-700">
+            You already ended your day. Your hours start counting again from now.
+          </p>
+          <ErrorBox error={resume.error} />
+          <div className="flex flex-col gap-2 sm:flex-row-reverse">
+            <Button loading={resume.isPending} onClick={() => resume.mutate()}>
+              Start work again
+            </Button>
+            <Button variant="secondary" onClick={() => setConfirm(null)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      </Modal>
       <dl className="grid grid-cols-2 gap-3">
         <Stat label="Today" value={formatHours(totals.todaySec)} />
         <Stat label="This month" value={formatHours(totals.monthSec)} />

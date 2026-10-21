@@ -11,15 +11,11 @@ import {
   type ReactNode,
 } from 'react';
 import * as authApi from '../api/auth';
-import { errorMessage } from '../api/errors';
-import { startSession } from '../api/sessions';
 import { authSession, type AuthSnapshot } from './session';
 import { disablePush } from '../lib/push';
 
 export interface LoginResult {
   user: Me;
-  /** Set when the work session could not be started automatically after an employee login. */
-  sessionWarning: string | null;
 }
 
 interface AuthApi {
@@ -50,19 +46,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string): Promise<LoginResult> => {
     const session = await authApi.login({ email, password });
-    let sessionWarning: string | null = null;
-    if (session.user.role === 'EMPLOYEE') {
-      // E-1: logging in starts the work session. Start it before the pages render, so My Day
-      // shows the running timer straight away.
-      authSession.stage(session);
-      try {
-        await startSession();
-      } catch (err) {
-        sessionWarning = `Your work session did not start: ${errorMessage(err)} Press Resume.`;
-      }
-    }
-    authSession.setSession(session, sessionWarning);
-    return { user: session.user, sessionWarning };
+    // No work session starts here: the employee presses "Start day" on My Day (decided with
+    // the user 2026-10-21; this replaces "login starts the session", PRD E-1).
+    authSession.setSession(session);
+    return { user: session.user };
   }, []);
 
   // Throws if the server could not be reached; the user then stays signed in (see AuthSession.logout).

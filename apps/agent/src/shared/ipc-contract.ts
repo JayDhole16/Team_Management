@@ -1,3 +1,4 @@
+import type { DayInfo } from '@lk/shared';
 import { z } from 'zod';
 
 export { IPC } from './ipc-channels';
@@ -36,6 +37,8 @@ export interface AgentViewState {
   employeeName: string | null;
   /** The open work session, or null (on break / not started). */
   session: { startedAt: string } | null;
+  /** Start day / End day state of today, from the server (null before sign-in). */
+  day: DayInfo | null;
   /** Server clock minus this computer's clock, so the timer matches the web dashboard. */
   serverOffsetMs: number;
   /** Heartbeats waiting for the connection to come back. */
@@ -44,7 +47,8 @@ export interface AgentViewState {
   busy: boolean;
   /** Plain-text message about the last action, or null. */
   message: string | null;
-  /** "Start work?" after the agent opened by itself (computer start-up, waking from sleep). */
+  /** "Start your day?" / "Start work?" after the agent opened by itself (computer start-up,
+   *  waking from sleep). Never after End day. */
   startPrompt: boolean;
 }
 
@@ -56,6 +60,7 @@ export interface AgentBridge {
   login(input: LoginInput): Promise<void>;
   startSession(): Promise<void>;
   stopSession(): Promise<void>;
+  endDay(): Promise<void>;
   dismissStartPrompt(): Promise<void>;
   openDashboard(): Promise<void>;
   signOut(): Promise<void>;

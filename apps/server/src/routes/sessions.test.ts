@@ -1,6 +1,9 @@
 import {
   ApiErrorSchema,
+  DayInfoSchema,
   HeartbeatResultSchema,
+  LiveListSchema,
+  TodayHoursSchema,
   SessionCurrentSchema,
   WorkSessionSchema,
 } from '@lk/shared';
@@ -254,6 +257,96 @@ describe('work sessions and heartbeats', () => {
     expect(h.events.sessionChanged.at(-1)).toEqual({
       userId,
       at: h.clock.now().toISOString(),
+    });
+  });
+
+  describe('Start day / End day', () => {
+    const endDay = () => post('/api/v1/sessions/end-day');
+    /** Moves the clock; access tokens last 15 min, so both sign in again. */
+    const advance = async (minutes: number) => {
+      h.clock.advanceMinutes(minutes);
+      token = await h.login(email, EMPLOYEE_PASSWORD);
+      ownerToken = await h.ownerToken();
+    };
+    const today = async () =>
+      TodayHoursSchema.parse(
+        (
+          await h.app.inject({
+            method: 'GET',
+            url: '/api/v1/reports/hours/today',
+            headers: bearer(token),
+          })
+        ).json<{ data: unknown }>().data,
+      );
+    const liveStatus = async () => {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: '/api/v1/live',
+        headers: bearer(ownerToken),
+      });
+      const list = LiveListSchema.parse(res.json<{ data: unknown }>().data);
+      return list.employees.find((e) => e.userId === userId)?.status;
+    };
+
+    it('nothing starts by itself; End day before any work is refused', async () => {
+      expect((await today()).day).toEqual({ status: 'NOT_STARTED', endedAt: null, todaySec: 0 });
+      const res = await endDay();
+      expect(res.statusCode).toBe(409);
+      expect(ApiErrorSchema.parse(res.json()).error.code).toBe('DAY_NOT_STARTED');
+      expect(await rows()).toHaveLength(0);
+    });
+
+    it('End day stops work, marks the day finished and shows Day ended to the owner', async () => {
+      await start();
+      await advance(90);
+      const res = await endDay();
+      expect(res.statusCode).toBe(200);
+      const day = DayInfoSchema.parse(res.json<{ data: unknown }>().data);
+      expect(day).toEqual({
+        status: 'ENDED',
+        endedAt: h.clock.now().toISOString(),
+        todaySec: 90 * 60,
+      });
+      const [row] = await rows();
+      expect(row).toMatchObject({ endReason: 'END_OF_DAY', endedAt: h.clock.now() });
+      expect((await today()).day.status).toBe('ENDED');
+      expect(await liveStatus()).toBe('DAY_ENDED');
+
+      // A second click changes nothing.
+      await advance(5);
+      const again = DayInfoSchema.parse((await endDay()).json<{ data: unknown }>().data);
+      expect(again.endedAt).toBe(day.endedAt);
+    });
+
+    it('after ending the employee may start again; ending on a break keeps the break', async () => {
+      await start();
+      await advance(60);
+      await endDay();
+      await advance(30);
+      await start(); // "Start work again"
+      expect((await today()).day.status).toBe('WORKING');
+      expect(await liveStatus()).toBe('WORKING');
+      await advance(20);
+      await post('/api/v1/sessions/stop');
+      expect((await today()).day.status).toBe('PAUSED');
+      expect(await liveStatus()).toBe('ON_BREAK');
+
+      await advance(10);
+      const day = DayInfoSchema.parse((await endDay()).json<{ data: unknown }>().data);
+      expect(day).toMatchObject({ status: 'ENDED', todaySec: 80 * 60 });
+      const sessions = await rows();
+      expect(sessions.map((s) => s.endReason)).toEqual(['END_OF_DAY', 'MANUAL_STOP']);
+      expect(await liveStatus()).toBe('DAY_ENDED');
+      expect(h.events.sessionChanged.filter((e) => e.userId === userId).length).toBe(5);
+    });
+
+    it('the next India day starts as Not started again', async () => {
+      await start();
+      await advance(60);
+      await endDay();
+      await advance(24 * 60);
+      expect((await today()).day.status).toBe('NOT_STARTED');
+      expect(await liveStatus()).toBe('OFFLINE');
     });
   });
 

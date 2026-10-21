@@ -1,4 +1,4 @@
-import type { AgentConfig, AgentLoginBody, Heartbeat, WorkSession } from '@lk/shared';
+import type { AgentConfig, AgentLoginBody, DayInfo, Heartbeat, WorkSession } from '@lk/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createFakeOs, type FakeOs } from '../os/adapters';
 import { AgentCore, type Scheduler } from './agent-core';
@@ -22,6 +22,22 @@ class FakeServer implements AgentApi {
   logins: AgentLoginBody[] = [];
   /** Answers one batch with 400 (a batch the server will never accept). */
   rejectNextBatch = false;
+  /** How far the server clock is ahead when it starts a session (normally like serverTime). */
+  startOffsetMs = 0;
+  /** Worked today / pressed End day (the server's day state, simplified). */
+  worked = false;
+  ended = false;
+
+  day(): DayInfo {
+    const status = this.session
+      ? 'WORKING'
+      : this.ended
+        ? 'ENDED'
+        : this.worked
+          ? 'PAUSED'
+          : 'NOT_STARTED';
+    return { status, endedAt: this.ended ? this.clock().toISOString() : null, todaySec: 3600 };
+  }
 
   constructor(private readonly clock: () => Date) {}
 
@@ -42,6 +58,7 @@ class FakeServer implements AgentApi {
       minAgentVersion: '0.0.0',
       configRev: this.configRev,
       session: this.session,
+      day: this.day(),
       // The server clock is 5 s ahead of the laptop.
       serverTime: new Date(this.clock().getTime() + 5000).toISOString(),
     };
@@ -83,9 +100,11 @@ class FakeServer implements AgentApi {
       this.failNextStart = false;
       throw new AgentApiError('offline', 'offline');
     }
+    this.worked = true;
+    this.ended = false;
     this.session ??= {
       id: '33333333-3333-4333-8333-333333333333',
-      startedAt: this.clock().toISOString(),
+      startedAt: new Date(this.clock().getTime() + this.startOffsetMs).toISOString(),
       endedAt: null,
       endReason: null,
       lastHeartbeatAt: null,
@@ -97,6 +116,15 @@ class FakeServer implements AgentApi {
     const s = this.session;
     this.session = null;
     return s;
+  }
+  async endDay() {
+    this.gate('endDay');
+    if (!this.session && !this.worked) {
+      throw new AgentApiError('rejected', 'You have not started work today.', 409);
+    }
+    this.session = null;
+    this.ended = true;
+    return this.day();
   }
   async logout() {
     this.gate('logout');
@@ -151,6 +179,12 @@ describe('AgentCore', () => {
     });
   }
 
+  /** Sign in, then Start day (signing in alone starts nothing). */
+  async function signIn(core: AgentCore) {
+    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await core.startSession();
+  }
+
   /** One timer tick, then let the queued work finish. */
   async function tick(core: AgentCore, sec = 30) {
     advance(sec);
@@ -169,7 +203,7 @@ describe('AgentCore', () => {
     prefs = memoryPrefsStore();
   });
 
-  it('first run: consent, then sign-in, which starts the session and sends a heartbeat', async () => {
+  it('first run: consent, then sign-in (nothing starts), then Start day and a heartbeat', async () => {
     const core = makeCore();
     await core.start(CONSENT);
     expect(core.getState().screen).toBe('consent');
@@ -178,12 +212,22 @@ describe('AgentCore', () => {
     expect(core.getState().screen).toBe('login');
 
     await core.login({ email: 'rahul@example.com', password: 'right' });
+    expect(core.getState()).toMatchObject({
+      session: null,
+      day: { status: 'NOT_STARTED' },
+      startPrompt: false,
+    });
+    expect(server.calls).not.toContain('start');
+    expect(server.received).toHaveLength(0);
+
+    await core.startSession(); // Start day
     const state = core.getState();
     expect(state).toMatchObject({
       screen: 'home',
       employeeName: 'Rahul Sharma',
       connection: 'online',
       session: { startedAt: new Date(T0).toISOString() },
+      day: { status: 'WORKING' },
       startPrompt: false,
       busy: false,
       message: null,
@@ -224,7 +268,7 @@ describe('AgentCore', () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     await tick(core);
     os.idleSec = 20 * 60; // no input for the whole idle interval
     await tick(core);
@@ -239,7 +283,7 @@ describe('AgentCore', () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     server.online = false;
     for (let i = 0; i < 4; i++) await tick(core); // 2 minutes without the server
     expect(core.getState()).toMatchObject({ connection: 'offline', queued: 4 });
@@ -260,7 +304,7 @@ describe('AgentCore', () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     server.rejectNextBatch = true;
     await tick(core);
     expect(queue.size).toBe(0);
@@ -272,7 +316,7 @@ describe('AgentCore', () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     server.online = false;
     await core.stopSession();
     expect(core.getState().message).toMatch(/Can't reach the server/);
@@ -286,7 +330,7 @@ describe('AgentCore', () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     await core.stopSession();
     const before = server.received.length;
     await tick(core);
@@ -304,7 +348,7 @@ describe('AgentCore', () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     await server.stopSession();
     await tick(core);
     expect(core.getState()).toMatchObject({ session: null, startPrompt: false });
@@ -346,7 +390,7 @@ describe('AgentCore', () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     core.suspend();
     expect(scheduler.armed).toEqual([]);
     advance(3600);
@@ -360,7 +404,7 @@ describe('AgentCore', () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     server.idleIntervalMin = 5;
     server.configRev = 'rev-2';
     await tick(core);
@@ -374,7 +418,7 @@ describe('AgentCore', () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     server.online = false;
     await tick(core);
     server.online = true;
@@ -402,7 +446,7 @@ describe('AgentCore', () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     await core.signOut();
     expect(server.calls).toContain('logout');
     expect(server.session).toBeNull();
@@ -414,7 +458,7 @@ describe('AgentCore', () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     server.online = false;
     await core.signOut();
     expect(core.getState().screen).toBe('login');
@@ -436,12 +480,12 @@ describe('AgentCore', () => {
     expect(queue.size).toBe(0);
   });
 
-  it('the sync timer runs even when the start right after sign-in fails', async () => {
+  it('the sync timer runs even when Start day fails for a moment', async () => {
     prefs.update({ consentVersion: CONSENT });
     server.failNextStart = true;
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     expect(core.getState()).toMatchObject({ screen: 'home', session: null });
     expect(core.getState().message).toMatch(/Can't reach the server/);
     expect(scheduler.armed).toEqual([30_000]);
@@ -451,26 +495,101 @@ describe('AgentCore', () => {
     expect(server.received.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('heartbeats carry the server time, not this laptop clock', async () => {
+  it('the first heartbeat is never stamped before the session start', async () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
     await core.login({ email: 'rahul@example.com', password: 'right' });
+    // The server started the session 2 s "later" than this agent's estimate of server time.
+    server.startOffsetMs = 7000;
+    await core.startSession();
+    const started = Date.parse(core.getState().session?.startedAt ?? '');
+    expect(Date.parse(server.received[0]?.at ?? '')).toBe(started);
+  });
+
+  it('heartbeats carry the server time, not this laptop clock', async () => {
+    prefs.update({ consentVersion: CONSENT });
+    const core = makeCore();
+    await core.start(CONSENT);
+    await signIn(core);
     await tick(core);
     // The fake server clock is 5 s ahead of the laptop.
     expect(server.received.at(-1)?.at).toBe(new Date(nowMs + 5000).toISOString());
+  });
+
+  it('End day: work stops, the day is ended, and the agent stays quiet until tomorrow', async () => {
+    prefs.update({ consentVersion: CONSENT });
+    const core = makeCore();
+    await core.start(CONSENT);
+    await signIn(core);
+    await core.endDay();
+    expect(core.getState()).toMatchObject({
+      session: null,
+      day: { status: 'ENDED', todaySec: 3600 },
+      startPrompt: false,
+      message: null,
+    });
+    const beats = server.received.length;
+    await tick(core);
+    expect(server.received).toHaveLength(beats); // no heartbeats after End day
+    // Waking from sleep or a restart does not ask "Start work?" after End day.
+    await core.resume();
+    expect(core.getState().startPrompt).toBe(false);
+    const again = makeCore();
+    await again.start(CONSENT);
+    expect(again.getState()).toMatchObject({ startPrompt: false, day: { status: 'ENDED' } });
+
+    // "Start work again" (after the confirm): working again.
+    await core.startSession();
+    expect(core.getState()).toMatchObject({ day: { status: 'WORKING' } });
+    expect(core.getState().session).not.toBeNull();
+  });
+
+  it('End day on the web while working shows Day ended here at the next sync', async () => {
+    prefs.update({ consentVersion: CONSENT });
+    const core = makeCore();
+    await core.start(CONSENT);
+    await signIn(core);
+    await server.endDay();
+    await tick(core);
+    expect(core.getState()).toMatchObject({
+      session: null,
+      day: { status: 'ENDED' },
+      startPrompt: false,
+    });
+  });
+
+  it('End day before starting is refused with the server message', async () => {
+    prefs.update({ consentVersion: CONSENT });
+    const core = makeCore();
+    await core.start(CONSENT);
+    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await core.endDay();
+    expect(core.getState().message).toBe('You have not started work today.');
+  });
+
+  it('opened with a saved sign-in before Start day: asks "Start your day?"', async () => {
+    prefs.update({ consentVersion: CONSENT });
+    tokens.set('lkd_saved');
+    const core = makeCore();
+    await core.start(CONSENT);
+    expect(core.getState()).toMatchObject({
+      startPrompt: true,
+      day: { status: 'NOT_STARTED' },
+    });
   });
 
   it('actions run one at a time', async () => {
     prefs.update({ consentVersion: CONSENT });
     const core = makeCore();
     await core.start(CONSENT);
-    await core.login({ email: 'rahul@example.com', password: 'right' });
+    await signIn(core);
     await Promise.all([core.stopSession(), core.startSession(), core.syncNow()]);
     expect(core.getState().session).not.toBeNull();
-    expect(server.calls.slice(-5)).toEqual([
+    expect(server.calls.slice(-6)).toEqual([
       'heartbeat',
       'stop',
+      'config',
       'start',
       'heartbeat',
       'heartbeat',

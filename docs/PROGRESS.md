@@ -544,6 +544,35 @@ Update this at the end of every phase (the `/phase` command does it).
   - L7 (Phase 10): Windows `tasklist /v` reads window titles to know which processes have a window. The parser drops them; keep it that way.
 - Seen while testing: Electron must not inherit `ELECTRON_RUN_AS_NODE`, which VS Code's terminal sets; the dev script and the e2e test remove it.
 
+**Added 2026-10-21: Start day / End day** (asked by the user after Phase 8)
+- Decided with the user:
+  1. **Start day:** logging in (web or agent) no longer starts the work session; the timer starts only when the employee presses Start day. This replaces PRD E-1 ("Login starts the session automatically"); docs/PRD.md was not edited (CLAUDE.md), so update E-1 there when you want.
+  2. **End day** stops work, shows "You ended your day at … Today you worked …", and the agent stops asking "Start work?" until tomorrow. It stays running and signed in.
+  3. After End day the employee may **Start work again** (with a confirm).
+  4. The owner sees a new status **Day ended** (grey) until India midnight; no beep or alert.
+  5. Buttons in the agent (tray + window) and on the web My Day page.
+- Server:
+  - Migration `20261021090000_work_day_end`: session end reason `END_OF_DAY` and table `work_day_ends` (user, IST day, ended_at; unique per user and day). No past session is rewritten.
+  - `POST /sessions/end-day` (employee, also with the agent's device token) closes the open session as END_OF_DAY and records the mark. It also works on a break, refuses before any work today (409 `DAY_NOT_STARTED`), and changes nothing when already ended.
+  - `services/day-status.ts` (pure): NOT_STARTED / WORKING / PAUSED / ENDED.
+  - `day` is in `GET /reports/hours/today` and `GET /agent/config`.
+  - Live status `DAY_ENDED` (`live-status.ts`): End day today and nothing ran after it.
+  - `session:changed` is sent on End day too.
+- Web:
+  - My Day buttons by day state, with confirm dialogs for End day and Start work again and the day summary.
+  - Login no longer calls `/sessions/start`.
+  - Live/Overview: a "Day ended" count card and badge; "Ended the day" in session lists.
+- Agent:
+  - Sign-in starts nothing.
+  - Home screen and tray by day state: Start day, Stop/Resume, End day and Start work again (both ask first), the summary after End day.
+  - The start prompt reads "Start your day?" or "Start work?" and never appears after End day.
+  - A Stop/End day on the web shows up at the next sync.
+  - Heartbeats are never stamped before the session's start. This fixes a first heartbeat being ignored because the server-clock offset is measured a few ms low.
+- Tests:
+  - server 368: `day-status.test.ts` 4, live-status +2, sessions +4 for End day, RBAC/device route lists;
+  - agent 65: End day, web End day, refused before start, "Start your day?" prompt, beat time not before start;
+  - web 108; Playwright 25: onboarding now does Start day → … → End day → owner Live "Day ended" → Start work again; agent spec adds Start day, End day and Start work again on the agent, mirrored on the web.
+
 ## Decisions
 (Record decisions made with the client, e.g. answers to PRD open questions.)
 Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The ones that affect the build:
@@ -566,6 +595,7 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - Q17: GPU PC runs Windows, on during office hours only.
 - Q19: phone push alerts wanted.
 - Q20: "do whatever is best": standard (non-admin) macOS accounts for company MacBook users.
+- 2026-10-21: no auto-start at login; Start day and End day buttons (web and agent); Start work again after End day with a confirm; owner sees "Day ended" until midnight. Replaces PRD E-1 (PRD not edited).
 - Phase 8 (2026-10-20): agent opened by itself without an open session asks "Start work?"; heartbeats IDLE after the idle interval without input or when locked; quitting the agent raises no alert.
 - Phase 7 (2026-10-20): "On break" lasts until midnight IST. Acknowledged alerts are deleted after 6 months. Idle events beep and push only when received within 5 minutes with a work session open; others are stored quietly ("do whichever is best").
 
@@ -615,6 +645,7 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - [ ] Phase 8 [TEST] on this Windows laptop: `pnpm dev`, then `pnpm agent:dev`. Consent → sign in as a test employee → tray timer. Stop/Resume in the tray and on My Day (same employee in the browser) must match. Close the window (agent stays in the tray), Quit (asks first).
 - [ ] Phase 8 [SETUP] MacBook: clone the repo, `pnpm install`, then on the MacBook `AGENT_SERVER_URL=http://<laptop LAN IP>:4000 AGENT_ALLOW_HTTP=1 pnpm --filter agent package` and open `apps/agent/release/mac*/Leaders Key Agent.app` (right-click → Open the first time; it is unsigned). The laptop's `pnpm dev` must be reachable: allow port 4000 for Private networks in the Windows firewall. Same for a Windows test build (`release/win-unpacked/Leaders Key Agent.exe`).
 - [ ] Phase 8 [TEST] on the MacBook and Windows test builds: approve OS prompts; sleep and wake (the agent must ask "Start work?" if the session ended while asleep); Wi-Fi off for 5 minutes while working (tray says Offline with heartbeats waiting, then Connected; the owner's hours show no hole); shutdown and restart (the agent opens hidden at login and asks "Start work?"); log out of the OS. Check the menu-bar timer and "Device info" on the owner's Employee page.
+- [ ] Start day / End day [TEST]: as a test employee on the web and on the agent, check Start day, Stop/Resume, End day (summary), Start work again, and "Day ended" on the owner's Live status. Decide whether to update PRD E-1 (login no longer starts the session).
 - [ ] Phase 8: when done testing, remove the test build from login items (Windows Settings > Apps > Startup; macOS System Settings > General > Login Items) and delete it.
 - [ ] Phase 11 / on-site: on the client's 4 GB RTX 3050, pull qwen3.5:4b, run the eval and check `ollama ps` says 100% GPU. If not, try `ollama pull qwen3.5:2b` (or `OLLAMA_NUM_CTX=3072`) and re-run. Record the final model (PRD Q21).
 - [ ] Phase 11: behind Cloudflare Tunnel, set `TRUST_PROXY=true` and use the real client IP (CF-Connecting-IP); otherwise every request looks like one IP and the per-IP limits act globally.

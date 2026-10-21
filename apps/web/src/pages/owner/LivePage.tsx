@@ -53,7 +53,7 @@ export function LivePage() {
         </Notice>
       )}
       <dl
-        className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:max-w-2xl"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-5 md:max-w-3xl"
         aria-label="Employees by status"
       >
         {LIVE_STATUS_ORDER.map((status) => (

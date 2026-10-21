@@ -1,7 +1,7 @@
 import { CONSENT_TEXT, CONSENT_VERSION } from '@lk/shared';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { AgentViewState } from '../shared/ipc-contract';
-import { formatClock, sessionSeconds } from '../shared/timer';
+import { formatClock, formatDuration, sessionSeconds, viewDayStatus } from '../shared/timer';
 
 /** The agent's state from the main process; null until the first answer. */
 function useAgentState(): AgentViewState | null {
@@ -146,8 +146,8 @@ function LoginScreen({ state }: { state: AgentViewState }) {
     <form className="space-y-4" onSubmit={onSubmit}>
       <h2 className="text-lg font-semibold">Sign in</h2>
       <p className="text-sm text-gray-600">
-        Use the email and password you registered with on the website. Signing in starts your work
-        session.
+        Use the email and password you registered with on the website. After signing in, press Start
+        day to begin your work session.
       </p>
       <label className="block text-sm">
         Email
@@ -185,25 +185,49 @@ function LoginScreen({ state }: { state: AgentViewState }) {
   );
 }
 
+/** "18:42" in India time. */
+function formatIstTime(iso: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(iso));
+}
+
 function HomeScreen({ state }: { state: AgentViewState }) {
   const now = useNow();
+  const [confirm, setConfirm] = useState<'end' | 'restart' | null>(null);
   const elapsed = sessionSeconds(state, now);
+  const status = viewDayStatus(state);
   const offline = state.connection === 'offline';
   const disabled = state.busy || offline;
+  const run = (action: () => Promise<void>) => {
+    setConfirm(null);
+    call(action);
+  };
+  const statusText = {
+    NOT_STARTED: 'Day not started',
+    WORKING: 'Working',
+    PAUSED: 'On break',
+    ENDED: 'Day ended',
+  }[status];
   return (
     <div className="space-y-4">
       {state.employeeName && (
         <p className="text-sm text-gray-600">Signed in as {state.employeeName}</p>
       )}
 
-      {state.startPrompt && elapsed === null && (
+      {state.startPrompt && (status === 'NOT_STARTED' || status === 'PAUSED') && (
         <div className="space-y-3 rounded-md border border-blue-200 bg-blue-50 p-4">
-          <h2 className="font-semibold">Start work?</h2>
+          <h2 className="font-semibold">
+            {status === 'NOT_STARTED' ? 'Start your day?' : 'Start work?'}
+          </h2>
           <p className="text-sm text-gray-700">
             Your work session is not running. Hours are counted only after you start.
           </p>
-          <Button disabled={disabled} onClick={() => call(() => window.agent.startSession())}>
-            Start work
+          <Button disabled={disabled} onClick={() => run(() => window.agent.startSession())}>
+            {status === 'NOT_STARTED' ? 'Start day' : 'Resume work'}
           </Button>
           <Button tone="secondary" onClick={() => call(() => window.agent.dismissStartPrompt())}>
             Not now
@@ -211,25 +235,81 @@ function HomeScreen({ state }: { state: AgentViewState }) {
         </div>
       )}
 
-      <section className="rounded-md border border-gray-200 bg-white p-4 text-center">
-        <p className="text-sm text-gray-600">{elapsed === null ? 'On break' : 'Working'}</p>
-        <p className="my-2 font-mono text-4xl tabular-nums" aria-label="Session timer">
+      <section className="space-y-2 rounded-md border border-gray-200 bg-white p-4 text-center">
+        <p className="text-sm text-gray-600">{statusText}</p>
+        <p className="font-mono text-4xl tabular-nums" aria-label="Session timer">
           {elapsed === null ? '–:––:––' : formatClock(elapsed)}
         </p>
-        {elapsed === null ? (
-          !state.startPrompt && (
-            <Button disabled={disabled} onClick={() => call(() => window.agent.startSession())}>
-              Resume work
+        {status === 'NOT_STARTED' && (
+          <>
+            <p className="text-sm text-gray-600">Hours count only after you press Start day.</p>
+            <Button disabled={disabled} onClick={() => run(() => window.agent.startSession())}>
+              Start day
             </Button>
-          )
-        ) : (
+          </>
+        )}
+        {status === 'WORKING' && (
           <Button
             tone="secondary"
             disabled={disabled}
-            onClick={() => call(() => window.agent.stopSession())}
+            onClick={() => run(() => window.agent.stopSession())}
           >
             Stop session (break)
           </Button>
+        )}
+        {status === 'PAUSED' && (
+          <Button disabled={disabled} onClick={() => run(() => window.agent.startSession())}>
+            Resume work
+          </Button>
+        )}
+        {(status === 'WORKING' || status === 'PAUSED') &&
+          (confirm === 'end' ? (
+            <div className="space-y-2 rounded-md bg-gray-50 p-3 text-left">
+              <p className="text-sm font-medium">End your day?</p>
+              <p className="text-sm text-gray-700">
+                Work stops now. You can start again later today if you need to.
+              </p>
+              <Button disabled={disabled} onClick={() => run(() => window.agent.endDay())}>
+                End day
+              </Button>
+              <Button tone="secondary" onClick={() => setConfirm(null)}>
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <Button tone="secondary" disabled={disabled} onClick={() => setConfirm('end')}>
+              End day
+            </Button>
+          ))}
+        {status === 'ENDED' && (
+          <>
+            <p className="text-sm">
+              {state.day?.endedAt
+                ? `You ended your day at ${formatIstTime(state.day.endedAt)}.`
+                : 'You ended your day.'}
+            </p>
+            <p className="text-sm font-medium">
+              Today you worked {formatDuration(state.day?.todaySec ?? 0)}.
+            </p>
+            {confirm === 'restart' ? (
+              <div className="space-y-2 rounded-md bg-gray-50 p-3 text-left">
+                <p className="text-sm font-medium">Start work again?</p>
+                <p className="text-sm text-gray-700">
+                  You already ended your day. Your hours start counting again from now.
+                </p>
+                <Button disabled={disabled} onClick={() => run(() => window.agent.startSession())}>
+                  Start work again
+                </Button>
+                <Button tone="secondary" onClick={() => setConfirm(null)}>
+                  Cancel
+                </Button>
+              </div>
+            ) : (
+              <Button tone="secondary" disabled={disabled} onClick={() => setConfirm('restart')}>
+                Start work again
+              </Button>
+            )}
+          </>
         )}
       </section>
 
@@ -237,7 +317,7 @@ function HomeScreen({ state }: { state: AgentViewState }) {
         <Message
           text={`Can't reach the server. Your time is still recorded on this computer${
             state.queued > 0 ? ` (${state.queued} heartbeats waiting)` : ''
-          } and is sent when the connection is back. Start and Stop need the connection.`}
+          } and is sent when the connection is back. Start, Stop and End day need the connection.`}
         />
       )}
       {!offline && <Message text={state.message} />}

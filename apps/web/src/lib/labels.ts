@@ -41,6 +41,7 @@ export const END_REASON_LABEL: Record<SessionEndReason, string> = {
   LOGOUT: 'Logged out',
   DEACTIVATED: 'Account deactivated',
   MAX_DURATION: 'Closed after 12 h without agent',
+  END_OF_DAY: 'Ended the day',
 };
 
 export function roleLabel(roles: JobRole[] | undefined, id: string | null): string {

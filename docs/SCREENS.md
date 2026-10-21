@@ -1,6 +1,6 @@
 # Screens — every page of the website and the agent
 
-Build the pages that exist in each phase; later phases fill in the rest. Status badges: Working (green), Idle (amber), On break (blue), Offline (grey), Agent not running (red outline, shown when a session is open but no agent heartbeat arrives).
+Build the pages that exist in each phase; later phases fill in the rest. Status badges: Working (green), Idle (amber), On break (blue), Day ended (grey), Offline (grey), Agent not running (red outline, shown when a session is open but no agent heartbeat arrives).
 
 ## 0. Public pages (before login)
 **Login page**, one page with three links: Login | Register as employee | Forgot password.
@@ -25,7 +25,7 @@ Same pages, same address, from anywhere. Below 768 px wide: bottom tab bar (Over
 Alerts: "Enable alerts" turns on the in-page beep (works only while the page is open and the phone is unlocked). (R) "Enable notifications" subscribes the phone to push alerts. iPhone shows an "Add to Home Screen" hint first because push works only for the installed web app.
 
 ## 2. Employee dashboard (left menu) — lands on My Day
-1. **My Day** — large session timer with Stop session (break) and Resume; today's hours; this month's hours; badges: "Agent running" or a warning "Desktop agent not running", and "Face enrolled". Shortcut to the next pending task.
+1. **My Day** — large session timer. Nothing starts at login: Start day, then Stop session (break) / Resume and End day (with a confirm; shows "You ended your day at 18:42. Today you worked 7h 42m" and offers Start work again, with a confirm); today's hours; this month's hours; badges: "Agent running" or a warning "Desktop agent not running", and "Face enrolled". Shortcut to the next pending task.
 2. **My tasks** — tabs Pending, In progress, Blocked, Completed. Task card: title, technical description, project summary, priority, date assigned. Actions: Start, Mark blocked (with reason), Complete.
 3. **Send update** — technical text box, optional task link, Preview plain version, Send. List of past updates with Read/Unread.
 4. **My hours** — today, month total, per-day list, session list with breaks.
@@ -33,8 +33,9 @@ Alerts: "Enable alerts" turns on the in-page beep (works only while the page is 
 Toasts: new task assigned.
 
 ## 3. Desktop agent (no website; small native windows)
-- **Tray icon and menu** — session timer, Stop session / Resume, Open dashboard, status line (Connected / Offline, restricted mode on/off), version.
-- **First run** — consent screen, login, camera test (so the OS permission prompt appears while the employee is present), then the session starts.
+- **Tray icon and menu** — session timer, Start day / Stop session (break) / Resume work / End day / Start work again (End day and Start work again ask first), Open dashboard, status line (Connected / Offline, restricted mode on/off), version.
+- **First run** — consent screen, login, camera test (so the OS permission prompt appears while the employee is present), then Start day (nothing starts by itself).
+- **Start prompt** — when the agent opens by itself (start-up, wake) with no session: "Start your day?" or "Start work?". Never after End day.
 - **Idle alert modal** — beeps, "Are you there?", dismiss to acknowledge.
 - **Camera indicator** — visible whenever the camera is in use.
 - **Block notice** (restricted mode) — "This app or site is not allowed by Leaders Key", with a warning period before an app is quit.

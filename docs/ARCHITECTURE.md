@@ -113,7 +113,7 @@ Unknown `roleKey` -> null with `needsReview: true` set by the service.
 - job-roles: GET, POST (owner)
 - ai: POST breakdown, translate-task, translate-update; GET health
 - projects / tasks: create, list, assign, update status; GET mine (employee); GET by-employee (owner)
-- sessions: POST start (idempotent), POST stop, GET current
+- sessions: POST start (idempotent; "Start day" / "Resume"), POST stop (break), POST end-day ("End day": ends the session and marks today finished), GET current
 - agent: POST heartbeat, POST idle-event, GET config (idle interval, device mode, allowlist), GET face-template (own, after login)
 - reports: GET hours?userId&month, GET hours/today
 - allowlist (owner): CRUD
@@ -184,7 +184,7 @@ Unknown `roleKey` -> null with `needsReview: true` set by the service.
 
 ## 13. Desktop agent lifecycle
 1. **Get it:** installers and install scripts are on the server's `/downloads` page, linked from the registration success screen and Profile. Company MacBooks are pre-installed by the owner before the laptop is handed over.
-2. **First run:** consent screen, login (employee already registered on the web), device registered (OS, hostname, version), camera test so the OS permission prompt appears while the employee is present, then the session starts (E-1).
+2. **First run:** consent screen, login (employee already registered on the web), device registered (OS, hostname, version), camera test so the OS permission prompt appears while the employee is present. The session starts only when the employee presses Start day (decided with the user 2026-10-21; replaces PRD E-1 "login starts the session").
 3. **Start with the computer:** the agent registers itself to open at OS login (Electron `app.setLoginItemSettings({ openAtLogin: true })`, macOS and Windows) and starts hidden in the tray. If the saved login is still valid it resumes silently; otherwise it shows the login window.
 4. **Connection:** the server address is set at build time (`AGENT_SERVER_URL`). The agent calls the server over HTTPS only: login, heartbeat every 30 s, idle events, config, its own face template after login. The reply to each heartbeat carries any config change (idle interval, device mode, allowlist, deactivation). Version 1 uses polling, not a persistent socket.
 5. **What the agent does that a browser tab cannot:** system-wide idle detection, camera checks when the dashboard is closed or in the background, a reliable local beep, seeing running apps and CPU, app and website blocking, starting automatically, running in the background.

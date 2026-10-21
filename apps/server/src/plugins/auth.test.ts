@@ -140,6 +140,7 @@ describe('RBAC on every route', () => {
         'POST /api/v1/me/face-template',
         'POST /api/v1/sessions/start',
         'POST /api/v1/sessions/stop',
+        'POST /api/v1/sessions/end-day',
         'GET /api/v1/sessions/current',
         'POST /api/v1/agent/heartbeat',
         'GET /api/v1/tasks/mine',

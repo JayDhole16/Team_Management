@@ -1,4 +1,12 @@
+import type { DayStatus } from '@lk/shared';
 import type { AgentViewState } from './ipc-contract';
+
+/** Today's state for the tray and window: an open session always means WORKING. */
+export function viewDayStatus(state: Pick<AgentViewState, 'session' | 'day'>): DayStatus {
+  if (state.session) return 'WORKING';
+  const status = state.day?.status ?? 'NOT_STARTED';
+  return status === 'WORKING' ? 'PAUSED' : status;
+}
 
 /** Seconds the open session has run, on the server's clock (same as the web timer). */
 export function sessionSeconds(

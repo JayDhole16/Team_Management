@@ -2,23 +2,37 @@ import { LIVE_STATUS_LABELS, type LiveEmployee, type LiveStatus } from '@lk/shar
 import type { Tone } from '../components/ui';
 import { formatDateTime, istDate } from './time';
 
-/** Badge colours from docs/SCREENS.md: Working green, Idle amber, On break blue, Offline grey. */
+/** Badge colours from docs/SCREENS.md: Working green, Idle amber, On break blue, Day ended and
+ *  Offline grey. */
 export const LIVE_STATUS: Record<LiveStatus, { label: string; tone: Tone }> = {
   WORKING: { label: LIVE_STATUS_LABELS.WORKING, tone: 'green' },
   IDLE: { label: LIVE_STATUS_LABELS.IDLE, tone: 'amber' },
   ON_BREAK: { label: LIVE_STATUS_LABELS.ON_BREAK, tone: 'blue' },
+  DAY_ENDED: { label: LIVE_STATUS_LABELS.DAY_ENDED, tone: 'grey' },
   OFFLINE: { label: LIVE_STATUS_LABELS.OFFLINE, tone: 'grey' },
 };
 
-export const LIVE_STATUS_ORDER: readonly LiveStatus[] = ['IDLE', 'WORKING', 'ON_BREAK', 'OFFLINE'];
+export const LIVE_STATUS_ORDER: readonly LiveStatus[] = [
+  'IDLE',
+  'WORKING',
+  'ON_BREAK',
+  'DAY_ENDED',
+  'OFFLINE',
+];
 
 export function countByStatus(employees: readonly LiveEmployee[]): Record<LiveStatus, number> {
-  const counts: Record<LiveStatus, number> = { WORKING: 0, IDLE: 0, ON_BREAK: 0, OFFLINE: 0 };
+  const counts: Record<LiveStatus, number> = {
+    WORKING: 0,
+    IDLE: 0,
+    ON_BREAK: 0,
+    DAY_ENDED: 0,
+    OFFLINE: 0,
+  };
   for (const e of employees) counts[e.status] += 1;
   return counts;
 }
 
-/** Idle first (needs attention), then working, on break, offline; by name within each. */
+/** Idle first (needs attention), then working, on break, day ended, offline; by name within each. */
 export function sortLive(employees: readonly LiveEmployee[]): LiveEmployee[] {
   const rank = (s: LiveStatus) => LIVE_STATUS_ORDER.indexOf(s);
   return [...employees].sort(

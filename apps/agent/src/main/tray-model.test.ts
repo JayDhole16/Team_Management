@@ -12,6 +12,7 @@ const base: AgentViewState = {
   connection: 'online',
   employeeName: 'Rahul Sharma',
   session: { startedAt: '2026-10-20T04:00:00.000Z' },
+  day: { status: 'WORKING', endedAt: null, todaySec: 0 },
   serverOffsetMs: 0,
   queued: 0,
   busy: false,
@@ -53,6 +54,7 @@ describe('tray menu', () => {
       'Restricted mode: off',
       '---',
       '[Stop session (break)]',
+      '[End day]',
       '---',
       '[Show window]',
       '[Open dashboard]',
@@ -63,11 +65,42 @@ describe('tray menu', () => {
     ]);
   });
 
-  it('on break: Start work', () => {
-    const model = buildTrayModel({ ...base, session: null }, NOW, { devMenu: false });
+  it('on break: Resume work and End day', () => {
+    const model = buildTrayModel(
+      { ...base, session: null, day: { status: 'PAUSED', endedAt: null, todaySec: 60 } },
+      NOW,
+      { devMenu: false },
+    );
     expect(model.title).toBe('On break');
-    expect(action(model.items, 'start')).toMatchObject({ label: 'Start work', enabled: true });
+    expect(action(model.items, 'start')).toMatchObject({ label: 'Resume work', enabled: true });
+    expect(action(model.items, 'endDay')).toMatchObject({ label: 'End day' });
     expect(action(model.items, 'stop')).toBeUndefined();
+  });
+
+  it('before Start day: only Start day; after End day: only Start work again', () => {
+    const fresh = buildTrayModel(
+      { ...base, session: null, day: { status: 'NOT_STARTED', endedAt: null, todaySec: 0 } },
+      NOW,
+      { devMenu: false },
+    );
+    expect(fresh.title).toBe('Not started');
+    expect(action(fresh.items, 'start')).toMatchObject({ label: 'Start day' });
+    expect(action(fresh.items, 'endDay')).toBeUndefined();
+
+    const ended = buildTrayModel(
+      {
+        ...base,
+        session: null,
+        day: { status: 'ENDED', endedAt: '2026-10-20T13:00:00.000Z', todaySec: 27_000 },
+      },
+      NOW,
+      { devMenu: false },
+    );
+    expect(ended.title).toBe('Day ended');
+    expect(ended.items[0]).toEqual({ kind: 'label', label: 'Connected · Day ended' });
+    expect(action(ended.items, 'restart')).toMatchObject({ label: 'Start work again' });
+    expect(action(ended.items, 'start')).toBeUndefined();
+    expect(action(ended.items, 'endDay')).toBeUndefined();
   });
 
   it('offline: shows the waiting heartbeats and disables Start/Stop', () => {

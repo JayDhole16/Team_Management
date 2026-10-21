@@ -10,6 +10,7 @@ export const IPC = {
   login: 'agent:login',
   startSession: 'agent:start-session',
   stopSession: 'agent:stop-session',
+  endDay: 'agent:end-day',
   dismissStartPrompt: 'agent:dismiss-start-prompt',
   openDashboard: 'agent:open-dashboard',
   signOut: 'agent:sign-out',

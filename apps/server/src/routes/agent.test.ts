@@ -70,6 +70,7 @@ describe('desktop agent: device tokens', () => {
       heartbeatIntervalSec: 30,
       minAgentVersion: '0.0.0',
       session: null,
+      day: { status: 'NOT_STARTED', endedAt: null, todaySec: 0 },
     });
     const device = await h.db.device.findUniqueOrThrow({ where: { id: config.deviceId } });
     expect(device).toMatchObject({
@@ -224,6 +225,7 @@ describe('desktop agent: device tokens', () => {
       'POST /api/v1/agent/heartbeat',
       'POST /api/v1/agent/idle-event',
       'POST /api/v1/agent/logout',
+      'POST /api/v1/sessions/end-day',
       'POST /api/v1/sessions/start',
       'POST /api/v1/sessions/stop',
     ]);

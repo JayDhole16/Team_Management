@@ -39,6 +39,8 @@ enum SessionEndReason {
   DEACTIVATED
   /// A session that never got an agent heartbeat, closed after SESSION_NO_HEARTBEAT_MAX_HOURS.
   MAX_DURATION
+  /// The employee pressed "End day" while working.
+  END_OF_DAY
 }
 
 enum HeartbeatState {
@@ -129,6 +131,7 @@ model User {
   codesRegistered AccessCode[]       @relation("CodeRegistered")
   auditEntries    AuditLog[]
   workSessions    WorkSession[]
+  workDayEnds     WorkDayEnd[]
   heartbeats      Heartbeat[]
   projectsCreated Project[]          @relation("ProjectCreatedBy")
   tasksAssigned   Task[]             @relation("TaskAssignee")
@@ -283,6 +286,22 @@ model WorkSession {
   @@index([userId, startedAt])
   @@index([endedAt, lastHeartbeatAt])
   @@map("work_sessions")
+}
+
+/// "End day": when the employee finished a working day (Asia/Kolkata calendar day). Pressing it
+/// again later the same day (after starting again) moves the time forward.
+model WorkDayEnd {
+  id      String   @id @default(uuid()) @db.Uuid
+  userId  String   @map("user_id") @db.Uuid
+  /// Calendar date in Asia/Kolkata.
+  day     DateTime @db.Date
+  endedAt DateTime @map("ended_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, day])
+  @@index([day])
+  @@map("work_day_ends")
 }
 
 /// Agent heartbeat. Kept 90 days.

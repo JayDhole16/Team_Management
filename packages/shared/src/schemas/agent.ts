@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DeviceModeSchema, EmailSchema, IdSchema, safeText } from './common';
 import { PasswordSchema } from './password';
-import { WorkSessionSchema } from './sessions';
+import { DayInfoSchema, WorkSessionSchema } from './sessions';
 
 /**
  * Desktop agent (ARCHITECTURE section 13). The agent signs in once and gets a long-lived
@@ -74,6 +74,8 @@ export const AgentConfigSchema = z.object({
   minAgentVersion: SemverSchema,
   configRev: z.string(),
   session: WorkSessionSchema.nullable(),
+  /** Start day / End day state of today. */
+  day: DayInfoSchema,
   serverTime: z.iso.datetime(),
 });
 export type AgentConfig = z.infer<typeof AgentConfigSchema>;

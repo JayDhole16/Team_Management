@@ -73,12 +73,7 @@ export class AuthSession {
     for (const listener of this.listeners) listener();
   }
 
-  /** Uses the token for API calls without announcing the sign-in to the UI yet. */
-  stage(session: AuthTokenResponse): void {
-    this.token = session.accessToken;
-  }
-
-  /** `notice` is shown once on the home page (e.g. the work session did not start). */
+  /** `notice` is shown once (e.g. why the user was signed out). */
   setSession(session: AuthTokenResponse, notice: string | null = null): void {
     this.token = session.accessToken;
     this.set({ status: 'signed-in', user: session.user, notice });

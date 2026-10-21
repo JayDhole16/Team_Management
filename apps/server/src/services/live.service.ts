@@ -1,4 +1,5 @@
 import type { IdleReason, LiveEmployee, LiveList, LiveStatus } from '@lk/shared';
+import { istDateString } from '../lib/clock';
 import type { ServiceContext } from './context';
 import { istMonthRange, istMonthString, todayTotals } from './hours';
 import { deriveLiveStatus, type LiveStatusResult } from './live-status';
@@ -19,10 +20,11 @@ async function loadStatuses(ctx: ServiceContext, userIds?: string[]): Promise<Em
   const ids = employees.map((e) => e.id);
   if (ids.length === 0) return [];
 
-  const [open, lastEnded, lastIdle] = await Promise.all([
+  const [open, lastEnded, lastIdle, dayEnds] = await Promise.all([
     repos.sessions.listOpenForUsers(ids),
     repos.sessions.lastEndedForUsers(ids),
     repos.alerts.latestIdleForUsers(ids),
+    repos.dayEnds.listForUsersOnDay(ids, istDateString(now)),
   ]);
   const openIds = open.map((s) => s.id);
   const [latest, latestActive, lastReceived] = await Promise.all([
@@ -34,6 +36,7 @@ async function loadStatuses(ctx: ServiceContext, userIds?: string[]): Promise<Em
   const openByUser = new Map(open.map((s) => [s.userId, s]));
   const endedByUser = new Map(lastEnded.map((s) => [s.userId, s]));
   const idleByUser = new Map(lastIdle.map((a) => [a.userId, a]));
+  const dayEndByUser = new Map(dayEnds.map((d) => [d.userId, d.endedAt]));
   const latestBySession = new Map(latest.map((h) => [h.sessionId, h]));
   const activeBySession = new Map(latestActive.map((h) => [h.sessionId, h.at]));
   const receivedBySession = new Map(lastReceived.map((h) => [h.sessionId, h.receivedAt]));
@@ -54,6 +57,7 @@ async function loadStatuses(ctx: ServiceContext, userIds?: string[]): Promise<Em
         : null,
       lastEnded: endedByUser.get(e.id) ?? null,
       lastIdleAt: idle?.at ?? null,
+      dayEndedAt: dayEndByUser.get(e.id) ?? null,
     });
     return {
       ...result,

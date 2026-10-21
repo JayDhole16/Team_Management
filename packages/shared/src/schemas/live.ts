@@ -4,13 +4,14 @@ import { IdSchema } from './common';
 
 /** Owner live status (PRD O-6). */
 
-export const LiveStatusSchema = z.enum(['WORKING', 'IDLE', 'ON_BREAK', 'OFFLINE']);
+export const LiveStatusSchema = z.enum(['WORKING', 'IDLE', 'ON_BREAK', 'DAY_ENDED', 'OFFLINE']);
 export type LiveStatus = z.infer<typeof LiveStatusSchema>;
 
 export const LIVE_STATUS_LABELS: Record<LiveStatus, string> = {
   WORKING: 'Working',
   IDLE: 'Idle',
   ON_BREAK: 'On break',
+  DAY_ENDED: 'Day ended',
   OFFLINE: 'Offline',
 };
 

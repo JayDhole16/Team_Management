@@ -3,11 +3,13 @@ import {
   AgentConfigSchema,
   AgentLoginResponseSchema,
   ApiErrorSchema,
+  DayInfoSchema,
   HeartbeatResultSchema,
   WorkSessionSchema,
   type AgentConfig,
   type AgentLoginBody,
   type AgentLoginResponse,
+  type DayInfo,
   type Heartbeat,
   type HeartbeatResult,
   type WorkSession,
@@ -41,6 +43,7 @@ export interface AgentApi {
   heartbeat(beats: Heartbeat[]): Promise<HeartbeatResult>;
   startSession(): Promise<WorkSession>;
   stopSession(): Promise<WorkSession | null>;
+  endDay(): Promise<DayInfo>;
   logout(): Promise<void>;
 }
 
@@ -122,6 +125,7 @@ export function createAgentApi(options: Options): AgentApi {
       request('POST', '/agent/heartbeat', HeartbeatResultSchema, { heartbeats: beats }),
     startSession: () => request('POST', '/sessions/start', WorkSessionSchema),
     stopSession: () => request('POST', '/sessions/stop', WorkSessionSchema.nullable()),
+    endDay: () => request('POST', '/sessions/end-day', DayInfoSchema),
     logout: async () => {
       await request('POST', '/agent/logout', z.object({ ok: z.literal(true) }));
     },

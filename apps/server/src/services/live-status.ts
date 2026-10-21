@@ -22,6 +22,8 @@ export interface LiveStatusInput {
   } | null;
   /** The most recent ended session (used only when none is open). */
   lastEnded: { endedAt: Date; endReason: SessionEndReason | null } | null;
+  /** When the employee pressed End day today (IST), if they did. */
+  dayEndedAt: Date | null;
   /** The employee's newest idle alert. */
   lastIdleAt: Date | null;
 }
@@ -37,12 +39,13 @@ export interface LiveStatusResult {
  *   this session is newer than the last ACTIVE heartbeat; otherwise WORKING. `agentRunning`
  *   is false when no heartbeat arrived in the last AGENT_STALE_AFTER_SEC (web-only session or
  *   a stopped agent): "Agent not running".
- * - No open session: ON_BREAK when the last session was ended with Stop today (IST), decided
- *   with the user 2026-10-20; otherwise OFFLINE (logout, auto-close, 12 h cap, deactivation,
- *   or the break started on an earlier day).
+ * - No open session: DAY_ENDED when End day was pressed today and nothing ran after it
+ *   (decided with the user 2026-10-21); ON_BREAK when the last session was ended with Stop
+ *   today (IST), decided 2026-10-20; otherwise OFFLINE (logout, auto-close, 12 h cap,
+ *   deactivation, or the break started on an earlier day).
  */
 export function deriveLiveStatus(input: LiveStatusInput): LiveStatusResult {
-  const { now, open, lastEnded, lastIdleAt } = input;
+  const { now, open, lastEnded, lastIdleAt, dayEndedAt } = input;
 
   if (open) {
     const hb = open.lastHeartbeat;
@@ -60,6 +63,13 @@ export function deriveLiveStatus(input: LiveStatusInput): LiveStatusResult {
     };
   }
 
+  const dayEnded =
+    dayEndedAt !== null &&
+    istDateString(dayEndedAt) === istDateString(now) &&
+    (lastEnded === null || lastEnded.endedAt <= dayEndedAt);
+  if (dayEnded) {
+    return { status: 'DAY_ENDED', agentRunning: false, lastSeenAt: lastEnded?.endedAt ?? null };
+  }
   const onBreak =
     lastEnded !== null &&
     lastEnded.endReason === 'MANUAL_STOP' &&

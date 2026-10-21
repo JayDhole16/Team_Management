@@ -6,6 +6,7 @@ export const SessionEndReasonSchema = z.enum([
   'LOGOUT',
   'DEACTIVATED',
   'MAX_DURATION',
+  'END_OF_DAY',
 ]);
 export type SessionEndReason = z.infer<typeof SessionEndReasonSchema>;
 
@@ -21,6 +22,25 @@ export const WorkSessionSchema = z.object({
   lastHeartbeatAt: z.iso.datetime().nullable(),
 });
 export type WorkSession = z.infer<typeof WorkSessionSchema>;
+
+/**
+ * The employee's working day (Asia/Kolkata), decided with the user 2026-10-21:
+ * - NOT_STARTED: no work today yet. Nothing starts by itself; the employee presses Start day.
+ * - WORKING: a session is open.
+ * - PAUSED: worked today, not running now (break, logout, agent went quiet).
+ * - ENDED: the employee pressed End day (and has not started again since).
+ */
+export const DayStatusSchema = z.enum(['NOT_STARTED', 'WORKING', 'PAUSED', 'ENDED']);
+export type DayStatus = z.infer<typeof DayStatusSchema>;
+
+export const DayInfoSchema = z.object({
+  status: DayStatusSchema,
+  /** When End day was pressed (ENDED only). */
+  endedAt: z.iso.datetime().nullable(),
+  /** Worked time today so far (idle not deducted). */
+  todaySec: z.number().int().min(0),
+});
+export type DayInfo = z.infer<typeof DayInfoSchema>;
 
 /** `serverTime` lets the client correct for its own clock when showing the timer. */
 export const SessionCurrentSchema = z.object({

@@ -3,6 +3,7 @@ import { createAccessCodeRepository } from './access-code.repository';
 import { createAlertRepository } from './alert.repository';
 import { createAuditRepository } from './audit.repository';
 import { createConsentRepository } from './consent.repository';
+import { createDayEndRepository } from './day-end.repository';
 import { createDeviceRepository } from './device.repository';
 import { createJobRoleRepository } from './job-role.repository';
 import { createProgressUpdateRepository } from './progress-update.repository';
@@ -28,6 +29,7 @@ export function createRepos(db: Db) {
     consent: createConsentRepository(db),
     audit: createAuditRepository(db),
     sessions: createWorkSessionRepository(db),
+    dayEnds: createDayEndRepository(db),
     heartbeats: createHeartbeatRepository(db),
     sessionGaps: createSessionGapRepository(db),
     projects: createProjectRepository(db),

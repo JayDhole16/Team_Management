@@ -27,7 +27,7 @@ test.describe('desktop agent', () => {
     if (userData) rmSync(userData, { recursive: true, force: true });
   });
 
-  test('sign in on the agent; Stop and Resume match the web dashboard both ways', async ({
+  test('sign in, Start day, Stop/Resume and End day on the agent match the web both ways', async ({
     page,
     request,
   }) => {
@@ -51,13 +51,15 @@ test.describe('desktop agent', () => {
     });
     const agent = await app.firstWindow();
 
-    // First run: consent, then sign-in, which starts the session (E-1).
+    // First run: consent, then sign-in. Nothing starts until Start day (decided 2026-10-21).
     await agent.getByLabel('I have read this and I agree.').check();
     await agent.getByRole('button', { name: 'Continue' }).click();
     await agent.getByLabel('Email').fill(email);
     await agent.getByLabel('Password').fill(password);
     await agent.getByRole('button', { name: 'Sign in' }).click();
     await expect(agent.getByText('Signed in as Agent Tester')).toBeVisible();
+    await expect(agent.getByText('Day not started', { exact: true })).toBeVisible();
+    await agent.getByRole('button', { name: 'Start day' }).click();
     await expect(agent.getByText('Working', { exact: true })).toBeVisible();
     await expect(agent.getByText('Connected')).toBeVisible();
 
@@ -80,6 +82,19 @@ test.describe('desktop agent', () => {
     await expect(agent.getByText('On break', { exact: true })).toBeVisible({ timeout: 45_000 });
     await page.getByRole('button', { name: 'Resume' }).click();
     await expect(agent.getByText('Working', { exact: true })).toBeVisible({ timeout: 45_000 });
+
+    // End day on the agent (with a confirm): Day ended on both, with the summary.
+    await expect(page.getByText('Working', { exact: true })).toBeVisible();
+    await agent.getByRole('button', { name: 'End day' }).click();
+    await agent.getByRole('button', { name: 'End day' }).last().click();
+    await expect(agent.getByText('Day ended', { exact: true })).toBeVisible();
+    await expect(agent.getByText(/^Today you worked /)).toBeVisible();
+    await expect(page.getByText('Day ended', { exact: true })).toBeVisible();
+    // Start work again (with a confirm).
+    await agent.getByRole('button', { name: 'Start work again' }).click();
+    await agent.getByRole('button', { name: 'Start work again' }).last().click();
+    await expect(agent.getByText('Working', { exact: true })).toBeVisible();
+    await expect(page.getByText('Working', { exact: true })).toBeVisible();
 
     // Sign out on the agent ends the session everywhere.
     await agent.getByRole('button', { name: 'Sign out' }).click();

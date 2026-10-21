@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DateOnlySchema, IdSchema } from './common';
-import { WorkSessionSchema } from './sessions';
+import { DayInfoSchema, WorkSessionSchema } from './sessions';
 
 /** Calendar month in Asia/Kolkata, e.g. 2026-10. */
 export const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM');
@@ -61,6 +61,8 @@ export const TodayHoursSchema = z.object({
   monthSec: z.number().int(),
   monthIdleSec: z.number().int(),
   openSession: WorkSessionSchema.nullable(),
+  /** Start day / End day state of today. */
+  day: DayInfoSchema,
   serverTime: z.iso.datetime(),
 });
 export type TodayHours = z.infer<typeof TodayHoursSchema>;

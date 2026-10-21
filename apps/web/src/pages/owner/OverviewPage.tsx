@@ -73,7 +73,7 @@ export function OverviewPage() {
           Live status
         </Link>
       </h2>
-      <dl className="mb-4 grid grid-cols-2 gap-3 md:max-w-2xl md:grid-cols-4">
+      <dl className="mb-4 grid grid-cols-2 gap-3 md:max-w-3xl md:grid-cols-5">
         {LIVE_STATUS_ORDER.map((status) => (
           <Stat
             key={status}
@@ -82,7 +82,7 @@ export function OverviewPage() {
           />
         ))}
       </dl>
-      <dl className="mb-4 grid grid-cols-2 gap-3 md:max-w-2xl md:grid-cols-4">
+      <dl className="mb-4 grid grid-cols-2 gap-3 md:max-w-3xl md:grid-cols-5">
         <Stat label="Team hours today" value={teamToday === null ? '…' : formatHours(teamToday)} />
         <Stat label="Open alerts" value={openAlerts.data ? String(openAlerts.data.count) : '…'} />
         <Stat

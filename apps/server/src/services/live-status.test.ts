@@ -6,7 +6,14 @@ const NOW = new Date('2026-10-20T10:00:00.000Z');
 const ago = (sec: number) => new Date(NOW.getTime() - sec * 1000);
 
 function input(overrides: Partial<LiveStatusInput> = {}): LiveStatusInput {
-  return { now: NOW, open: null, lastEnded: null, lastIdleAt: null, ...overrides };
+  return {
+    now: NOW,
+    open: null,
+    lastEnded: null,
+    lastIdleAt: null,
+    dayEndedAt: null,
+    ...overrides,
+  };
 }
 
 describe('deriveLiveStatus', () => {
@@ -141,6 +148,54 @@ describe('deriveLiveStatus', () => {
       const r = deriveLiveStatus(input({ lastEnded: { endedAt: ago(60), endReason } }));
       expect(r.status).toBe('OFFLINE');
     }
+  });
+
+  it('is DAY_ENDED after End day today, until something runs after it', () => {
+    // Ended while working: the session ended at the same moment.
+    expect(
+      deriveLiveStatus(
+        input({ lastEnded: { endedAt: ago(600), endReason: 'END_OF_DAY' }, dayEndedAt: ago(600) }),
+      ),
+    ).toEqual({ status: 'DAY_ENDED', agentRunning: false, lastSeenAt: ago(600) });
+    // Ended while on a break.
+    expect(
+      deriveLiveStatus(
+        input({ lastEnded: { endedAt: ago(900), endReason: 'MANUAL_STOP' }, dayEndedAt: ago(600) }),
+      ).status,
+    ).toBe('DAY_ENDED');
+    // Started again after ending, then a break: On break.
+    expect(
+      deriveLiveStatus(
+        input({ lastEnded: { endedAt: ago(60), endReason: 'MANUAL_STOP' }, dayEndedAt: ago(600) }),
+      ).status,
+    ).toBe('ON_BREAK');
+    // A session open again wins.
+    expect(
+      deriveLiveStatus(
+        input({
+          open: {
+            startedAt: ago(300),
+            lastHeartbeat: null,
+            lastActiveAt: null,
+            lastReceivedAt: null,
+          },
+          dayEndedAt: ago(600),
+        }),
+      ).status,
+    ).toBe('WORKING');
+  });
+
+  it('an End day from before IST midnight does not count the next day', () => {
+    // 2026-10-19 23:00 IST
+    const yesterday = new Date('2026-10-19T17:30:00.000Z');
+    expect(
+      deriveLiveStatus(
+        input({
+          lastEnded: { endedAt: yesterday, endReason: 'END_OF_DAY' },
+          dayEndedAt: yesterday,
+        }),
+      ).status,
+    ).toBe('OFFLINE');
   });
 
   it('is OFFLINE with no session at all', () => {

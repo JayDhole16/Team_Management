@@ -1,7 +1,8 @@
 import type { AgentViewState } from '../shared/ipc-contract';
-import { formatDuration, sessionSeconds } from '../shared/timer';
+import { formatDuration, sessionSeconds, viewDayStatus } from '../shared/timer';
 
-export type TrayAction = 'start' | 'stop' | 'show' | 'dashboard' | 'signOut' | 'testBeep' | 'quit';
+export type TrayAction =
+  'start' | 'stop' | 'endDay' | 'restart' | 'show' | 'dashboard' | 'signOut' | 'testBeep' | 'quit';
 
 export type TrayItem =
   | { kind: 'label'; label: string }
@@ -37,19 +38,36 @@ export function buildTrayModel(
       state.connection === 'offline'
         ? `Offline${state.queued > 0 ? ` (${state.queued} waiting)` : ''}`
         : 'Connected';
-    const work = timer ? `Working ${timer}` : 'On break';
+    const status = viewDayStatus(state);
+    const work = {
+      NOT_STARTED: 'Day not started',
+      WORKING: `Working ${timer ?? ''}`.trim(),
+      PAUSED: 'On break',
+      ENDED: 'Day ended',
+    }[status];
     items.push({ kind: 'label', label: `${connection} · ${work}` });
     if (state.employeeName) items.push({ kind: 'label', label: state.employeeName });
     // Restricted mode arrives in Phase 10; until then nothing is ever blocked.
     items.push({ kind: 'label', label: 'Restricted mode: off' });
     items.push({ kind: 'separator' });
     const canAct = state.connection !== 'offline' && !state.busy;
-    items.push(
-      timer
-        ? { kind: 'action', id: 'stop', label: 'Stop session (break)', enabled: canAct }
-        : { kind: 'action', id: 'start', label: 'Start work', enabled: canAct },
-    );
-    title = timer ?? 'On break';
+    const act = (id: TrayAction, label: string): TrayItem => ({
+      kind: 'action',
+      id,
+      label,
+      enabled: canAct,
+    });
+    if (status === 'NOT_STARTED') items.push(act('start', 'Start day'));
+    if (status === 'WORKING') items.push(act('stop', 'Stop session (break)'));
+    if (status === 'PAUSED') items.push(act('start', 'Resume work'));
+    if (status === 'WORKING' || status === 'PAUSED') items.push(act('endDay', 'End day'));
+    if (status === 'ENDED') items.push(act('restart', 'Start work again'));
+    title = {
+      NOT_STARTED: 'Not started',
+      WORKING: timer ?? '',
+      PAUSED: 'On break',
+      ENDED: 'Day ended',
+    }[status];
     tooltip = `${app} · ${work}${state.connection === 'offline' ? ' · Offline' : ''}`;
   }
 

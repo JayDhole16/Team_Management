@@ -41,6 +41,7 @@ export function registerIpc(core: AgentCore, actions: { openDashboard: () => voi
   handle(IPC.login, LoginInputSchema, (input) => core.login(input));
   handle(IPC.startSession, NoInputSchema, () => core.startSession());
   handle(IPC.stopSession, NoInputSchema, () => core.stopSession());
+  handle(IPC.endDay, NoInputSchema, () => core.endDay());
   handle(IPC.dismissStartPrompt, NoInputSchema, () => core.dismissStartPrompt());
   handle(IPC.openDashboard, NoInputSchema, () => actions.openDashboard());
   handle(IPC.signOut, NoInputSchema, () => core.signOut());

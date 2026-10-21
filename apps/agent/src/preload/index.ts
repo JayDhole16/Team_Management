@@ -16,6 +16,7 @@ const bridge: AgentBridge = {
   login: (input) => ipcRenderer.invoke(IPC.login, input) as Promise<void>,
   startSession: () => ipcRenderer.invoke(IPC.startSession) as Promise<void>,
   stopSession: () => ipcRenderer.invoke(IPC.stopSession) as Promise<void>,
+  endDay: () => ipcRenderer.invoke(IPC.endDay) as Promise<void>,
   dismissStartPrompt: () => ipcRenderer.invoke(IPC.dismissStartPrompt) as Promise<void>,
   openDashboard: () => ipcRenderer.invoke(IPC.openDashboard) as Promise<void>,
   signOut: () => ipcRenderer.invoke(IPC.signOut) as Promise<void>,

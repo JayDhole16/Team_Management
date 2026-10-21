@@ -4,6 +4,7 @@ import { currentUser } from '../plugins/auth';
 import type { ServiceContext } from '../services/context';
 import {
   currentSession,
+  endDay,
   recordHeartbeats,
   startSession,
   stopSession,
@@ -22,6 +23,11 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: ServiceContext)
 
   app.post('/api/v1/sessions/stop', employee, async (request) => {
     return { data: await stopSession(ctx, currentUser(request).id) };
+  });
+
+  // "End day": stop work and mark today finished (the employee can start again later).
+  app.post('/api/v1/sessions/end-day', employee, async (request) => {
+    return { data: await endDay(ctx, currentUser(request).id) };
   });
 
   app.get('/api/v1/sessions/current', employee, async (request) => {

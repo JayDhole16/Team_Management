@@ -43,6 +43,7 @@ describe('liveTotals', () => {
     month: '2026-10',
     monthSec: 36000,
     monthIdleSec: 0,
+    day: { status: 'WORKING', endedAt: null, todaySec: 7200 },
     openSession: null,
     serverTime: '2026-10-18T10:00:00.000Z',
   };
@@ -86,6 +87,7 @@ describe('liveTotals across India midnight', () => {
       month: '2026-10',
       monthSec: 36000,
       monthIdleSec: 0,
+      day: { status: 'WORKING', endedAt: null, todaySec: 3600 },
       openSession: {
         id: '6f1c2c55-6a55-4c1b-9d55-0d6b0c0a0a09',
         startedAt: '2026-10-31T17:29:00.000Z',

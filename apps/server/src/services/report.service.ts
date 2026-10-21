@@ -1,7 +1,8 @@
-import type { HoursQuery, MonthHours, TodayHours, TodayHoursQuery } from '@lk/shared';
+import type { DayInfo, HoursQuery, MonthHours, TodayHours, TodayHoursQuery } from '@lk/shared';
 import type { User } from '../generated/prisma/client';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import type { ServiceContext } from './context';
+import { deriveDayStatus } from './day-status';
 import { istMonthRange, istMonthString, monthTotals, todayTotals, type HoursInput } from './hours';
 import { toWorkSession } from './mappers';
 
@@ -77,7 +78,25 @@ export async function monthHours(
   };
 }
 
-/** Today and this month (IST), plus the open session for the timer. */
+/**
+ * Today's totals, the open session and the Start day / End day state of one employee. Used by
+ * the reports, the desktop agent's config and End day.
+ */
+export async function loadToday(ctx: ServiceContext, userId: string, now: Date) {
+  const { sessions, input } = await loadMonth(ctx, userId, istMonthString(now), now);
+  const totals = todayTotals(input);
+  const mark = await ctx.data.repos.dayEnds.findForDay(userId, totals.date);
+  const open = sessions.find((s) => s.endedAt === null) ?? null;
+  const status = deriveDayStatus({ now, sessions, dayEndedAt: mark?.endedAt ?? null });
+  const day: DayInfo = {
+    status,
+    endedAt: status === 'ENDED' && mark ? mark.endedAt.toISOString() : null,
+    todaySec: totals.todaySec,
+  };
+  return { totals, openSession: open ? toWorkSession(open) : null, day };
+}
+
+/** Today and this month (IST), plus the open session for the timer and the day state. */
 export async function todayHours(
   ctx: ServiceContext,
   viewer: User,
@@ -85,12 +104,6 @@ export async function todayHours(
 ): Promise<TodayHours> {
   const now = ctx.clock();
   const userId = await resolveTarget(ctx, viewer, query.userId);
-  const { sessions, input } = await loadMonth(ctx, userId, istMonthString(now), now);
-  const open = sessions.find((s) => s.endedAt === null);
-  return {
-    userId,
-    ...todayTotals(input),
-    openSession: open ? toWorkSession(open) : null,
-    serverTime: now.toISOString(),
-  };
+  const { totals, openSession, day } = await loadToday(ctx, userId, now);
+  return { userId, ...totals, openSession, day, serverTime: now.toISOString() };
 }

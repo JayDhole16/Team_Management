@@ -124,6 +124,20 @@ async function main(): Promise<void> {
   const win: BrowserWindow = createAgentWindow(() => quitting);
   registerIpc(core, { openDashboard });
 
+  /** A yes/no question from the tray (End day, Start work again). */
+  async function confirm(title: string, detail: string, yes: string): Promise<boolean> {
+    const { response } = await dialog.showMessageBox({
+      type: 'question',
+      buttons: [yes, 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+      title,
+      message: title,
+      detail,
+    });
+    return response === 0;
+  }
+
   async function confirmQuit(): Promise<void> {
     const state = core.getState();
     if (state.screen === 'home' && state.session) {
@@ -153,6 +167,24 @@ async function main(): Promise<void> {
           return;
         case 'stop':
           void core.stopSession();
+          return;
+        case 'endDay':
+          void confirm(
+            'End your day?',
+            'Work stops now. You can start again later today if you need to.',
+            'End day',
+          ).then((ok) => {
+            if (ok) void core.endDay();
+          });
+          return;
+        case 'restart':
+          void confirm(
+            'Start work again?',
+            'You already ended your day. Your hours start counting again from now.',
+            'Start work again',
+          ).then((ok) => {
+            if (ok) void core.startSession();
+          });
           return;
         case 'show':
           showWindow(win);

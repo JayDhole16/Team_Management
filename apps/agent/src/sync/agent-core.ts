@@ -1,4 +1,4 @@
-import type { AgentConfig, AgentOs, HeartbeatResult } from '@lk/shared';
+import type { AgentConfig, AgentOs, DayStatus, HeartbeatResult } from '@lk/shared';
 import type { OsAdapter } from '../os/types';
 import type { AgentViewState, LoginInput } from '../shared/ipc-contract';
 import { AgentApiError, type AgentApi } from './api-client';
@@ -42,9 +42,11 @@ const OFFLINE_ACTION =
 /**
  * The agent's brain (ARCHITECTURE section 13), free of Electron so it has unit tests.
  *
- * - First run: consent, then sign-in, then the work session starts (E-1).
+ * - First run: consent, then sign-in. Nothing starts by itself: the employee presses Start day
+ *   (decided with the user 2026-10-21, replacing "login starts the session").
  * - Later runs and waking from sleep: an open session simply continues; with no open session the
- *   employee is asked "Start work?" (decided with the user, 2026-10-20). Hours start only on Start.
+ *   employee is asked "Start your day?" / "Start work?" (2026-10-20), never after End day.
+ * - End day stops work and marks today finished; the employee may start again later.
  * - Every `heartbeatIntervalSec` while a session is open: a heartbeat goes into the disk queue,
  *   then the queue is sent oldest first. Offline, it just grows (A-2) and is sent later.
  * - On break: the config is fetched instead, so a Resume on the web shows up here.
@@ -72,6 +74,7 @@ export class AgentCore {
       connection: 'unknown',
       employeeName: null,
       session: null,
+      day: null,
       serverOffsetMs: 0,
       queued: deps.queue.size,
       busy: false,
@@ -132,11 +135,9 @@ export class AgentCore {
         this.deps.tokens.set(res.deviceToken);
         this.deps.queue.clear();
         this.applyConfig(res.config);
-        this.set({ screen: 'home', message: null });
-        // The timer runs even if the start below fails (offline for a moment).
+        this.set({ screen: 'home', message: null, startPrompt: false });
+        // No work session starts here: the home screen offers Start day.
         this.armTimer();
-        // E-1: signing in starts (or continues) the work session.
-        await this.startAndBeat();
       }),
     );
   }
@@ -157,6 +158,19 @@ export class AgentCore {
         await this.flush();
         await this.deps.api.stopSession();
         this.set({ session: null, startPrompt: false, message: null, connection: 'online' });
+        this.applyConfig(await this.deps.api.config());
+      }),
+    );
+  }
+
+  /** "End day": stops work and marks today finished (the employee may start again later). */
+  endDay(): Promise<void> {
+    return this.serial(() =>
+      this.busyWhile(async () => {
+        await this.flush();
+        const day = await this.deps.api.endDay();
+        this.promptIfNoSession = false;
+        this.set({ session: null, day, startPrompt: false, message: null, connection: 'online' });
       }),
     );
   }
@@ -228,7 +242,7 @@ export class AgentCore {
     try {
       let heard = false;
       if (this.state.session) {
-        this.deps.queue.push({ at: this.serverNow().toISOString(), state: this.currentState() });
+        this.deps.queue.push({ at: this.beatTime().toISOString(), state: this.currentState() });
         this.set({ queued: this.deps.queue.size });
       }
       if (this.deps.queue.size > 0) heard = await this.flush();
@@ -244,7 +258,8 @@ export class AgentCore {
       if (this.state.startPrompt) this.set({ startPrompt: false });
     } else if (this.promptIfNoSession && this.state.connection === 'online') {
       this.promptIfNoSession = false;
-      this.set({ startPrompt: true });
+      // After End day the agent stays quiet until tomorrow.
+      if (this.dayStatus() !== 'ENDED') this.set({ startPrompt: true });
     }
   }
 
@@ -268,13 +283,17 @@ export class AgentCore {
         throw err;
       }
       heard = true;
+      const wasWorking = this.state.session !== null;
       this.deps.queue.removeFirst(batch.length);
       this.set({
         queued: this.deps.queue.size,
         session: result.session ? { startedAt: result.session.startedAt } : null,
         connection: 'online',
       });
-      if (!this.config || result.configRev !== this.config.configRev) {
+      // New settings, or the session ended elsewhere (Stop or End day on the web): fetch the
+      // config, which also says whether the day was ended.
+      const endedElsewhere = wasWorking && !result.session;
+      if (!this.config || result.configRev !== this.config.configRev || endedElsewhere) {
         this.applyConfig(await this.deps.api.config());
       }
     }
@@ -283,8 +302,10 @@ export class AgentCore {
 
   private async startAndBeat(): Promise<void> {
     const session = await this.deps.api.startSession();
+    const day = this.state.day;
     this.set({
       session: { startedAt: session.startedAt },
+      day: { status: 'WORKING', endedAt: null, todaySec: day?.todaySec ?? 0 },
       startPrompt: false,
       message: null,
       connection: 'online',
@@ -299,6 +320,7 @@ export class AgentCore {
     this.set({
       employeeName: config.employee.name,
       session: config.session ? { startedAt: config.session.startedAt } : null,
+      day: config.day,
       serverOffsetMs: Date.parse(config.serverTime) - this.deps.now().getTime(),
       connection: 'online',
     });
@@ -311,6 +333,23 @@ export class AgentCore {
    */
   private serverNow(): Date {
     return new Date(this.deps.now().getTime() + this.state.serverOffsetMs);
+  }
+
+  /**
+   * The offset is measured a few ms low (the answer's travel time), so a heartbeat sent right
+   * after Start could fall just before the session's start and be ignored: never earlier.
+   */
+  private beatTime(): Date {
+    const at = this.serverNow();
+    const startedAt = this.state.session ? Date.parse(this.state.session.startedAt) : NaN;
+    return at.getTime() < startedAt ? new Date(startedAt) : at;
+  }
+
+  /** Today's state as this agent knows it (an open session always means WORKING). */
+  private dayStatus(): DayStatus {
+    if (this.state.session) return 'WORKING';
+    const status = this.state.day?.status ?? 'NOT_STARTED';
+    return status === 'WORKING' ? 'PAUSED' : status;
   }
 
   private currentState() {
@@ -365,7 +404,7 @@ export class AgentCore {
     this.deps.queue.clear();
     this.config = null;
     this.promptIfNoSession = false;
-    this.set({ session: null, employeeName: null, startPrompt: false, queued: 0 });
+    this.set({ session: null, day: null, employeeName: null, startPrompt: false, queued: 0 });
   }
 
   private armTimer(): void {
