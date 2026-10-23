@@ -1,4 +1,4 @@
-import { hostname, release } from 'node:os';
+import { cpus, hostname, release } from 'node:os';
 import { join } from 'node:path';
 import { CONSENT_VERSION } from '@lk/shared';
 import { app, dialog, powerMonitor, safeStorage, shell, type BrowserWindow } from 'electron';
@@ -7,9 +7,11 @@ import type { OsAdapter } from '../os/types';
 import { IPC } from '../shared/ipc-contract';
 import { AgentCore, type DeviceFacts } from '../sync/agent-core';
 import { createAgentApi } from '../sync/api-client';
+import { IdleEventQueue } from '../sync/event-queue';
 import { HeartbeatQueue } from '../sync/queue';
 import { createPrefsStore, createTokenStore } from '../sync/stores';
 import { loadBuildConfig } from './build-config';
+import { createCameraCheck } from './camera-check';
 import { registerIpc } from './ipc';
 import { nodeFileIo, runCommand } from './node-io';
 import { createAgentTray } from './tray';
@@ -19,6 +21,10 @@ import { createAgentWindow, hardenApp, showWindow } from './window';
 // Development and the agent e2e test keep their data apart from a real install.
 if (!app.isPackaged && process.env.LK_AGENT_USER_DATA) {
   app.setPath('userData', process.env.LK_AGENT_USER_DATA);
+}
+// The agent e2e test: Chromium's built-in test camera instead of a real one (never packaged).
+if (!app.isPackaged && process.env.LK_AGENT_FAKE_CAMERA === '1') {
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 }
 
 const log = (message: string, meta?: Record<string, unknown>) =>
@@ -36,6 +42,7 @@ function osAdapter(): OsAdapter {
     idle: powerMonitor,
     run: runCommand,
     fallbackBeep: () => shell.beep(),
+    cpus,
     systemRoot: process.env.SystemRoot,
   };
   if (process.platform === 'darwin') return createMacOs(deps);
@@ -76,6 +83,22 @@ async function main(): Promise<void> {
   if (!tokens.persistent) log('OS encryption unavailable: sign-in will not be remembered');
   const now = () => new Date();
   const os = osAdapter();
+  /** A small JSON file in the agent's data folder; a damaged one counts as empty. */
+  const jsonFile = (name: string) => ({
+    load: (): unknown => {
+      const data = nodeFileIo.read(join(userData, name));
+      try {
+        return data ? (JSON.parse(data.toString('utf8')) as unknown) : [];
+      } catch {
+        return [];
+      }
+    },
+    save: (value: unknown) => nodeFileIo.write(join(userData, name), JSON.stringify(value)),
+  });
+  const saveFailed = (what: string) => (err: unknown) =>
+    log(`could not save the ${what}; keeping it in memory`, {
+      code: (err as NodeJS.ErrnoException | undefined)?.code,
+    });
   const core = new AgentCore({
     api: createAgentApi({
       baseUrl: build.serverUrl,
@@ -84,24 +107,11 @@ async function main(): Promise<void> {
     }),
     tokens,
     prefs: createPrefsStore(join(userData, 'agent.json'), nodeFileIo),
-    queue: new HeartbeatQueue(
-      {
-        load: () => {
-          const data = nodeFileIo.read(join(userData, 'queue.json'));
-          try {
-            return data ? (JSON.parse(data.toString('utf8')) as unknown) : [];
-          } catch {
-            return [];
-          }
-        },
-        save: (beats) => nodeFileIo.write(join(userData, 'queue.json'), JSON.stringify(beats)),
-      },
-      now,
-      (err) =>
-        log('could not save the heartbeat queue; keeping it in memory', {
-          code: (err as NodeJS.ErrnoException | undefined)?.code,
-        }),
-    ),
+    queue: new HeartbeatQueue(jsonFile('queue.json'), now, saveFailed('heartbeat queue')),
+    events: new IdleEventQueue(jsonFile('idle-events.json'), now, saveFailed('idle events')),
+    // The face template: numbers only, encrypted by the OS (Keychain / DPAPI) like the token.
+    faceStore: createTokenStore(join(userData, 'face-template.bin'), safeStorage, nodeFileIo),
+    camera: createCameraCheck(log),
     os,
     device: deviceFacts(build.version),
     serverUrl: build.serverUrl,
@@ -118,11 +128,13 @@ async function main(): Promise<void> {
   let quitting = false;
   const dashboardUrl = build.webUrl;
   const openDashboard = () => void shell.openExternal(dashboardUrl);
+  // The web Profile page takes the face re-scan code.
+  const openProfile = () => void shell.openExternal(`${dashboardUrl}/me/profile`);
   hardenApp((url) => url.startsWith(`${dashboardUrl}/`) || url === dashboardUrl);
   if (process.platform === 'darwin') app.dock?.hide();
 
   const win: BrowserWindow = createAgentWindow(() => quitting);
-  registerIpc(core, { openDashboard });
+  registerIpc(core, { openDashboard, openProfile });
 
   /** A yes/no question from the tray (End day, Start work again). */
   async function confirm(title: string, detail: string, yes: string): Promise<boolean> {
@@ -198,6 +210,12 @@ async function main(): Promise<void> {
         case 'testBeep':
           void os.beep();
           return;
+        case 'checkNow':
+          void core.runIdleCheckNow();
+          return;
+        case 'imHere':
+          void core.dismissIdlePrompt();
+          return;
         case 'quit':
           void confirmQuit();
           return;
@@ -208,15 +226,21 @@ async function main(): Promise<void> {
   // State -> window and tray. The window pops up when the employee has to do something.
   let lastScreen = core.getState().screen;
   let lastPrompt = false;
+  let lastIdlePrompt = false;
   core.onChange((state) => {
     if (!win.isDestroyed()) win.webContents.send(IPC.state, state);
     tray.refresh();
+    const idlePrompt = state.idlePrompt !== null;
     const needsEmployee =
       (state.screen !== 'home' && state.screen !== lastScreen) ||
-      (state.startPrompt && !lastPrompt);
+      (state.startPrompt && !lastPrompt) ||
+      (idlePrompt && !lastIdlePrompt);
     if (needsEmployee) showWindow(win);
+    // "Are you there?" stays on top of other windows until it is answered (PRD A-5).
+    if (idlePrompt !== lastIdlePrompt && !win.isDestroyed()) win.setAlwaysOnTop(idlePrompt);
     lastScreen = state.screen;
     lastPrompt = state.startPrompt;
+    lastIdlePrompt = idlePrompt;
   });
 
   powerMonitor.on('suspend', () => core.suspend());
@@ -229,6 +253,13 @@ async function main(): Promise<void> {
   });
   // Tray app: closing the window never quits.
   app.on('window-all-closed', () => undefined);
+
+  // The agent e2e test runs a presence check without waiting for the interval.
+  if (!app.isPackaged && process.env.LK_AGENT_E2E === '1') {
+    (globalThis as { __lkAgent?: unknown }).__lkAgent = {
+      runIdleCheckNow: () => core.runIdleCheckNow(),
+    };
+  }
 
   enableAutostart();
   await core.start(CONSENT_VERSION);

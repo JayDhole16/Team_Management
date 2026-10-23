@@ -73,6 +73,11 @@ const PrefsSchema = z.object({
   installId: z.uuid(),
   /** The consent version accepted on the first-run screen, or null. */
   consentVersion: z.string().max(40).nullable(),
+  /** When the first-run camera test reached the camera (ARCHITECTURE section 13, point 2).
+   *  Missing in files written before Phase 9. */
+  cameraTestedAt: z.string().max(40).nullable().default(null),
+  /** The last idle check (or answered prompt), so a restart keeps the schedule. */
+  lastIdleCheckAt: z.string().max(40).nullable().default(null),
 });
 export type Prefs = z.infer<typeof PrefsSchema>;
 
@@ -87,7 +92,12 @@ export function createPrefsStore(path: string, io: FileIo): PrefsStore {
   try {
     prefs = PrefsSchema.parse(JSON.parse(io.read(path)?.toString('utf8') ?? 'null'));
   } catch {
-    prefs = { installId: randomUUID(), consentVersion: null };
+    prefs = {
+      installId: randomUUID(),
+      consentVersion: null,
+      cameraTestedAt: null,
+      lastIdleCheckAt: null,
+    };
     io.write(path, JSON.stringify(prefs));
   }
   return {
@@ -100,7 +110,13 @@ export function createPrefsStore(path: string, io: FileIo): PrefsStore {
 }
 
 export function memoryPrefsStore(initial: Partial<Prefs> = {}): PrefsStore {
-  let prefs: Prefs = { installId: randomUUID(), consentVersion: null, ...initial };
+  let prefs: Prefs = {
+    installId: randomUUID(),
+    consentVersion: null,
+    cameraTestedAt: null,
+    lastIdleCheckAt: null,
+    ...initial,
+  };
   return {
     get: () => prefs,
     update: (patch) => {

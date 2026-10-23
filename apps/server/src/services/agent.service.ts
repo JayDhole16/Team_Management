@@ -56,6 +56,8 @@ async function buildConfig(ctx: ServiceContext, user: User, device: Device): Pro
     idleIntervalMin: settings.idleIntervalMin,
     heartbeatIntervalSec: settings.heartbeatIntervalSec,
     minAgentVersion: settings.minAgentVersion,
+    face: settings.face,
+    backgroundWork: settings.backgroundWork,
     configRev: agentConfigRev(user, ctx.env),
     session: openSession,
     day,

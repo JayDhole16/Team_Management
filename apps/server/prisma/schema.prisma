@@ -114,6 +114,9 @@ model User {
   faceTemplate          Bytes?      @map("face_template")
   faceModelVersion      String?     @map("face_model_version")
   faceEnrolledAt        DateTime?   @map("face_enrolled_at")
+  /// When the one stored profile photo (PRD Q13) was taken; null when there is none. The
+  /// encrypted bytes live in profile_photos, so this row stays small (it is read on every request).
+  profilePhotoAt        DateTime?   @map("profile_photo_at")
   createdAt             DateTime    @default(now()) @map("created_at")
   updatedAt             DateTime    @updatedAt @map("updated_at")
   deactivatedAt         DateTime?   @map("deactivated_at")
@@ -141,9 +144,23 @@ model User {
   alerts          Alert[]            @relation("AlertEmployee")
   alertsAcked     Alert[]            @relation("AlertAckedBy")
   pushSubs        PushSubscription[]
+  profilePhoto    ProfilePhoto?
 
   @@index([role, status])
   @@map("users")
+}
+
+/// The ONE stored image per employee (PRD Q13, CLAUDE.md rule 1): a JPEG of at most 512x512 and
+/// 200 KB that the employee saw and confirmed. AES-256-GCM (iv | tag | ciphertext) with
+/// "photo:<user id>" as associated data. Never logged; replaced on re-scan; deleted on deactivation.
+model ProfilePhoto {
+  userId    String   @id @map("user_id") @db.Uuid
+  photo     Bytes
+  createdAt DateTime @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profile_photos")
 }
 
 model JobRole {

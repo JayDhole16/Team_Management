@@ -32,6 +32,9 @@ importers:
 
   apps/agent:
     devDependencies:
+      '@lk/face':
+        specifier: workspace:*
+        version: link:../../packages/face
       '@lk/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -132,6 +135,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@lk/face':
+        specifier: workspace:*
+        version: link:../../packages/face
       '@lk/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -181,6 +187,19 @@ importers:
       vitest:
         specifier: ^5.0.5
         version: 5.0.5(@types/node@22.20.5)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages/face:
+    dependencies:
+      '@lk/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@vladmandic/human':
+        specifier: 3.3.6
+        version: 3.3.6
+    devDependencies:
+      vitest:
+        specifier: ^5.0.5
+        version: 5.0.5(@types/node@24.19.2)(vite@8.3.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
   packages/shared:
     dependencies:
@@ -1215,6 +1234,10 @@ packages:
 
   '@vitest/spy@5.0.5':
     resolution: {integrity: sha512-lwJRExuH417257Q5wv9QYugN9IMJkoxcrKrYxGPQkBzl7wlNpTUxD/5yNX4ESKVUIShKPgkGchYPFMWOOk0wzw==}
+
+  '@vladmandic/human@3.3.6':
+    resolution: {integrity: sha512-Nr5mPfq1gQ+uKeXY5uM3Fj8UxvF5CEh2s6txM5wRThqaW0mF9huooOuZSrT8hhGho0hGaXLFdAwfD/2+teCv6A==}
+    engines: {node: '>=14.0.0'}
 
   '@xmldom/xmldom@0.8.15':
     resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
@@ -4334,6 +4357,8 @@ snapshots:
       vite: 8.3.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
 
   '@vitest/spy@5.0.5': {}
+
+  '@vladmandic/human@3.3.6': {}
 
   '@xmldom/xmldom@0.8.15': {}
 

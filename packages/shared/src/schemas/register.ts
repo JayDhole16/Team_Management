@@ -8,19 +8,8 @@ import {
   PersonNameSchema,
   PhoneSchema,
 } from './common';
+import { FaceTemplateSchema, ProfilePhotoSchema } from './face';
 import { PasswordSchema } from './password';
-
-/**
- * A face template computed on the employee's own device. Only these numbers leave the
- * device; images never do (the one profile photo, PRD Q13, is a separate field from Phase 9). The exact descriptor length depends on the face library (Phase 9).
- */
-export const FaceTemplateSchema = z
-  .object({
-    modelVersion: z.string().trim().min(1).max(64),
-    descriptor: z.array(z.number().finite()).min(64).max(2048),
-  })
-  .strict();
-export type FaceTemplate = z.infer<typeof FaceTemplateSchema>;
 
 export const ClaimBodySchema = z.object({ code: CodeInputSchema }).strict();
 export type ClaimBody = z.infer<typeof ClaimBodySchema>;
@@ -35,6 +24,14 @@ export const ClaimResponseSchema = z.object({
   faceEnrollmentRequired: z.boolean(),
 });
 export type ClaimResponse = z.infer<typeof ClaimResponseSchema>;
+
+/** The face step sends both or neither: the template and the one photo the employee confirmed. */
+const bothOrNeither = (b: { faceTemplate?: unknown; profilePhoto?: unknown }) =>
+  (b.faceTemplate === undefined) === (b.profilePhoto === undefined);
+const BOTH_OR_NEITHER = {
+  message: 'The face template and the profile photo are sent together',
+  path: ['profilePhoto'],
+};
 
 /**
  * Strict: unknown fields (e.g. `deviceMode`, `role`) are rejected. The server takes
@@ -53,8 +50,11 @@ export const RegisterCompleteBodySchema = z
     consentAccepted: z.literal(true),
     consentVersion: z.string().min(1).max(40),
     faceTemplate: FaceTemplateSchema.optional(),
+    /** The one stored image (PRD Q13), base64 JPEG the employee saw and confirmed. */
+    profilePhoto: ProfilePhotoSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(bothOrNeither, BOTH_OR_NEITHER);
 export type RegisterCompleteBody = z.infer<typeof RegisterCompleteBodySchema>;
 
 export const RegisterCompleteResponseSchema = z.object({
@@ -63,8 +63,8 @@ export const RegisterCompleteResponseSchema = z.object({
 });
 export type RegisterCompleteResponse = z.infer<typeof RegisterCompleteResponseSchema>;
 
-/** Re-scan with an owner-issued FACE_RESCAN code. */
+/** Re-scan with an owner-issued FACE_RESCAN code: replaces the template and the photo. */
 export const FaceTemplateUploadBodySchema = z
-  .object({ code: CodeInputSchema, template: FaceTemplateSchema })
+  .object({ code: CodeInputSchema, template: FaceTemplateSchema, profilePhoto: ProfilePhotoSchema })
   .strict();
 export type FaceTemplateUploadBody = z.infer<typeof FaceTemplateUploadBodySchema>;

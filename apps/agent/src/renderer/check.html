@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The camera check window: our own files and the face models only; it talks to nothing
+         else (the result goes to the main process over IPC). -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' mediastream: blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Leaders Key: presence check</title>
+  </head>
+  <body class="overflow-hidden bg-white text-gray-900">
+    <div id="root"></div>
+    <script type="module" src="./check.tsx"></script>
+  </body>
+</html>

@@ -1,6 +1,7 @@
 import {
   ALERT_RETENTION_MONTHS,
   IDLE_ALERT_LATE_AFTER_MS,
+  IDLE_SCREEN_LOCKED_NOTE,
   type AckAllBody,
   type AckAllResult,
   type Alert,
@@ -51,14 +52,41 @@ export async function recordIdleEvent(
     userId,
     idleReason: body.reason,
     score: body.score ?? null,
+    message: body.screenLocked ? IDLE_SCREEN_LOCKED_NOTE : null,
     at,
     receivedAt: now,
     notified: !late && sessionOpen,
+    employeeAckAt: body.employeeAckAt ? clampAck(new Date(body.employeeAckAt), at, now) : null,
   });
   const alert = toAlert(row);
   ctx.bus.emit('alert:created', { alert });
   ctx.bus.emit('presence:changed', { userId });
   return { accepted: true, alertId: alert.id, notified: alert.notified };
+}
+
+/** An answer can be neither before its alert nor in the future (security review L4). */
+const clampAck = (d: Date, alertAt: Date, now: Date) => (d < alertAt ? alertAt : d > now ? now : d);
+
+/**
+ * The employee dismissed "Are you there?" on the laptop (PRD A-5). Own IDLE alerts only; the
+ * first time is kept. Someone else's alert, or an unknown id, is 404.
+ */
+export async function employeeAckIdleAlert(
+  ctx: ServiceContext,
+  userId: string,
+  alertId: string,
+  at: string,
+): Promise<{ ok: true }> {
+  const row = await ctx.data.repos.alerts.findById(alertId);
+  if (!row || row.userId !== userId || row.kind !== 'IDLE') throw notFound('Alert not found');
+  const changed = await ctx.data.repos.alerts.employeeAck(
+    alertId,
+    userId,
+    clampAck(new Date(at), row.at, ctx.clock()),
+  );
+  // The owner's lists refresh (the employee answered).
+  if (changed > 0) ctx.bus.emit('alert:acked', { at: ctx.clock().toISOString() });
+  return { ok: true };
 }
 
 /** A repeat of an open security alert within this window adds no new alert, beep or push. */

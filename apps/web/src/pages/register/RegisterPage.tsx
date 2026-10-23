@@ -11,6 +11,7 @@ import {
 import { Link, useBlocker } from 'react-router';
 import { ApiError } from '../../api/errors';
 import { claimCode, completeRegistration, fetchConsent } from '../../api/register';
+import { FaceCapture } from '../../components/FaceCapture';
 import { Button, ErrorBox, Field, Notice, SelectField, Spinner } from '../../components/ui';
 import { formatTime } from '../../lib/time';
 import { PublicLayout } from '../public/PublicLayout';
@@ -303,30 +304,36 @@ function FaceStep({ state, dispatch }: StepProps) {
 
   return (
     <div className="space-y-4">
-      {/* PLACEHOLDER until Phase 9 (packages/face): the real guided face scan goes here. */}
-      <div
-        data-testid="face-placeholder"
-        className="rounded-lg border-2 border-dashed border-gray-300 p-4 text-sm text-gray-700"
-      >
-        <p className="font-medium text-gray-900">Face scan is not available yet</p>
-        {required ? (
-          <p className="mt-1">
-            Registration needs a face scan, but this version cannot do one yet. Please ask the owner
-            for help.
-          </p>
-        ) : (
-          <p className="mt-1">
-            It will be added in a later update. The owner will then give you a re-scan code. No
-            camera is used now.
-          </p>
-        )}
-      </div>
+      {state.face ? (
+        <div className="space-y-2">
+          <Notice tone="green">
+            Face scan complete
+            {state.face.template.descriptors.length === 2 ? ' (with and without glasses)' : ''}. The
+            camera is off.
+          </Notice>
+          <Button
+            variant="ghost"
+            onClick={() => dispatch({ type: 'face_cleared' })}
+            disabled={busy}
+          >
+            Scan again
+          </Button>
+        </div>
+      ) : (
+        <FaceCapture onDone={(face) => dispatch({ type: 'face_scanned', face })} />
+      )}
+      {!required && !state.face && (
+        <p className="text-xs text-gray-600">
+          The face scan is optional for now. You can finish without it; the owner can give you a
+          re-scan code later.
+        </p>
+      )}
       <ErrorBox error={state.error} />
       <div className="grid grid-cols-2 gap-2">
         <Button variant="secondary" onClick={() => dispatch({ type: 'back' })} disabled={busy}>
           Back
         </Button>
-        <Button onClick={() => void finish()} loading={busy} disabled={required}>
+        <Button onClick={() => void finish()} loading={busy} disabled={required && !state.face}>
           Finish registration
         </Button>
       </div>

@@ -221,9 +221,11 @@ describe('desktop agent: device tokens', () => {
     const deviceRoutes = h.app.routeAuthTable.filter((r) => r.device && r.method !== 'HEAD');
     expect(deviceRoutes.map((r) => `${r.method} ${r.url}`).sort()).toEqual([
       'GET /api/v1/agent/config',
+      'GET /api/v1/agent/face-template',
       'GET /api/v1/sessions/current',
       'POST /api/v1/agent/heartbeat',
       'POST /api/v1/agent/idle-event',
+      'POST /api/v1/agent/idle-events/:id/ack',
       'POST /api/v1/agent/logout',
       'POST /api/v1/sessions/end-day',
       'POST /api/v1/sessions/start',

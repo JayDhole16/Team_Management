@@ -9,12 +9,13 @@ import {
 } from '@lk/shared';
 import { buildEmployeePatch } from './employeePatch';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { serverNow } from '../../api/clock';
-import { createPasswordResetCode, revokeCode } from '../../api/codes';
+import { createFaceRescanCode, createPasswordResetCode, revokeCode } from '../../api/codes';
 import {
   deactivateEmployee,
+  fetchEmployeePhoto,
   getEmployee,
   listEmployeeDevices,
   reactivateEmployee,
@@ -90,20 +91,67 @@ function Profile({ emp, roles }: { emp: Employee; roles: JobRole[] | undefined }
     ['Device type', emp.deviceMode ? DEVICE_MODE_LABEL[emp.deviceMode] : '—'],
     ['Idle check', `every ${emp.idleIntervalMin} min`],
     ['Joined', formatDay(emp.joiningDate)],
-    ['Face scan', emp.faceEnrolled ? 'Enrolled' : 'Not enrolled yet'],
+    ['Face scan', faceScanText(emp)],
   ];
   return (
     <Card>
       <h2 className="mb-2 font-semibold">Profile</h2>
-      <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
-        {rows.map(([label, value]) => (
-          <div key={label} className="contents">
-            <dt className="text-gray-600">{label}</dt>
-            <dd className="text-gray-900 break-words">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+        {emp.hasProfilePhoto && <ProfilePhoto emp={emp} />}
+        <dl className="grid flex-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
+          {rows.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-gray-600">{label}</dt>
+              <dd className="text-gray-900 break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
     </Card>
+  );
+}
+
+function faceScanText(emp: Employee): string {
+  if (!emp.faceEnrolled) return 'Not enrolled yet (issue a face re-scan code)';
+  const when = emp.faceEnrolledAt ? ` on ${formatDateTime(emp.faceEnrolledAt)}` : '';
+  return emp.faceModelCurrent
+    ? `Enrolled${when}`
+    : `Enrolled${when} with an older app version: issue a face re-scan code`;
+}
+
+/**
+ * The one stored image (PRD Q13), so the owner can check who registered. Fetched with the
+ * owner's token into memory and shown from a temporary URL that is dropped on leaving.
+ */
+function ProfilePhoto({ emp }: { emp: Employee }) {
+  const photo = useQuery({
+    queryKey: ['employee-photo', emp.id, emp.faceEnrolledAt],
+    queryFn: () => fetchEmployeePhoto(emp.id),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  // The temporary URL is made and dropped by the same effect, so it is never shown revoked.
+  const imgRef = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const img = imgRef.current;
+    if (!photo.data || !img) return;
+    const url = URL.createObjectURL(photo.data);
+    img.src = url;
+    return () => {
+      img.removeAttribute('src');
+      URL.revokeObjectURL(url);
+    };
+  }, [photo.data]);
+  if (photo.isError) return <p className="text-sm text-gray-600">Photo could not be loaded.</p>;
+  return photo.data ? (
+    <img
+      ref={imgRef}
+      alt={`Profile photo of ${emp.name}`}
+      className="h-32 w-32 shrink-0 rounded-xl border border-gray-200 object-cover"
+      data-testid="employee-photo"
+    />
+  ) : (
+    <div className="h-32 w-32 shrink-0 animate-pulse rounded-xl bg-gray-100" aria-hidden />
   );
 }
 
@@ -418,9 +466,12 @@ function Actions({ emp }: { emp: Employee }) {
           >
             Issue password-reset code
           </Button>
-          {/* No screen accepts a FACE_RESCAN code until the face-scan update (Phase 9). */}
-          <Button variant="secondary" disabled title="Available after the face-scan update">
-            Issue face re-scan code (coming soon)
+          <Button
+            variant="secondary"
+            loading={busy === 'rescan'}
+            onClick={() => void issue('rescan', createFaceRescanCode)}
+          >
+            Issue face re-scan code
           </Button>
           <Button variant="danger" loading={busy === 'deactivate'} onClick={deactivate}>
             Deactivate
@@ -429,8 +480,8 @@ function Actions({ emp }: { emp: Employee }) {
       ) : (
         <div className="mt-2 space-y-2">
           <p className="text-sm text-gray-700">
-            They can log in again after reactivating. Once the face-scan update is installed, also
-            give them a face re-scan code.
+            They can log in again after reactivating. Their face scan was deleted, so also give them
+            a face re-scan code (they enter it on their Profile page).
           </p>
           <Button
             loading={busy === 'reactivate'}

@@ -31,13 +31,15 @@ export function testEnv(overrides: Record<string, string> = {}): Env {
     REFRESH_TOKEN_SECRET: 'test-refresh-secret-'.padEnd(48, 'r'),
     CODE_HASH_SECRET: 'test-code-secret-'.padEnd(48, 'c'),
     FACE_ENCRYPTION_KEY: '0f'.repeat(32),
+    // Most tests register without a face; the face tests turn it on.
+    FACE_ENROLLMENT_REQUIRED: 'false',
     ...overrides,
   });
 }
 
 export async function resetDb(): Promise<void> {
   await testPrisma().$executeRawUnsafe(
-    'TRUNCATE users, job_roles, devices, access_codes, refresh_tokens, consent_records, audit_log, work_sessions, heartbeats, work_session_gaps, projects, tasks, task_status_events, progress_updates, alerts, push_subscriptions, work_day_ends CASCADE',
+    'TRUNCATE users, job_roles, devices, access_codes, refresh_tokens, consent_records, audit_log, work_sessions, heartbeats, work_session_gaps, projects, tasks, task_status_events, progress_updates, alerts, push_subscriptions, work_day_ends, profile_photos CASCADE',
   );
 }
 

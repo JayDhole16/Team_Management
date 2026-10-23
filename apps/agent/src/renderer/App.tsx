@@ -1,4 +1,4 @@
-import { CONSENT_TEXT, CONSENT_VERSION } from '@lk/shared';
+import { CONSENT_TEXT, CONSENT_VERSION, type IdleReason } from '@lk/shared';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { AgentViewState } from '../shared/ipc-contract';
 import { formatClock, formatDuration, sessionSeconds, viewDayStatus } from '../shared/timer';
@@ -214,9 +214,20 @@ function HomeScreen({ state }: { state: AgentViewState }) {
   }[status];
   return (
     <div className="space-y-4">
+      {state.idlePrompt && (
+        <IdlePrompt prompt={state.idlePrompt} offline={state.connection === 'offline'} />
+      )}
       {state.employeeName && (
         <p className="text-sm text-gray-600">Signed in as {state.employeeName}</p>
       )}
+      {state.checking && (
+        <p className="flex items-center gap-2 text-sm font-medium text-red-700">
+          <span aria-hidden className="h-3 w-3 animate-pulse rounded-full bg-red-600" />
+          Camera on: presence check
+        </p>
+      )}
+      <CameraTestCard state={state} />
+      <FaceNotice state={state} />
 
       {state.startPrompt && (status === 'NOT_STARTED' || status === 'PAUSED') && (
         <div className="space-y-3 rounded-md border border-blue-200 bg-blue-50 p-4">
@@ -337,6 +348,143 @@ function HomeScreen({ state }: { state: AgentViewState }) {
       <p className="text-xs text-gray-500">
         Closing this window keeps the agent running in the tray. Restricted mode: off.
       </p>
+    </div>
+  );
+}
+
+/** What the employee is told after a failed check (plain words; the owner sees the same). */
+const IDLE_PROMPT_TEXT: Record<IdleReason, string> = {
+  NO_ACTIVITY: 'There was no keyboard or mouse activity for a while.',
+  NO_FACE: 'Nobody could be seen at the camera.',
+  FACE_MISMATCH: 'The face at the camera did not match yours.',
+  CAMERA_UNAVAILABLE:
+    'The camera was covered or not available. Make sure it is uncovered and not used by another app.',
+};
+
+/** "Are you there?" (PRD A-5): beeped, stays on top until answered. */
+function IdlePrompt({
+  prompt,
+  offline,
+}: {
+  prompt: NonNullable<AgentViewState['idlePrompt']>;
+  offline: boolean;
+}) {
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby="idle-title"
+      className="fixed inset-0 z-10 flex items-center justify-center bg-black/40 p-4"
+    >
+      <div className="w-full max-w-sm space-y-3 rounded-lg bg-white p-5 shadow-xl">
+        <h2 id="idle-title" className="text-xl font-semibold">
+          Are you there?
+        </h2>
+        <p className="text-sm text-gray-800">
+          {prompt.screenLocked ? 'Your screen was locked.' : IDLE_PROMPT_TEXT[prompt.reason]}
+        </p>
+        <p className="text-sm text-gray-600">
+          {offline
+            ? 'The owner will be told when the connection is back.'
+            : `The owner was told at ${formatIstTime(prompt.at)}.`}{' '}
+          Your time is shown as idle until you answer.
+        </p>
+        <Button onClick={() => call(() => window.agent.dismissIdlePrompt())}>I&apos;m here</Button>
+      </div>
+    </div>
+  );
+}
+
+/** First run (ARCHITECTURE section 13, point 2): the OS camera prompt while the employee is here. */
+function CameraTestCard({ state }: { state: AgentViewState }) {
+  const test = state.cameraTest;
+  if (test.status === 'done') return null;
+  const run = () => call(() => window.agent.runCameraTest());
+  const box = 'space-y-2 rounded-md border p-4 text-sm';
+  switch (test.status) {
+    case 'needed':
+      return (
+        <div className={`${box} border-blue-200 bg-blue-50`}>
+          <h2 className="font-semibold">Camera test</h2>
+          <p className="text-gray-700">
+            The agent checks every few minutes that you are at your desk, using the camera for a few
+            seconds. Nothing is recorded or saved. Test it now; your computer may ask you to allow
+            the camera.
+          </p>
+          <Button onClick={run} disabled={state.checking}>
+            Test the camera
+          </Button>
+        </div>
+      );
+    case 'running':
+      return (
+        <div className={`${box} border-gray-200 bg-white`}>
+          <p>Testing the camera… Look at the screen.</p>
+        </div>
+      );
+    case 'ok':
+      return (
+        <div className={`${box} border-green-200 bg-green-50`}>
+          <p className="font-medium text-green-900">
+            {test.recognised === false
+              ? 'The camera works, but it did not recognise you.'
+              : 'The camera works.'}
+          </p>
+          {test.recognised === false && (
+            <p className="text-gray-700">
+              Try again in better light. If it keeps failing, ask the owner for a face re-scan code.
+            </p>
+          )}
+          {test.recognised === false && (
+            <Button tone="secondary" onClick={run} disabled={state.checking}>
+              Test again
+            </Button>
+          )}
+        </div>
+      );
+    case 'no_face':
+      return (
+        <div className={`${box} border-amber-300 bg-amber-50`}>
+          <p className="font-medium text-amber-900">The camera works, but no face was seen.</p>
+          <p className="text-gray-700">Sit in front of the camera, in good light.</p>
+          <Button tone="secondary" onClick={run} disabled={state.checking}>
+            Test again
+          </Button>
+        </div>
+      );
+    case 'unavailable':
+      return (
+        <div className={`${box} border-amber-300 bg-amber-50`}>
+          <p className="font-medium text-amber-900">The camera could not be used.</p>
+          <p className="text-gray-700">
+            Allow the camera for Leaders Key Agent (macOS: System Settings &gt; Privacy &amp;
+            Security &gt; Camera; Windows: Settings &gt; Privacy &amp; security &gt; Camera &gt; Let
+            desktop apps access your camera), make sure it is not covered or used by another app,
+            then test again.
+          </p>
+          <Button tone="secondary" onClick={run} disabled={state.checking}>
+            Test again
+          </Button>
+        </div>
+      );
+  }
+}
+
+/** No usable face template: presence is still checked, the match is not. */
+function FaceNotice({ state }: { state: AgentViewState }) {
+  if (state.face !== 'not_enrolled' && state.face !== 'needs_rescan') return null;
+  return (
+    <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm">
+      <p className="font-medium text-amber-900">
+        {state.face === 'not_enrolled'
+          ? 'Your face is not enrolled yet.'
+          : 'Your face scan was made with an older version and must be redone.'}
+      </p>
+      <p className="text-gray-700">
+        Ask the owner for a face re-scan code and enter it on your Profile page on the website.
+      </p>
+      <Button tone="secondary" onClick={() => call(() => window.agent.openProfile())}>
+        Open my profile
+      </Button>
     </div>
   );
 }

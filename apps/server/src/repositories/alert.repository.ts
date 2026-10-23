@@ -70,6 +70,15 @@ export function createAlertRepository(db: Db) {
       return count;
     },
 
+    /** The employee dismissed "Are you there?": their own IDLE alert, first time kept. */
+    async employeeAck(id: string, userId: string, at: Date): Promise<number> {
+      const { count } = await db.alert.updateMany({
+        where: { id, userId, kind: 'IDLE', employeeAckAt: null },
+        data: { employeeAckAt: at },
+      });
+      return count;
+    },
+
     async ackAllUpTo(upTo: Date, at: Date, byUserId: string): Promise<number> {
       const { count } = await db.alert.updateMany({
         where: { ownerAckAt: null, receivedAt: { lte: upTo } },

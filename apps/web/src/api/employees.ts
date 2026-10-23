@@ -7,7 +7,7 @@ import {
   type EmployeePatchBody,
 } from '@lk/shared';
 import { z } from 'zod';
-import { apiGet, apiPatch, apiPost } from './client';
+import { apiGet, apiGetBlob, apiPatch, apiPost } from './client';
 import { toQuery } from './query';
 
 export const listEmployees = (query: EmployeeListQuery = {}): Promise<Employee[]> =>
@@ -28,3 +28,7 @@ export const reactivateEmployee = (id: string): Promise<Employee> =>
 /** The employee's desktop agents (owner, "Device info"). */
 export const listEmployeeDevices = (id: string): Promise<DeviceView[]> =>
   apiGet(`/employees/${encodeURIComponent(id)}/devices`, z.array(DeviceViewSchema));
+
+/** The employee's one profile photo (PRD Q13), owner only. Shown from memory, never cached. */
+export const fetchEmployeePhoto = (id: string): Promise<Blob> =>
+  apiGetBlob(`/employees/${encodeURIComponent(id)}/photo`);

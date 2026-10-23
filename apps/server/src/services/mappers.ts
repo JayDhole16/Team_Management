@@ -1,16 +1,17 @@
-import type {
-  Alert,
-  CodeListItem,
-  CodeStatus,
-  Employee,
-  Me,
-  MyTask,
-  MyUpdate,
-  Project,
-  Task,
-  TaskStatusCounts,
-  Update,
-  WorkSession,
+import {
+  FACE_MODEL_VERSION,
+  type Alert,
+  type CodeListItem,
+  type CodeStatus,
+  type Employee,
+  type Me,
+  type MyTask,
+  type MyUpdate,
+  type Project,
+  type Task,
+  type TaskStatusCounts,
+  type Update,
+  type WorkSession,
 } from '@lk/shared';
 import type {
   AccessCode,
@@ -55,6 +56,9 @@ export function toEmployee(user: User): Employee {
     idleIntervalMin: user.idleIntervalMin,
     faceEnrolled: user.faceTemplate !== null,
     faceModelVersion: user.faceModelVersion,
+    faceEnrolledAt: user.faceEnrolledAt?.toISOString() ?? null,
+    faceModelCurrent: user.faceModelVersion === FACE_MODEL_VERSION,
+    hasProfilePhoto: user.profilePhotoAt !== null,
     createdAt: user.createdAt.toISOString(),
     deactivatedAt: user.deactivatedAt?.toISOString() ?? null,
   };
@@ -184,6 +188,7 @@ export function toAlert(alert: AlertRow): Alert {
     at: alert.at.toISOString(),
     receivedAt: alert.receivedAt.toISOString(),
     notified: alert.notified,
+    employeeAckAt: alert.employeeAckAt?.toISOString() ?? null,
     ownerAckAt: alert.ownerAckAt?.toISOString() ?? null,
   };
 }

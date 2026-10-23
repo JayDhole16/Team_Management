@@ -5,6 +5,7 @@ import { Card, Notice, PageHeader } from '../../components/ui';
 import { EMPLOYEE_LOGOUT_WARNING } from '../../layouts/EmployeeLayout';
 import { LogoutButton } from '../../layouts/AppShell';
 import { DEVICE_MODE_LABEL, roleLabel } from '../../lib/labels';
+import { FaceRescanCard } from './FaceRescanCard';
 
 export function ProfilePage() {
   const user = useUser();
@@ -30,6 +31,7 @@ export function ProfilePage() {
           ))}
         </dl>
       </Card>
+      <FaceRescanCard />
       <Notice>
         To change your password, ask the owner for a reset code and use &ldquo;Forgot
         password&rdquo; on the login page. The desktop agent download comes in a later update.

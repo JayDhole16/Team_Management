@@ -18,6 +18,10 @@ const base: AgentViewState = {
   busy: false,
   message: null,
   startPrompt: false,
+  idlePrompt: null,
+  checking: false,
+  face: 'enrolled',
+  cameraTest: { status: 'done' },
 };
 
 const labels = (items: TrayItem[]) =>

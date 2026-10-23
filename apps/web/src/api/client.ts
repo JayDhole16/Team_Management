@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import { authSession, type AuthSession } from '../auth/session';
 import { noteServerDate } from './clock';
 import { ApiError, networkError, parseEnvelope } from './errors';
@@ -28,11 +28,31 @@ export async function apiRequest<T extends z.ZodType>(
   schema: T,
   options: ApiRequestOptions = {},
 ): Promise<z.infer<T>> {
+  const res = await send(method, path, options);
+  return parseEnvelope(res, schema, options.dataStatuses);
+}
+
+/**
+ * A signed-in GET whose answer is a file (the owner's view of a profile photo), not JSON.
+ * Errors still come as the `{ error }` envelope.
+ */
+export async function apiGetBlob(path: string, options: Omit<ApiRequestOptions, 'body'> = {}) {
+  const res = await send('GET', path, options);
+  if (!res.ok) return parseEnvelope(res, z.never());
+  return res.blob();
+}
+
+/** Sends the request with the access token; on 401 refreshes once and retries once. */
+async function send(
+  method: HttpMethod,
+  path: string,
+  options: ApiRequestOptions,
+): Promise<Response> {
   const fetchImpl = options.fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
   const session = options.session ?? authSession;
   const useAuth = options.auth ?? true;
 
-  const send = async (): Promise<Response> => {
+  const attempt = async (): Promise<Response> => {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     const token = useAuth ? session.getToken() : null;
@@ -51,15 +71,15 @@ export async function apiRequest<T extends z.ZodType>(
     }
   };
 
-  let res = await send();
+  let res = await attempt();
   if (useAuth && res.status === 401) {
     const refreshed = await session.refresh();
     if (!refreshed) {
       throw new ApiError(401, 'UNAUTHORIZED', 'Your session has ended. Please log in again.');
     }
-    res = await send();
+    res = await attempt();
   }
-  return parseEnvelope(res, schema, options.dataStatuses);
+  return res;
 }
 
 type Opts = Omit<ApiRequestOptions, 'body'>;

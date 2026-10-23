@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { win32 } from 'node:path';
 import { createFakeOs, createMacOs, createWindowsOs } from './adapters';
-import { parseMacPs, parseWindowsTasklist } from './parse';
+import {
+  parseMacProcessNames,
+  parseMacPs,
+  parseWindowsProcessNames,
+  parseWindowsTasklist,
+  sumCpuTimes,
+} from './parse';
 import type { IdleSource, RunCommand } from './types';
 
 describe('parseMacPs', () => {
@@ -54,16 +60,75 @@ describe('parseWindowsTasklist', () => {
   });
 });
 
+const cpus = () => [
+  { times: { user: 100, nice: 0, sys: 50, idle: 800, irq: 50 } },
+  { times: { user: 300, nice: 0, sys: 100, idle: 600, irq: 0 } },
+];
+
+describe('process names and CPU times (background work, PRD Q7)', () => {
+  it('macOS ps -c prints one name per line', () => {
+    expect(parseMacProcessNames('  ffmpeg\nkernel_task\n\n Blender \n')).toEqual([
+      'ffmpeg',
+      'kernel_task',
+      'Blender',
+    ]);
+  });
+
+  it('Windows tasklist csv: the image names only', () => {
+    const out =
+      '"System Idle Process","0","Services","0","8 K"\r\n"Adobe Media Encoder.exe","4120","Console","1","512,004 K"\r\n';
+    expect(parseWindowsProcessNames(out)).toEqual([
+      'System Idle Process',
+      'Adobe Media Encoder.exe',
+    ]);
+  });
+
+  it('sums busy and total time over all cores', () => {
+    expect(sumCpuTimes(cpus())).toEqual({ busy: 600, total: 2000 });
+  });
+
+  it('the adapters run ps / tasklist with full paths and no window titles', async () => {
+    const calls: string[] = [];
+    const run: RunCommand = async (file, args) => {
+      calls.push(`${file} ${args.join(' ')}`);
+      return '';
+    };
+    const idleSource = { getSystemIdleTime: () => 0, getSystemIdleState: () => 'active' as const };
+    await createMacOs({
+      idle: idleSource,
+      run,
+      fallbackBeep: () => undefined,
+      cpus,
+    }).processNames();
+    await createWindowsOs({
+      idle: idleSource,
+      run,
+      fallbackBeep: () => undefined,
+      cpus,
+      systemRoot: win32.join('C:', 'Windows'),
+    }).processNames();
+    expect(calls).toEqual([
+      '/bin/ps -axco comm=',
+      `${win32.join('C:', 'Windows', 'System32', 'tasklist.exe')} /fo csv /nh`,
+    ]);
+  });
+});
+
 describe('OS adapters', () => {
   const idle = (seconds: number, state: ReturnType<IdleSource['getSystemIdleState']>) =>
     ({ getSystemIdleTime: () => seconds, getSystemIdleState: () => state }) satisfies IdleSource;
 
   it('read idle time and the lock state from powerMonitor', () => {
     const run: RunCommand = async () => '';
-    const mac = createMacOs({ idle: idle(42, 'locked'), run, fallbackBeep: () => undefined });
+    const mac = createMacOs({ idle: idle(42, 'locked'), run, fallbackBeep: () => undefined, cpus });
     expect(mac.idleSeconds()).toBe(42);
     expect(mac.isScreenLocked()).toBe(true);
-    const win = createWindowsOs({ idle: idle(7, 'active'), run, fallbackBeep: () => undefined });
+    const win = createWindowsOs({
+      idle: idle(7, 'active'),
+      run,
+      fallbackBeep: () => undefined,
+      cpus,
+    });
     expect(win.isScreenLocked()).toBe(false);
   });
 
@@ -75,13 +140,19 @@ describe('OS adapters', () => {
       if (file.endsWith('powershell.exe')) throw new Error('no audio device');
       return '  9 /Applications/Slack.app/Contents/MacOS/Slack\n';
     };
-    const mac = createMacOs({ idle: idle(0, 'active'), run, fallbackBeep: () => fallbacks++ });
+    const mac = createMacOs({
+      idle: idle(0, 'active'),
+      run,
+      fallbackBeep: () => fallbacks++,
+      cpus,
+    });
     expect((await mac.runningApps()).map((a) => a.name)).toEqual(['Slack']);
     await mac.beep();
     const win = createWindowsOs({
       idle: idle(0, 'active'),
       run,
       fallbackBeep: () => fallbacks++,
+      cpus,
       systemRoot: win32.join('D:', 'Win'),
     });
     await win.beep();

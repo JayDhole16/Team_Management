@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IPC } from '../shared/ipc-channels';
-import type { AgentBridge, AgentViewState } from '../shared/ipc-contract';
+import type {
+  AgentBridge,
+  AgentViewState,
+  CameraCheckJob,
+  CheckBridge,
+} from '../shared/ipc-contract';
 
 // Sandboxed preload: the page gets exactly these functions, nothing from Node or Electron.
 const bridge: AgentBridge = {
@@ -18,9 +23,19 @@ const bridge: AgentBridge = {
   stopSession: () => ipcRenderer.invoke(IPC.stopSession) as Promise<void>,
   endDay: () => ipcRenderer.invoke(IPC.endDay) as Promise<void>,
   dismissStartPrompt: () => ipcRenderer.invoke(IPC.dismissStartPrompt) as Promise<void>,
+  dismissIdlePrompt: () => ipcRenderer.invoke(IPC.dismissIdlePrompt) as Promise<void>,
+  runCameraTest: () => ipcRenderer.invoke(IPC.runCameraTest) as Promise<void>,
+  openProfile: () => ipcRenderer.invoke(IPC.openProfile) as Promise<void>,
   openDashboard: () => ipcRenderer.invoke(IPC.openDashboard) as Promise<void>,
   signOut: () => ipcRenderer.invoke(IPC.signOut) as Promise<void>,
   backToLogin: () => ipcRenderer.invoke(IPC.backToLogin) as Promise<void>,
 };
 
+// The camera check window. The main process accepts these only from that page.
+const check: CheckBridge = {
+  job: () => ipcRenderer.invoke(IPC.checkJob) as Promise<CameraCheckJob>,
+  result: (result) => ipcRenderer.invoke(IPC.checkResult, result) as Promise<void>,
+};
+
 contextBridge.exposeInMainWorld('agent', bridge);
+contextBridge.exposeInMainWorld('agentCheck', check);

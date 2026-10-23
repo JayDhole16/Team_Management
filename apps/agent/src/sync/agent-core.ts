@@ -1,7 +1,20 @@
-import type { AgentConfig, AgentOs, DayStatus, HeartbeatResult } from '@lk/shared';
+import {
+  AgentFaceTemplateSchema,
+  BACKGROUND_CPU_WINDOW_SEC,
+  FACE_MODEL_VERSION,
+  type AgentConfig,
+  type AgentOs,
+  type DayStatus,
+  type FaceTemplate,
+  type HeartbeatResult,
+} from '@lk/shared';
+import { CpuWindow, hasBackgroundProcess } from '../idle/background';
+import { decideIdleCheck } from '../idle/decide';
+import { isCheckDue } from '../idle/schedule';
 import type { OsAdapter } from '../os/types';
-import type { AgentViewState, LoginInput } from '../shared/ipc-contract';
+import type { AgentViewState, CameraCheckResult, LoginInput } from '../shared/ipc-contract';
 import { AgentApiError, type AgentApi } from './api-client';
+import type { IdleEventQueue } from './event-queue';
 import { heartbeatState } from './heartbeat-state';
 import type { HeartbeatQueue } from './queue';
 import type { PrefsStore, TokenStore } from './stores';
@@ -13,6 +26,21 @@ export interface DeviceFacts {
   agentVersion: string;
 }
 
+/**
+ * Opens the camera for a few seconds, looks for the employee and closes it again (the check
+ * window in main/camera-check.ts). Frames never leave that window: only the result does.
+ */
+export interface CameraCheck {
+  /**
+   * `mayAsk`: the OS may show its camera permission prompt (the first-run camera test only; a
+   * scheduled check never waits for a prompt nobody may be there to answer).
+   */
+  check(looks: number[][] | null, options: { mayAsk: boolean }): Promise<CameraCheckResult>;
+}
+
+/** The program list is read at most this often (it runs ps / tasklist). */
+const PROCESS_CACHE_MS = 60_000;
+
 /** Repeating timer, injected so tests drive time by hand. Returns a cancel function. */
 export interface Scheduler {
   every(ms: number, fn: () => void): () => void;
@@ -23,6 +51,11 @@ export interface CoreDeps {
   tokens: TokenStore;
   prefs: PrefsStore;
   queue: HeartbeatQueue;
+  /** Failed idle checks and the employee's answers, kept on disk until sent. */
+  events: IdleEventQueue;
+  /** The employee's face template (from the server), encrypted by the OS like the token. */
+  faceStore: TokenStore;
+  camera: CameraCheck;
   os: OsAdapter;
   device: DeviceFacts;
   serverUrl: string;
@@ -31,6 +64,9 @@ export interface CoreDeps {
   /** Never receives passwords or tokens. */
   log?: (message: string, meta?: Record<string, unknown>) => void;
 }
+
+/** The face template as kept on this computer, with the server's revision of it. */
+type StoredTemplate = FaceTemplate & { templateRev: string | null };
 
 /** Until the first config arrives (the server's HEARTBEAT_INTERVAL_SEC replaces it). */
 const DEFAULT_INTERVAL_SEC = 30;
@@ -65,6 +101,12 @@ export class AgentCore {
   private timerSec = 0;
   private promptIfNoSession = false;
   private suspended = false;
+  /** Idle checks (PRD A-4): the next one is due one interval after this (ms). */
+  private checkAnchor: number | null = null;
+  private promptLocalId: string | null = null;
+  private template: StoredTemplate | null = null;
+  private readonly cpu = new CpuWindow(BACKGROUND_CPU_WINDOW_SEC);
+  private processCache: { at: number; names: string[] } | null = null;
 
   constructor(private readonly deps: CoreDeps) {
     this.state = {
@@ -80,7 +122,12 @@ export class AgentCore {
       busy: false,
       message: null,
       startPrompt: false,
+      idlePrompt: null,
+      checking: false,
+      face: 'unknown',
+      cameraTest: { status: deps.prefs.get().cameraTestedAt ? 'done' : 'needed' },
     };
+    this.template = this.loadTemplate();
   }
 
   getState(): AgentViewState {
@@ -104,6 +151,7 @@ export class AgentCore {
         return;
       }
       this.set({ screen: 'home' });
+      this.restoreIdlePrompt();
       this.promptIfNoSession = true;
       await this.sync();
       this.armTimer();
@@ -154,11 +202,14 @@ export class AgentCore {
   stopSession(): Promise<void> {
     return this.serial(() =>
       this.busyWhile(async () => {
+        // Pressing Stop answers "Are you there?" too.
+        this.answerIdlePrompt();
         // Heartbeats from before the break go first, so they land in the right session.
         await this.flush();
         await this.deps.api.stopSession();
         this.set({ session: null, startPrompt: false, message: null, connection: 'online' });
         this.applyConfig(await this.deps.api.config());
+        await this.flushEventsQuietly();
       }),
     );
   }
@@ -167,10 +218,12 @@ export class AgentCore {
   endDay(): Promise<void> {
     return this.serial(() =>
       this.busyWhile(async () => {
+        this.answerIdlePrompt();
         await this.flush();
         const day = await this.deps.api.endDay();
         this.promptIfNoSession = false;
         this.set({ session: null, day, startPrompt: false, message: null, connection: 'online' });
+        await this.flushEventsQuietly();
       }),
     );
   }
@@ -178,6 +231,61 @@ export class AgentCore {
   /** "Not now" on the Start prompt: the employee stays on break. */
   dismissStartPrompt(): Promise<void> {
     return this.serial(async () => this.set({ startPrompt: false }));
+  }
+
+  /**
+   * "I'm here" on "Are you there?" (PRD A-5): acknowledges the alert and restarts the check
+   * clock, so the next check is one full interval later.
+   */
+  dismissIdlePrompt(): Promise<void> {
+    return this.serial(async () => {
+      if (!this.state.idlePrompt) return;
+      this.answerIdlePrompt();
+      try {
+        await this.flushEvents();
+      } catch (err) {
+        this.handleError(err, false);
+      }
+    });
+  }
+
+  /** Development and the e2e test: run a presence check now instead of waiting. */
+  runIdleCheckNow(): Promise<void> {
+    return this.serial(async () => {
+      if (this.state.screen !== 'home' || !this.state.session || this.state.idlePrompt) return;
+      await this.runIdleCheck();
+    });
+  }
+
+  /** First-run camera test: the OS asks for camera permission while the employee is here. */
+  runCameraTest(): Promise<void> {
+    return this.serial(async () => {
+      if (this.state.screen !== 'home' || this.state.checking) return;
+      this.set({ cameraTest: { status: 'running' }, checking: true });
+      let result: CameraCheckResult;
+      try {
+        result = await this.deps.camera.check(this.looks(), { mayAsk: true });
+      } catch {
+        result = { cameraAvailable: false, facePresent: false, score: null };
+      }
+      this.set({ checking: false });
+      if (!result.cameraAvailable) {
+        this.set({ cameraTest: { status: 'unavailable' } });
+        return;
+      }
+      this.deps.prefs.update({ cameraTestedAt: this.deps.now().toISOString() });
+      if (!result.facePresent) {
+        this.set({ cameraTest: { status: 'no_face' } });
+        return;
+      }
+      const threshold = this.config?.face.matchThreshold;
+      const looks = this.looks();
+      const recognised =
+        result.score === null || threshold === undefined || !looks
+          ? null
+          : result.score <= threshold;
+      this.set({ cameraTest: { status: 'ok', recognised } });
+    });
   }
 
   /** "Sign out" in the tray: this computer stops tracking and the work session ends. */
@@ -208,6 +316,8 @@ export class AgentCore {
   suspend(): void {
     this.suspended = true;
     this.disarmTimer();
+    // CPU time across a sleep says nothing about background work.
+    this.cpu.clear();
   }
 
   /** Woke up: sync at once (the session has probably been auto-closed during sleep). */
@@ -239,20 +349,26 @@ export class AgentCore {
 
   private async sync(): Promise<void> {
     if (this.state.screen !== 'home' || !this.deps.tokens.get()) return;
+    this.sampleCpu();
     try {
       let heard = false;
       if (this.state.session) {
-        this.deps.queue.push({ at: this.beatTime().toISOString(), state: this.currentState() });
+        const state = await this.currentState();
+        this.deps.queue.push({ at: this.beatTime().toISOString(), state });
         this.set({ queued: this.deps.queue.size });
       }
       if (this.deps.queue.size > 0) heard = await this.flush();
       // Also when only the queue was sent (e.g. the first sync after a restart with a queue).
       if (!heard || !this.config) this.applyConfig(await this.deps.api.config());
+      await this.flushEvents();
+      await this.refreshTemplate();
       this.set({ connection: 'online' });
     } catch (err) {
       this.handleError(err, false);
     }
     if (this.state.screen !== 'home') return;
+    this.trackCheckClock();
+    if (this.checkDue()) await this.runIdleCheck();
     if (this.state.session) {
       this.promptIfNoSession = false;
       if (this.state.startPrompt) this.set({ startPrompt: false });
@@ -300,8 +416,256 @@ export class AgentCore {
     return heard;
   }
 
+  /** After a user action: a failure only means the events go with the next sync. */
+  private async flushEventsQuietly(): Promise<void> {
+    try {
+      await this.flushEvents();
+    } catch (err) {
+      this.handleError(err, false);
+    }
+  }
+
+  /** Idle events and answers, oldest first. Stops (throws) when offline; kept for later. */
+  private async flushEvents(): Promise<void> {
+    for (let work = this.deps.events.next(); work; work = this.deps.events.next()) {
+      try {
+        if (work.kind === 'send') {
+          const res = await this.deps.api.idleEvent(work.body);
+          const withAck = work.body.employeeAckAt !== undefined;
+          this.deps.events.sent(work.item.localId, res.alertId, withAck);
+        } else {
+          await this.deps.api.ackIdleEvent(work.alertId, work.at);
+          this.deps.events.acked(work.item.localId);
+        }
+      } catch (err) {
+        if (err instanceof AgentApiError && err.kind === 'rejected') {
+          this.log('idle event refused, dropped', { code: err.code });
+          this.deps.events.drop(work.item.localId);
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  // --- Idle checks (PRD A-4, A-5; ARCHITECTURE section 5) ---------------------------------
+
+  /**
+   * The check clock starts when work starts and stops on a break or End day. The last check time
+   * is kept on disk, so restarting the agent does not push the next check further away.
+   */
+  private trackCheckClock(): void {
+    const session = this.state.session;
+    if (!session) {
+      this.checkAnchor = null;
+      return;
+    }
+    if (this.checkAnchor !== null) return;
+    const sessionStart = Date.parse(session.startedAt) - this.state.serverOffsetMs;
+    const lastCheck = Date.parse(this.deps.prefs.get().lastIdleCheckAt ?? '');
+    const now = this.deps.now().getTime();
+    const anchor = Number.isNaN(lastCheck) ? sessionStart : Math.max(lastCheck, sessionStart);
+    this.checkAnchor = Number.isNaN(anchor) ? now : Math.min(anchor, now);
+  }
+
+  /** A check ran (or "Are you there?" was answered): the next one is one interval later. */
+  private restartCheckClock(): void {
+    const now = this.deps.now();
+    this.checkAnchor = now.getTime();
+    this.deps.prefs.update({ lastIdleCheckAt: now.toISOString() });
+  }
+
+  /** Closes "Are you there?" and queues the answer (sent at the next flush). */
+  private answerIdlePrompt(): void {
+    if (!this.state.idlePrompt) return;
+    if (this.promptLocalId) {
+      this.deps.events.ack(this.promptLocalId, this.serverNow().toISOString());
+    }
+    this.promptLocalId = null;
+    this.restartCheckClock();
+    this.set({ idlePrompt: null });
+  }
+
+  /** After a restart: a failed check that was never answered opens "Are you there?" again. */
+  private restoreIdlePrompt(): void {
+    const open = this.deps.events.unanswered();
+    if (!open) return;
+    this.promptLocalId = open.localId;
+    this.set({
+      idlePrompt: { reason: open.reason, screenLocked: open.screenLocked === true, at: open.at },
+    });
+  }
+
+  private checkDue(): boolean {
+    return isCheckDue({
+      working: this.state.session !== null && this.state.screen === 'home',
+      promptOpen: this.state.idlePrompt !== null,
+      checking: this.state.checking,
+      anchorMs: this.checkAnchor,
+      intervalMin: this.idleIntervalMin(),
+      nowMs: this.deps.now().getTime(),
+    });
+  }
+
+  /** One check: activity, then (unless the screen is locked) the camera. */
+  private async runIdleCheck(): Promise<void> {
+    const { os } = this.deps;
+    const config = this.config;
+    if (!config) return;
+    this.restartCheckClock();
+    const inputIdleSeconds = os.idleSeconds();
+    const screenLocked = os.isScreenLocked();
+    const windowSeconds = config.idleIntervalMin * 60;
+    const backgroundWorkDetected =
+      inputIdleSeconds < windowSeconds ? false : await this.backgroundWork();
+    const looks = this.looks();
+
+    let camera: CameraCheckResult = { cameraAvailable: true, facePresent: true, score: null };
+    if (!screenLocked) {
+      this.set({ checking: true });
+      try {
+        camera = await this.deps.camera.check(looks, { mayAsk: false });
+      } catch {
+        camera = { cameraAvailable: false, facePresent: false, score: null };
+      } finally {
+        this.set({ checking: false });
+      }
+    }
+    // Work stopped while the camera was on: nothing to report.
+    if (!this.state.session || this.state.screen !== 'home') return;
+
+    const decision = decideIdleCheck({
+      inputIdleSeconds,
+      windowSeconds,
+      backgroundWorkDetected,
+      screenLocked,
+      cameraAvailable: camera.cameraAvailable,
+      facePresent: camera.facePresent,
+      faceMatchScore: looks ? camera.score : null,
+      threshold: config.face.matchThreshold,
+    });
+    this.log('idle check', {
+      ok: decision.ok,
+      reason: decision.ok ? null : decision.reason,
+      score: camera.score === null ? null : Math.round(camera.score * 1000) / 1000,
+    });
+    if (decision.ok) return;
+
+    const at = this.serverNow().toISOString();
+    this.promptLocalId = this.deps.events.add({
+      at,
+      reason: decision.reason,
+      ...(camera.score !== null && camera.facePresent ? { score: camera.score } : {}),
+      ...(decision.screenLocked ? { screenLocked: true as const } : {}),
+    });
+    this.set({
+      idlePrompt: { reason: decision.reason, screenLocked: decision.screenLocked === true, at },
+    });
+    void os.beep();
+    // The heartbeats from now on say AWAY until the employee answers.
+    try {
+      await this.flushEvents();
+    } catch (err) {
+      this.handleError(err, false);
+    }
+  }
+
+  /** Renders or exports (PRD Q7): a busy CPU for 2 minutes, or a render program running. */
+  private async backgroundWork(): Promise<boolean> {
+    const settings = this.config?.backgroundWork;
+    if (!settings) return false;
+    const cpu = this.cpu.averageBusyPercent();
+    if (cpu !== null && cpu >= settings.cpuPercent) return true;
+    try {
+      const now = this.deps.now().getTime();
+      if (!this.processCache || now - this.processCache.at >= PROCESS_CACHE_MS) {
+        this.processCache = { at: now, names: await this.deps.os.processNames() };
+      }
+      return hasBackgroundProcess(this.processCache.names, settings.processNames);
+    } catch {
+      return false;
+    }
+  }
+
+  private sampleCpu(): void {
+    try {
+      this.cpu.add(this.deps.now(), this.deps.os.cpuTimes());
+    } catch {
+      // Not available: background work then depends on the program list only.
+    }
+  }
+
+  private idleIntervalMin(): number {
+    return this.config?.idleIntervalMin ?? DEFAULT_IDLE_INTERVAL_MIN;
+  }
+
+  /** The enrolled looks, when they come from the face model THIS agent uses. */
+  private looks(): number[][] | null {
+    const t = this.template;
+    if (!t || !this.config?.face.enrolled || t.modelVersion !== FACE_MODEL_VERSION) return null;
+    return t.descriptors;
+  }
+
+  /**
+   * Downloads the template when the server has a new one (registration or re-scan). A failure
+   * here is logged and retried at the next sync; it never marks the agent offline.
+   */
+  private async refreshTemplate(): Promise<void> {
+    const face = this.config?.face;
+    if (!face) return;
+    try {
+      if (!face.enrolled) {
+        if (this.template) this.saveTemplate(null);
+      } else if (this.template?.templateRev !== face.templateRev) {
+        const fetched = await this.deps.api.faceTemplate();
+        this.saveTemplate(fetched ? { ...fetched, templateRev: face.templateRev } : null);
+      }
+    } catch (err) {
+      this.log('face template not downloaded', {
+        kind: err instanceof AgentApiError ? err.kind : 'error',
+      });
+    }
+    const status = this.looks()
+      ? 'enrolled'
+      : face.needsRescan || (face.enrolled && face.modelVersion !== FACE_MODEL_VERSION)
+        ? 'needs_rescan'
+        : face.enrolled
+          ? 'unknown'
+          : 'not_enrolled';
+    this.set({ face: status });
+  }
+
+  private loadTemplate(): StoredTemplate | null {
+    const raw = this.deps.faceStore.get();
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as { templateRev?: unknown; template?: unknown };
+      const template = AgentFaceTemplateSchema.parse(parsed.template);
+      if (!template) return null;
+      return {
+        ...template,
+        templateRev: typeof parsed.templateRev === 'string' ? parsed.templateRev : null,
+      };
+    } catch {
+      this.deps.faceStore.clear();
+      return null;
+    }
+  }
+
+  private saveTemplate(next: StoredTemplate | null): void {
+    this.template = next;
+    if (!next) {
+      this.deps.faceStore.clear();
+      return;
+    }
+    const { templateRev, ...template } = next;
+    this.deps.faceStore.set(JSON.stringify({ templateRev, template }));
+  }
+
   private async startAndBeat(): Promise<void> {
     const session = await this.deps.api.startSession();
+    // A new session: the check clock starts again from it.
+    this.checkAnchor = null;
     const day = this.state.day;
     this.set({
       session: { startedAt: session.startedAt },
@@ -352,12 +716,18 @@ export class AgentCore {
     return status === 'WORKING' ? 'PAUSED' : status;
   }
 
-  private currentState() {
+  private async currentState() {
     const { os } = this.deps;
+    const idleSec = os.idleSeconds();
+    const idleIntervalMin = this.idleIntervalMin();
+    // The program list is only needed when there was no input for the whole interval.
+    const background = idleSec >= idleIntervalMin * 60 ? await this.backgroundWork() : false;
     return heartbeatState({
-      idleSec: os.idleSeconds(),
+      idleSec,
       locked: os.isScreenLocked(),
-      idleIntervalMin: this.config?.idleIntervalMin ?? DEFAULT_IDLE_INTERVAL_MIN,
+      idleIntervalMin,
+      background,
+      awaitingAnswer: this.state.idlePrompt !== null,
     });
   }
 
@@ -402,9 +772,21 @@ export class AgentCore {
     this.disarmTimer();
     this.deps.tokens.clear();
     this.deps.queue.clear();
+    this.deps.events.clear();
+    this.saveTemplate(null);
     this.config = null;
     this.promptIfNoSession = false;
-    this.set({ session: null, day: null, employeeName: null, startPrompt: false, queued: 0 });
+    this.checkAnchor = null;
+    this.promptLocalId = null;
+    this.set({
+      session: null,
+      day: null,
+      employeeName: null,
+      startPrompt: false,
+      queued: 0,
+      idlePrompt: null,
+      face: 'unknown',
+    });
   }
 
   private armTimer(): void {

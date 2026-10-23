@@ -10,7 +10,8 @@ const PURPOSE_TEXT: Record<CodeCreated['purpose'], string> = {
   INVITE: 'Give this code to the new employee. They enter it under "Register as employee".',
   PASSWORD_RESET:
     'Give this code to the employee. They enter it under "Forgot password" with a new password.',
-  FACE_RESCAN: 'Give this code to the employee. They enter it to scan their face again.',
+  FACE_RESCAN:
+    'Give this code to the employee. They enter it on their Profile page (Face re-scan) and scan their face again.',
 };
 
 /**

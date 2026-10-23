@@ -1,3 +1,5 @@
+import { fakeDescriptor } from '@lk/face';
+import { FACE_MODEL_VERSION } from '@lk/shared';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 export const E2E_API_PORT = 4100;
@@ -19,6 +21,32 @@ export const E2E_OWNER = {
 };
 
 export const EMPLOYEE_PASSWORD = 'Mango-River-Lamp-73';
+
+/**
+ * A new "person" for the e2e stand-in face engine (same number = same face). Random, so runs
+ * and the desktop/phone projects never collide with the duplicate-face check.
+ */
+export function newPerson(): number {
+  return 1000 + Math.floor(Math.random() * 1e8);
+}
+
+/** Who the e2e build's camera "sees" on this page (apps/web/src/face/engine.ts). */
+export async function setCameraScene(page: Page, people: number[]) {
+  await page.evaluate((p) => {
+    window.__LK_FAKE_FACE__ = { people: p };
+  }, people);
+}
+
+/** A tiny structurally valid JPEG (the server checks markers and size, not the picture). */
+export function tinyJpegBase64(): string {
+  const bytes = [
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
+    0x00, 0x01, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x40, 0x00, 0x40, 0x01, 0x01, 0x11,
+    0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x55, 0x55, 0x55, 0x55, 0xff,
+    0xd9,
+  ];
+  return Buffer.from(bytes).toString('base64');
+}
 
 export function uniqueEmail(tag: string): string {
   return `emp.${tag}.${Date.now()}.${Math.floor(Math.random() * 1e6)}@example.com`;
@@ -50,7 +78,7 @@ export function clockToSec(text: string): number {
 /** Creates an employee through the API (owner invite -> claim -> complete), for tests that only need an account. */
 export async function createEmployeeViaApi(
   request: APIRequestContext,
-  opts: { name?: string; roleKey?: string } = {},
+  opts: { name?: string; roleKey?: string; person?: number } = {},
 ) {
   const login = await request.post('/api/v1/auth/login', { data: E2E_OWNER });
   expect(login.ok()).toBeTruthy();
@@ -88,6 +116,12 @@ export async function createEmployeeViaApi(
       emergencyContactPhone: '+91 91234 56789',
       consentAccepted: true,
       consentVersion: version,
+      // Registration needs the face scan; a stand-in face of a new "person".
+      faceTemplate: {
+        modelVersion: FACE_MODEL_VERSION,
+        descriptors: [fakeDescriptor(opts.person ?? newPerson())],
+      },
+      profilePhoto: tinyJpegBase64(),
     },
   });
   expect(complete.status()).toBe(201);

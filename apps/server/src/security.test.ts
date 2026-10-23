@@ -1,5 +1,6 @@
 // Passwords, access codes and tokens must never appear in logs or in later responses.
 import { describe, expect, it } from 'vitest';
+import { testPhotoBase64, testTemplate } from './test/face-fixtures';
 import { bearer, createHarness, EMPLOYEE_PASSWORD, OWNER } from './test/helpers';
 
 describe('no secrets in logs or responses', () => {
@@ -65,5 +66,45 @@ describe('no secrets in logs or responses', () => {
       /passwordHash|codeHash|claimTokenHash|tokenHash|faceTemplate"|\$argon2/,
     );
     expect(later).not.toContain(EMPLOYEE_PASSWORD);
+  });
+});
+
+describe('face data never reaches the logs', () => {
+  it('registration, a refused photo, the owner photo view and the agent template stay out of logs', async () => {
+    const h = await createHarness({ captureLogs: true });
+    const template = testTemplate(31, 2);
+    const photo = testPhotoBase64();
+    const employee = await h.registerEmployee({
+      body: { faceTemplate: template, profilePhoto: photo },
+    });
+    // A refused photo (validation error path).
+    const { code } = await h.invite(employee.ownerToken);
+    const token = await h.claimToken(code);
+    await h.complete(
+      h.completeBody(token, {
+        email: 'second@example.com',
+        faceTemplate: testTemplate(32),
+        profilePhoto: testPhotoBase64(900, 900),
+      }),
+    );
+    await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/employees/${employee.userId}/photo`,
+      headers: bearer(employee.ownerToken),
+    });
+    await h.app.inject({
+      method: 'GET',
+      url: '/api/v1/agent/face-template',
+      headers: bearer(employee.accessToken),
+    });
+
+    const logText = h.logs.join('\n');
+    expect(h.logs.length).toBeGreaterThan(5);
+    expect(logText).not.toContain(photo.slice(0, 24));
+    expect(logText).not.toContain(testPhotoBase64(900, 900).slice(0, 24));
+    for (const look of template.descriptors) {
+      expect(logText).not.toContain(String(look[0]).slice(0, 10));
+    }
+    expect(logText).not.toMatch(/profilePhoto"|descriptors"/);
   });
 });

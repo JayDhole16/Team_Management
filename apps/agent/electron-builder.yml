@@ -27,6 +27,8 @@ mac:
   # A menu-bar app: no Dock icon.
   extendInfo:
     LSUIElement: true
+    # Shown by macOS when the agent first asks for the camera (Phase 9 presence checks).
+    NSCameraUsageDescription: Leaders Key Agent checks every few minutes that you are at your desk, using the camera for a few seconds. Nothing is recorded or saved.
 win:
   target: dir
   icon: assets/icon.png

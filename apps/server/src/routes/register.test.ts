@@ -1,9 +1,16 @@
-import { ApiErrorSchema, ClaimResponseSchema, CONSENT_VERSION } from '@lk/shared';
+import {
+  ApiErrorSchema,
+  ClaimResponseSchema,
+  CONSENT_VERSION,
+  FACE_DESCRIPTOR_LENGTH,
+  FACE_MODEL_VERSION,
+} from '@lk/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { INVALID_CODE_MESSAGE } from '../lib/errors';
 import type { DataAccess } from '../repositories';
-import { decryptFaceTemplate } from '../services/face-template.service';
+import { decryptFaceTemplate, decryptProfilePhoto } from '../services/face-template.service';
 import { bearer, createHarness, type Harness } from '../test/helpers';
+import { testPhotoBase64, testTemplate } from '../test/face-fixtures';
 
 const GENERIC = { error: { code: 'INVALID_CODE', message: INVALID_CODE_MESSAGE } };
 
@@ -376,23 +383,33 @@ describe('POST /register/complete', () => {
     expect(ok.statusCode).toBe(201);
   });
 
-  it('stores an optional face template encrypted', async () => {
-    const descriptor = Array.from({ length: 128 }, (_, i) => i / 128);
+  it('stores an optional face template (two looks) and the photo, both encrypted', async () => {
+    const template = testTemplate(3, 2);
     const { token } = await claimed();
     const res = await h.complete(
-      h.completeBody(token, { faceTemplate: { modelVersion: 'test-v1', descriptor } }),
+      h.completeBody(token, { faceTemplate: template, profilePhoto: testPhotoBase64() }),
     );
+    expect(res.statusCode).toBe(201);
     const { userId } = res.json<{ data: { userId: string } }>().data;
     const user = await h.db.user.findUniqueOrThrow({ where: { id: userId } });
-    expect(user.faceModelVersion).toBe('test-v1');
-    expect(user.faceTemplate?.length).toBe(12 + 16 + 128 * 4);
+    expect(user.faceModelVersion).toBe(FACE_MODEL_VERSION);
+    expect(user.faceTemplate?.length).toBe(12 + 16 + 2 * FACE_DESCRIPTOR_LENGTH * 4);
     expect(user.faceEnrolledAt).not.toBeNull();
-    const values = decryptFaceTemplate(
+    expect(user.profilePhotoAt).not.toBeNull();
+    const looks = decryptFaceTemplate(
       h.env.FACE_ENCRYPTION_KEY,
       userId,
       user.faceTemplate ?? new Uint8Array(),
     );
-    expect(values[64]).toBeCloseTo(0.5);
+    expect(looks).toHaveLength(2);
+    expect(looks[1]?.[64]).toBeCloseTo(template.descriptors[1]?.[64] ?? NaN, 5);
+    const photo = await h.db.profilePhoto.findUniqueOrThrow({ where: { userId } });
+    const jpeg = Buffer.from(testPhotoBase64(), 'base64');
+    // Encrypted at rest, bound to this user.
+    expect(Buffer.from(photo.photo).includes(jpeg.subarray(0, 40))).toBe(false);
+    expect(decryptProfilePhoto(h.env.FACE_ENCRYPTION_KEY, userId, photo.photo).equals(jpeg)).toBe(
+      true,
+    );
   });
 
   it('requires the face template when FACE_ENROLLMENT_REQUIRED=true', async () => {

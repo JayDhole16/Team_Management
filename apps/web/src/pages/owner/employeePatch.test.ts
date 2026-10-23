@@ -19,6 +19,9 @@ const emp: Employee = {
   idleIntervalMin: 20,
   faceEnrolled: false,
   faceModelVersion: null,
+  faceEnrolledAt: null,
+  faceModelCurrent: false,
+  hasProfilePhoto: false,
   createdAt: '2026-10-18T10:00:00.000Z',
   deactivatedAt: null,
 };

@@ -15,3 +15,8 @@ playwright-report/
 test-results/
 pgdata/
 llm-eval-results/
+
+# Throwaway experiments (Phase 9 face spike); never committed.
+spike/
+# Face models, copied from @vladmandic/human by `pnpm --filter web models` / the agent build.
+**/public/models/

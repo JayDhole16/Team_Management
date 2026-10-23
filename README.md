@@ -35,11 +35,24 @@ The agent (apps/agent, Electron) tracks the work session from the tray. With `pn
 
 - **First run:** the consent text, then sign in with an employee's email and password (registered on the website). Nothing starts until the employee presses **Start day**; then the first heartbeat goes out.
 - **Tray:** the timer (macOS menu bar; Windows tooltip), Connected/Offline, Start day / Stop session (break) / Resume work / End day / Start work again (End day and Start work again ask first), Show window, Open dashboard, Sign out, Quit. Closing the window keeps the agent in the tray; Quit asks first because time tracking stops.
-- **Heartbeats** every 30 s (`HEARTBEAT_INTERVAL_SEC`). State IDLE when there was no keyboard or mouse input for the employee's idle interval or the screen is locked, else ACTIVE. Offline, they wait in `queue.json` in the agent's data folder and are sent when the server answers again (up to 12 h).
+- **Heartbeats** every 30 s (`HEARTBEAT_INTERVAL_SEC`). State AWAY while "Are you there?" waits for an answer; IDLE when the screen is locked, or there was no keyboard or mouse input for the employee's idle interval and no background work (a render or export); else ACTIVE. Offline, they wait in `queue.json` in the agent's data folder and are sent when the server answers again (up to 12 h).
 - **After a restart or waking from sleep** with no open session, the agent asks "Start your day?" / "Start work?"; hours start only when the employee presses Start. After End day it stays quiet until tomorrow.
 - **Sign-in is remembered** with the OS keychain (macOS Keychain, Windows DPAPI): a device token, never the password. Owner deactivation, a password reset or Sign out ends it; the agent then shows "You were signed out".
 - **A test build** for another computer (Git Bash or macOS Terminal): `AGENT_SERVER_URL=http://<this laptop's LAN IP>:4000 AGENT_ALLOW_HTTP=1 pnpm --filter agent package`, then run the app in `apps/agent/release/` (`win-unpacked/Leaders Key Agent.exe`, or `mac*/Leaders Key Agent.app` built on the Mac). It refuses to build without `AGENT_SERVER_URL`. A packaged build talks https only unless built with `AGENT_ALLOW_HTTP=1`, and even then plain http works only for localhost and private LAN addresses. Only a packaged build registers itself to open at login (remove it again under Windows Settings > Apps > Startup, or macOS System Settings > General > Login Items). The packaged app has its Electron fuses set: it cannot be run as plain Node or with a debugger attached.
 - The agent's data folder: `%APPDATA%\Leaders Key Agent` (Windows) or `~/Library/Application Support/Leaders Key Agent` (macOS). Deleting it resets the agent (consent and sign-in again).
+
+## Face scan and idle checks (Phase 9)
+
+The face library is `@vladmandic/human` (chosen in the spike, docs/FACE_SPIKE.md), shared by the website and the agent through `packages/face`. Its model files (about 9 MB) are copied from the package by `pnpm --filter web models` / `pnpm --filter agent models` (run by `dev` and `build`); they are not in git.
+
+- **Registration, step 4:** a guided scan (straight, slightly left, slightly right; 5 good frames with checks for one face, size, light and sharpness). "I sometimes wear glasses at work" scans twice and stores both looks. The employee sees the ONE profile photo and confirms it (or retakes it). Only the numbers and that photo are sent; frames are dropped at once. `FACE_ENROLLMENT_REQUIRED=true` makes the scan required.
+- **Duplicate face:** a face within `FACE_DUPLICATE_THRESHOLD` of an active employee's is refused with one plain message; the invite code is cancelled and the owner gets a security alert naming the matched employee.
+- **Re-scan:** Employee page > Issue face re-scan code; the employee enters it on Profile > Face re-scan and scans again (the old face and photo are replaced). Needed after reactivation, a new look or a face-library update.
+- **Profile photo:** encrypted in the database (`profile_photos`), shown only on the owner's Employee page (`GET /employees/:id/photo`), deleted on deactivation.
+- **Idle checks on the agent:** while working, every idle interval (the owner's setting, 5-120 min, applied at the next sync) a small "Camera on" window appears for a few seconds. The check passes only if (keyboard/mouse input within the interval OR background work) AND a face is there AND it matches (`FACE_MATCH_THRESHOLD`). Background work = average CPU of `IDLE_CPU_PERCENT` (40) or more over 2 minutes, or ffmpeg, Adobe Media Encoder, aerender, DaVinci Resolve, Blender or HandBrake running. A locked screen fails as "no activity (screen locked)" without the camera.
+- **On a failed check** the agent beeps and shows "Are you there?" on top of other windows; the owner gets the alert (beep, toast, push). Until the employee presses **I'm here**, heartbeats say AWAY and no new check runs (one alert per absence); the next check is one full interval after the answer. Offline, the event and the answer wait in `idle-events.json` and are sent later.
+- **First run:** after sign-in the agent offers a **camera test**, so the OS camera prompt appears while the employee is there. On macOS the prompt comes once (System Settings > Privacy & Security > Camera to change it later); on Windows, Settings > Privacy & security > Camera > "Let desktop apps access your camera" must be on.
+- **Development:** the tray has "Run presence check now (dev)". The agent's console logs each check's result and distance (`[agent] idle check { ok, reason, score }`), never the template; use it to tune `FACE_MATCH_THRESHOLD`.
 
 After pulling a change that adds new keys to `.env.example`, run `pnpm env:setup --add-missing`. It appends only the missing keys, generates random secrets for them and never prints values.
 
@@ -194,8 +207,9 @@ curl -s -X POST $API/alerts/ack-all -H "authorization: Bearer $OWNER" -H 'conten
 ```
 apps/server     Fastify + Prisma API (routes -> services -> repositories)
 apps/web        React + Vite + Tailwind (owner and employee dashboards)
-apps/agent      Electron desktop agent (main, preload, renderer, sync, os)
+apps/agent      Electron desktop agent (main, preload, renderer, sync, os, idle)
 packages/shared Zod schemas and types shared by all apps
+packages/face   Face scan for the website and the agent (browser code)
 scripts/        Ops scripts
 ```
 

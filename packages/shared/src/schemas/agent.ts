@@ -63,6 +63,43 @@ export const AgentLoginBodySchema = z
   .strict();
 export type AgentLoginBody = z.infer<typeof AgentLoginBodySchema>;
 
+/**
+ * Background work (PRD Q7, decided 2026-10-23): with no keyboard or mouse input, the employee
+ * still counts as working when the average CPU over the last 2 minutes is at or above
+ * `cpuPercent`, or a render/export program is running. Names are compared lowercased, without
+ * ".exe", as a prefix ("adobe media encoder" matches "Adobe Media Encoder 2025"). Dev tools are
+ * deliberately not listed: they run all day and would hide real idleness.
+ */
+export const BACKGROUND_WORK_PROCESSES = [
+  'ffmpeg',
+  'adobe media encoder',
+  'aerender',
+  'resolve',
+  'blender',
+  'handbrake',
+] as const;
+export const BACKGROUND_CPU_WINDOW_SEC = 120;
+
+export const AgentFaceSettingsSchema = z.object({
+  /** The server holds a template of the current model version for this employee. */
+  enrolled: z.boolean(),
+  /** The version the agent's face library must produce (FACE_MODEL_VERSION). */
+  modelVersion: z.string(),
+  /** Normalised distance; at or below it the face matches. */
+  matchThreshold: z.number(),
+  /** Changes when the template is replaced (re-scan), so the agent downloads it again. */
+  templateRev: z.string().nullable(),
+  /** A template exists but from another face model: the employee needs a re-scan code. */
+  needsRescan: z.boolean(),
+});
+export type AgentFaceSettings = z.infer<typeof AgentFaceSettingsSchema>;
+
+export const AgentBackgroundWorkSchema = z.object({
+  cpuPercent: z.number().min(1).max(100),
+  processNames: z.array(z.string()),
+});
+export type AgentBackgroundWork = z.infer<typeof AgentBackgroundWorkSchema>;
+
 /** What the agent needs to run. `configRev` changes whenever any of the settings change. */
 export const AgentConfigSchema = z.object({
   employee: z.object({ id: IdSchema, name: z.string() }),
@@ -72,6 +109,8 @@ export const AgentConfigSchema = z.object({
   idleIntervalMin: z.number().int(),
   heartbeatIntervalSec: z.number().int(),
   minAgentVersion: SemverSchema,
+  face: AgentFaceSettingsSchema,
+  backgroundWork: AgentBackgroundWorkSchema,
   configRev: z.string(),
   session: WorkSessionSchema.nullable(),
   /** Start day / End day state of today. */

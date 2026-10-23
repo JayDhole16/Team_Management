@@ -1,8 +1,10 @@
+import { FACE_MODEL_VERSION } from '@lk/shared';
 import { ApiErrorSchema } from '@lk/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { decryptFaceTemplate } from '../services/face-template.service';
 import { INVALID_CODE_MESSAGE } from '../lib/errors';
 import { bearer, createHarness, EMPLOYEE_PASSWORD, type Harness } from '../test/helpers';
+import { testPhotoBase64, testTemplate } from '../test/face-fixtures';
 
 const NEW_PASSWORD = 'Brand-New-Secret-77';
 const GENERIC = { error: { code: 'INVALID_CODE', message: INVALID_CODE_MESSAGE } };
@@ -95,10 +97,7 @@ describe('face re-scan with an owner-issued code', () => {
   let owner: string;
   let userId: string;
   let employeeToken: string;
-  const template = {
-    modelVersion: 'test-v2',
-    descriptor: Array.from({ length: 64 }, (_, i) => i / 64),
-  };
+  const template = testTemplate(2);
 
   beforeEach(async () => {
     h = await createHarness();
@@ -113,7 +112,7 @@ describe('face re-scan with an owner-issued code', () => {
       method: 'POST',
       url: '/api/v1/me/face-template',
       headers: bearer(employeeToken),
-      payload: { code, template },
+      payload: { code, template, profilePhoto: testPhotoBase64() },
     });
 
   it('replaces the template (encrypted) and the code is single use', async () => {
@@ -126,10 +125,12 @@ describe('face re-scan with an owner-issued code', () => {
     expect((await upload(code)).statusCode).toBe(200);
 
     const user = await h.db.user.findUniqueOrThrow({ where: { id: userId } });
-    expect(user.faceModelVersion).toBe('test-v2');
+    expect(user.faceModelVersion).toBe(FACE_MODEL_VERSION);
+    expect(user.profilePhotoAt).not.toBeNull();
     const stored = user.faceTemplate ?? new Uint8Array();
-    const values = decryptFaceTemplate(h.env.FACE_ENCRYPTION_KEY, userId, stored);
-    expect(values[1]).toBeCloseTo(1 / 64);
+    const looks = decryptFaceTemplate(h.env.FACE_ENCRYPTION_KEY, userId, stored);
+    expect(looks).toHaveLength(1);
+    expect(looks[0]?.[1]).toBeCloseTo(template.descriptors[0]?.[1] ?? NaN, 5);
     // Bound to this user: it does not decrypt as anyone else's template.
     expect(() =>
       decryptFaceTemplate(

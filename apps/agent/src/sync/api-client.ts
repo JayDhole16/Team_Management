@@ -1,17 +1,22 @@
 import {
   AGENT_VERSION_HEADER,
   AgentConfigSchema,
+  AgentFaceTemplateSchema,
   AgentLoginResponseSchema,
   ApiErrorSchema,
   DayInfoSchema,
   HeartbeatResultSchema,
+  IdleEventResultSchema,
   WorkSessionSchema,
   type AgentConfig,
+  type AgentFaceTemplate,
   type AgentLoginBody,
   type AgentLoginResponse,
   type DayInfo,
   type Heartbeat,
   type HeartbeatResult,
+  type IdleEventBody,
+  type IdleEventResult,
   type WorkSession,
 } from '@lk/shared';
 import { z } from 'zod';
@@ -45,6 +50,10 @@ export interface AgentApi {
   stopSession(): Promise<WorkSession | null>;
   endDay(): Promise<DayInfo>;
   logout(): Promise<void>;
+  /** The employee's own face template, for matching on this computer. */
+  faceTemplate(): Promise<AgentFaceTemplate>;
+  idleEvent(body: IdleEventBody): Promise<IdleEventResult>;
+  ackIdleEvent(alertId: string, at: string): Promise<void>;
 }
 
 interface Options {
@@ -128,6 +137,16 @@ export function createAgentApi(options: Options): AgentApi {
     endDay: () => request('POST', '/sessions/end-day', DayInfoSchema),
     logout: async () => {
       await request('POST', '/agent/logout', z.object({ ok: z.literal(true) }));
+    },
+    faceTemplate: () => request('GET', '/agent/face-template', AgentFaceTemplateSchema),
+    idleEvent: (body) => request('POST', '/agent/idle-event', IdleEventResultSchema, body),
+    ackIdleEvent: async (alertId, at) => {
+      await request(
+        'POST',
+        `/agent/idle-events/${encodeURIComponent(alertId)}/ack`,
+        z.object({ ok: z.literal(true) }),
+        { at },
+      );
     },
   };
 }

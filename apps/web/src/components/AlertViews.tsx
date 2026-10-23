@@ -44,7 +44,9 @@ function alertHeadline(alert: Alert): string {
 function alertDetail(alert: Alert): string {
   if (alert.kind === 'IDLE' && alert.idleReason) {
     const reason = IDLE_REASON_LABELS[alert.idleReason];
-    return reason.charAt(0).toUpperCase() + reason.slice(1);
+    // e.g. "(screen locked)", written by the server.
+    const note = alert.message ? ` (${alert.message})` : '';
+    return reason.charAt(0).toUpperCase() + reason.slice(1) + note;
   }
   return describeAlert(alert);
 }
@@ -61,6 +63,12 @@ export function AlertCard({ alert }: { alert: Alert }) {
           <p className="text-sm break-words text-gray-800">{alertDetail(alert)}</p>
           <p className="text-xs text-gray-600">{formatDateTime(alert.at)}</p>
           {quietReason(alert) && <p className="text-xs text-gray-600">{quietReason(alert)}</p>}
+          {alert.employeeAckAt && (
+            <p className="text-xs text-gray-600">
+              {alert.employeeName ?? 'The employee'} answered &ldquo;Are you there?&rdquo; at{' '}
+              {formatDateTime(alert.employeeAckAt)}
+            </p>
+          )}
         </div>
         {open ? (
           <Badge tone="amber">{alert.kind === 'IDLE' ? 'Idle' : 'Security'}</Badge>

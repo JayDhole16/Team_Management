@@ -1,43 +1,54 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, session, shell } from 'electron';
+import { isPage, pageUrl, type AgentPage } from './pages';
 
-/** Where the agent's own page comes from: the Vite dev server (dev) or the packaged files. */
-export function rendererUrl(): string {
+/** Where the agent's pages come from: the Vite dev server (dev) or the packaged files. */
+export function rendererBase(): string {
   const dev = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined;
-  return dev ?? pathToFileURL(join(__dirname, '../renderer/index.html')).toString();
+  return dev ?? pathToFileURL(join(__dirname, '../renderer/')).toString();
 }
 
-/** True for a frame showing our own page (IPC sender check). */
+export function rendererUrl(page: AgentPage = 'index'): string {
+  return pageUrl(rendererBase(), page);
+}
+
+/** True for a frame showing our own main page (IPC sender check). */
 export function isOwnPage(url: string | undefined): boolean {
-  if (!url) return false;
-  const own = new URL(rendererUrl());
-  try {
-    const u = new URL(url);
-    return own.protocol === 'file:'
-      ? u.protocol === 'file:' && u.pathname === own.pathname
-      : u.origin === own.origin;
-  } catch {
-    return false;
-  }
+  return isPage(url, rendererBase(), 'index');
+}
+
+/** True for the camera check window (the only page allowed to use the camera). */
+export function isCheckPage(url: string | undefined): boolean {
+  return isPage(url, rendererBase(), 'check');
 }
 
 /**
- * App-wide hardening: no permissions (camera arrives in Phase 9, with its own indicator), no
- * new windows, no navigation away from our page, no <webview>.
+ * App-wide hardening: no new windows, no navigation away from our pages, no <webview>, and no
+ * permissions except the camera (video only) for the camera check window, which shows its own
+ * "Camera on" indicator (CLAUDE.md rule 1).
  */
 export function hardenApp(allowedExternal: (url: string) => boolean): void {
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) =>
-    callback(false),
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const types = 'mediaTypes' in details ? (details.mediaTypes ?? []) : [];
+    const videoOnly = types.length > 0 && types.every((t) => t === 'video');
+    callback(
+      permission === 'media' && videoOnly && isCheckPage(details.requestingUrl ?? wc.getURL()),
+    );
+  });
+  session.defaultSession.setPermissionCheckHandler(
+    (wc, permission, _origin, details) =>
+      permission === 'media' &&
+      details.mediaType !== 'audio' &&
+      isCheckPage(details.requestingUrl ?? wc?.getURL()),
   );
-  session.defaultSession.setPermissionCheckHandler(() => false);
   app.on('web-contents-created', (_event, contents) => {
     contents.setWindowOpenHandler(({ url }) => {
       if (allowedExternal(url)) void shell.openExternal(url);
       return { action: 'deny' };
     });
     contents.on('will-navigate', (event, url) => {
-      if (!isOwnPage(url)) event.preventDefault();
+      if (!isOwnPage(url) && !isCheckPage(url)) event.preventDefault();
     });
     contents.on('will-attach-webview', (event) => event.preventDefault());
   });

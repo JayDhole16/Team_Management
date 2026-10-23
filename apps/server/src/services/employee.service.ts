@@ -97,7 +97,9 @@ export async function deactivateEmployee(
       faceTemplate: null,
       faceModelVersion: null,
       faceEnrolledAt: null,
+      profilePhotoAt: null,
     });
+    const photoDeleted = await repos.profilePhotos.remove(id);
     await signOutEverywhere(repos, id, now);
     const closedSession = await closeOpenSession(repos, id, now, 'DEACTIVATED');
     await repos.accessCodes.revokeOpenForUser(id);
@@ -108,6 +110,7 @@ export async function deactivateEmployee(
       entityId: id,
       meta: {
         faceTemplateDeleted: before.faceTemplate !== null,
+        profilePhotoDeleted: photoDeleted,
         workSessionClosed: closedSession !== null,
       },
       at: now,

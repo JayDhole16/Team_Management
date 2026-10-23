@@ -1,6 +1,11 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { PlainLanguageSchema, SemverSchema } from '@lk/shared';
+import {
+  DEFAULT_FACE_DUPLICATE_THRESHOLD,
+  DEFAULT_FACE_MATCH_THRESHOLD,
+  PlainLanguageSchema,
+  SemverSchema,
+} from '@lk/shared';
 import { z } from 'zod';
 
 const secret = z
@@ -45,7 +50,18 @@ const EnvSchema = LlmEnvSchema.extend({
   ACCESS_TOKEN_TTL_MIN: z.coerce.number().int().min(1).max(60).default(15),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   REGISTRATION_WINDOW_MIN: z.coerce.number().int().min(5).max(120).default(30),
-  FACE_ENROLLMENT_REQUIRED: booleanFlag.default(false),
+  /** Registration needs the face scan (Phase 9). */
+  FACE_ENROLLMENT_REQUIRED: booleanFlag.default(true),
+  /** Normalised face distance at or below which the agent's check counts as a match. */
+  FACE_MATCH_THRESHOLD: z.coerce.number().min(0.1).max(1.5).default(DEFAULT_FACE_MATCH_THRESHOLD),
+  /** A new face this close to another active employee's is rejected as a duplicate. */
+  FACE_DUPLICATE_THRESHOLD: z.coerce
+    .number()
+    .min(0.1)
+    .max(1.5)
+    .default(DEFAULT_FACE_DUPLICATE_THRESHOLD),
+  /** Average CPU over 2 min that counts as background work (renders, exports; PRD Q7). */
+  IDLE_CPU_PERCENT: z.coerce.number().int().min(5).max(100).default(40),
   CLAIM_GLOBAL_FAILURE_CAP: z.coerce.number().int().min(10).default(50),
   /** A session whose agent goes silent this long is closed at its last heartbeat (PRD: 3 min). */
   SESSION_AUTOCLOSE_AFTER_SEC: z.coerce.number().int().min(60).max(3600).default(180),

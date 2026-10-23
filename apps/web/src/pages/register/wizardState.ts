@@ -2,6 +2,7 @@ import {
   INVALID_CODE_MESSAGE,
   type ClaimResponse,
   type DeviceMode,
+  type FaceTemplate,
   type RegisterCompleteBody,
 } from '@lk/shared';
 import { ApiError } from '../../api/errors';
@@ -42,12 +43,19 @@ export const emptyDetails: Details = {
   deviceConfirmed: false,
 };
 
-/** Kept in React state only: the password and token never go to browser storage. */
+/** The face step's result: numbers and the one confirmed photo, in memory only. */
+export interface ScannedFace {
+  template: FaceTemplate;
+  profilePhoto: string;
+}
+
+/** Kept in React state only: the password, token and face never go to browser storage. */
 export interface WizardState {
   step: Step;
   claim: ClaimResponse | null;
   details: Details;
   consentVersion: string | null;
+  face: ScannedFace | null;
   error: string | null;
   registeredDeviceMode: DeviceMode | null;
 }
@@ -57,6 +65,7 @@ export const initialWizard: WizardState = {
   claim: null,
   details: emptyDetails,
   consentVersion: null,
+  face: null,
   error: null,
   registeredDeviceMode: null,
 };
@@ -65,9 +74,15 @@ export type WizardAction =
   | { type: 'claimed'; claim: ClaimResponse }
   | { type: 'details'; details: Details }
   | { type: 'consent'; version: string }
+  | { type: 'face_scanned'; face: ScannedFace }
+  | { type: 'face_cleared' }
   | { type: 'back' }
   | { type: 'failed'; code: string; message: string }
   | { type: 'registered'; deviceMode: DeviceMode };
+
+/** Shown when the server refused the face (it matches another employee); the code is cancelled. */
+export const FACE_REJECTED_MESSAGE =
+  'Registration could not be completed. Please ask the owner for help.';
 
 export const EMAIL_TAKEN_MESSAGE =
   'This email is already registered. Use another email or contact the owner.';
@@ -85,6 +100,10 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       return { ...state, step: 'consent', details: action.details, error: null };
     case 'consent':
       return { ...state, step: 'face', consentVersion: action.version, error: null };
+    case 'face_scanned':
+      return state.step === 'face' ? { ...state, face: action.face, error: null } : state;
+    case 'face_cleared':
+      return { ...state, face: null };
     case 'back':
       // No way back to the code step: the code is already used up by the claim.
       if (state.step === 'consent') return { ...state, step: 'details', error: null };
@@ -103,6 +122,14 @@ function failed(state: WizardState, code: string, message: string): WizardState 
     case 'INVALID_CODE':
       // The registration window ran out (or the code was revoked): start again with a new code.
       return { ...initialWizard, error: INVALID_CODE_MESSAGE };
+    case 'FACE_REJECTED':
+      // The server cancelled the code: nothing to retry here.
+      return { ...initialWizard, error: FACE_REJECTED_MESSAGE };
+    case 'FACE_MODEL_OUTDATED':
+    case 'BAD_PHOTO':
+    case 'FACE_REQUIRED':
+      // Scan again on this step.
+      return { ...state, step: 'face', face: null, error: message };
     case 'EMAIL_TAKEN':
       return { ...state, step: 'details', error: EMAIL_TAKEN_MESSAGE };
     case 'WEAK_PASSWORD':
@@ -155,5 +182,8 @@ export function buildCompleteBody(state: WizardState): RegisterCompleteBody {
     emergencyContactPhone: d.emergencyContactPhone.trim(),
     consentAccepted: true,
     consentVersion: state.consentVersion,
+    ...(state.face
+      ? { faceTemplate: state.face.template, profilePhoto: state.face.profilePhoto }
+      : {}),
   };
 }

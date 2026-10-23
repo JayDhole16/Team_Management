@@ -2,7 +2,17 @@ import type { AgentViewState } from '../shared/ipc-contract';
 import { formatDuration, sessionSeconds, viewDayStatus } from '../shared/timer';
 
 export type TrayAction =
-  'start' | 'stop' | 'endDay' | 'restart' | 'show' | 'dashboard' | 'signOut' | 'testBeep' | 'quit';
+  | 'start'
+  | 'stop'
+  | 'endDay'
+  | 'restart'
+  | 'show'
+  | 'dashboard'
+  | 'signOut'
+  | 'testBeep'
+  | 'checkNow'
+  | 'imHere'
+  | 'quit';
 
 export type TrayItem =
   | { kind: 'label'; label: string }
@@ -47,6 +57,10 @@ export function buildTrayModel(
     }[status];
     items.push({ kind: 'label', label: `${connection} · ${work}` });
     if (state.employeeName) items.push({ kind: 'label', label: state.employeeName });
+    if (state.checking) items.push({ kind: 'label', label: 'Camera on: presence check' });
+    if (state.idlePrompt) {
+      items.push({ kind: 'action', id: 'imHere', label: "Are you there? I'm here", enabled: true });
+    }
     // Restricted mode arrives in Phase 10; until then nothing is ever blocked.
     items.push({ kind: 'label', label: 'Restricted mode: off' });
     items.push({ kind: 'separator' });
@@ -69,6 +83,7 @@ export function buildTrayModel(
       ENDED: 'Day ended',
     }[status];
     tooltip = `${app} · ${work}${state.connection === 'offline' ? ' · Offline' : ''}`;
+    if (state.idlePrompt) title = 'Are you there?';
   }
 
   items.push({ kind: 'separator' });
@@ -76,6 +91,14 @@ export function buildTrayModel(
   items.push({ kind: 'action', id: 'dashboard', label: 'Open dashboard', enabled: true });
   if (options.devMenu) {
     items.push({ kind: 'action', id: 'testBeep', label: 'Test beep (dev)', enabled: true });
+    if (signedIn) {
+      items.push({
+        kind: 'action',
+        id: 'checkNow',
+        label: 'Run presence check now (dev)',
+        enabled: state.session !== null && !state.checking,
+      });
+    }
   }
   if (signedIn) {
     items.push({ kind: 'action', id: 'signOut', label: 'Sign out', enabled: !state.busy });

@@ -12,6 +12,12 @@ export const IPC = {
   stopSession: 'agent:stop-session',
   endDay: 'agent:end-day',
   dismissStartPrompt: 'agent:dismiss-start-prompt',
+  dismissIdlePrompt: 'agent:dismiss-idle-prompt',
+  runCameraTest: 'agent:run-camera-test',
+  openProfile: 'agent:open-profile',
+  /** Camera check window only: fetch the job, report the result. */
+  checkJob: 'check:job',
+  checkResult: 'check:result',
   openDashboard: 'agent:open-dashboard',
   signOut: 'agent:sign-out',
   backToLogin: 'agent:back-to-login',

@@ -1,8 +1,20 @@
-import type { AgentConfig, AgentLoginBody, DayInfo, Heartbeat, WorkSession } from '@lk/shared';
+import {
+  FACE_DESCRIPTOR_LENGTH,
+  FACE_MODEL_VERSION,
+  type AgentConfig,
+  type AgentLoginBody,
+  type DayInfo,
+  type FaceTemplate,
+  type Heartbeat,
+  type IdleEventBody,
+  type WorkSession,
+} from '@lk/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createFakeOs, type FakeOs } from '../os/adapters';
-import { AgentCore, type Scheduler } from './agent-core';
+import type { CameraCheckResult } from '../shared/ipc-contract';
+import { AgentCore, type CameraCheck, type Scheduler } from './agent-core';
 import { AgentApiError, type AgentApi } from './api-client';
+import { IdleEventQueue, type QueuedIdleEvent } from './event-queue';
 import { HeartbeatQueue, memoryQueueStore } from './queue';
 import { memoryPrefsStore, memoryTokenStore, type TokenStore } from './stores';
 
@@ -27,6 +39,19 @@ class FakeServer implements AgentApi {
   /** Worked today / pressed End day (the server's day state, simplified). */
   worked = false;
   ended = false;
+  /** Face settings and template (off by default, so the Phase 8 tests see no extra calls). */
+  face = {
+    enrolled: false,
+    needsRescan: false,
+    modelVersion: FACE_MODEL_VERSION,
+    matchThreshold: 0.75,
+    templateRev: null as string | null,
+  };
+  template: FaceTemplate | null = null;
+  /** The template download answers with a server error. */
+  templateBroken = false;
+  idleEvents: IdleEventBody[] = [];
+  acks: { alertId: string; at: string }[] = [];
 
   day(): DayInfo {
     const status = this.session
@@ -56,6 +81,8 @@ class FakeServer implements AgentApi {
       idleIntervalMin: this.idleIntervalMin,
       heartbeatIntervalSec: 30,
       minAgentVersion: '0.0.0',
+      face: { ...this.face },
+      backgroundWork: { cpuPercent: 40, processNames: ['ffmpeg', 'aerender'] },
       configRev: this.configRev,
       session: this.session,
       day: this.day(),
@@ -131,7 +158,35 @@ class FakeServer implements AgentApi {
     this.tokenValid = false;
     this.session = null;
   }
+  async faceTemplate() {
+    this.gate('faceTemplate');
+    if (this.templateBroken) throw new AgentApiError('rejected', 'broken', 400);
+    return this.template;
+  }
+  async idleEvent(body: IdleEventBody) {
+    this.gate('idleEvent');
+    this.idleEvents.push(body);
+    return { accepted: true, alertId: `alert-${this.idleEvents.length}`, notified: true };
+  }
+  async ackIdleEvent(alertId: string, at: string) {
+    this.gate('ack');
+    this.acks.push({ alertId, at });
+  }
 }
+
+/** The camera check window, scripted by the test. */
+class FakeCamera implements CameraCheck {
+  result: CameraCheckResult = { cameraAvailable: true, facePresent: true, score: 0.3 };
+  calls: (number[][] | null)[] = [];
+  mayAsk: boolean[] = [];
+  async check(looks: number[][] | null, options: { mayAsk: boolean }) {
+    this.calls.push(looks);
+    this.mayAsk.push(options.mayAsk);
+    return this.result;
+  }
+}
+
+const look = Array.from({ length: FACE_DESCRIPTOR_LENGTH }, (_, i) => Math.sin(i));
 
 /** Timers driven by the test: `fire()` runs every armed timer once. */
 class FakeScheduler implements Scheduler {
@@ -159,6 +214,10 @@ describe('AgentCore', () => {
   let queueStore: ReturnType<typeof memoryQueueStore>;
   let queue: HeartbeatQueue;
   let prefs: ReturnType<typeof memoryPrefsStore>;
+  let camera: FakeCamera;
+  let events: IdleEventQueue;
+  let savedEvents: readonly QueuedIdleEvent[];
+  let faceStore: TokenStore;
 
   const now = () => new Date(nowMs);
   const advance = (sec: number) => {
@@ -171,6 +230,9 @@ describe('AgentCore', () => {
       tokens,
       prefs,
       queue,
+      events,
+      faceStore,
+      camera,
       os,
       device: { os: 'windows', osVersion: '10.0', hostname: 'PC-1', agentVersion: '0.8.0' },
       serverUrl: 'http://localhost:4000',
@@ -201,6 +263,10 @@ describe('AgentCore', () => {
     queueStore = memoryQueueStore();
     queue = new HeartbeatQueue(queueStore, now);
     prefs = memoryPrefsStore();
+    camera = new FakeCamera();
+    savedEvents = [];
+    events = new IdleEventQueue({ load: () => [], save: (items) => (savedEvents = items) }, now);
+    faceStore = memoryTokenStore();
   });
 
   it('first run: consent, then sign-in (nothing starts), then Start day and a heartbeat', async () => {
@@ -594,5 +660,270 @@ describe('AgentCore', () => {
       'heartbeat',
       'heartbeat',
     ]);
+  });
+  describe('idle checks (Phase 9)', () => {
+    /** Signed in with an enrolled face, a 5-minute interval and work started. */
+    async function working() {
+      server.idleIntervalMin = 5;
+      server.face = { ...server.face, enrolled: true, templateRev: 'face-1' };
+      server.template = { modelVersion: FACE_MODEL_VERSION, descriptors: [look] };
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore();
+      await core.start(CONSENT);
+      await signIn(core);
+      return core;
+    }
+
+    /** Ticks until `sec` have passed. */
+    async function wait(core: AgentCore, sec: number) {
+      for (let t = 0; t < sec; t += 30) await tick(core);
+    }
+
+    it('checks one interval after Start day with the downloaded face; a pass reports nothing', async () => {
+      const core = await working();
+      expect(core.getState().face).toBe('enrolled');
+      await wait(core, 4 * 60);
+      expect(camera.calls).toHaveLength(0);
+      await wait(core, 60);
+      expect(camera.calls).toEqual([[look]]);
+      expect(server.idleEvents).toEqual([]);
+      expect(os.beeps).toBe(0);
+      expect(core.getState().idlePrompt).toBeNull();
+      // The template is kept encrypted by the OS between runs, not fetched every time.
+      expect(JSON.parse(faceStore.get() ?? 'null')).toMatchObject({ templateRev: 'face-1' });
+      expect(server.calls.filter((c) => c === 'faceTemplate')).toHaveLength(1);
+    });
+
+    it('a failed check beeps, opens "Are you there?", reports once and sends AWAY until answered', async () => {
+      const core = await working();
+      camera.result = { cameraAvailable: true, facePresent: false, score: null };
+      await wait(core, 5 * 60);
+      expect(os.beeps).toBe(1);
+      expect(core.getState().idlePrompt).toMatchObject({ reason: 'NO_FACE', screenLocked: false });
+      expect(server.idleEvents).toEqual([
+        expect.objectContaining({ reason: 'NO_FACE', at: expect.any(String) }),
+      ]);
+
+      // One alert per absence: no new check while the prompt is open.
+      await wait(core, 15 * 60);
+      expect(camera.calls).toHaveLength(1);
+      expect(server.received.at(-1)?.state).toBe('AWAY');
+
+      // "I'm here": the alert is acknowledged and the clock restarts.
+      camera.result = { cameraAvailable: true, facePresent: true, score: 0.3 };
+      await core.dismissIdlePrompt();
+      expect(server.acks).toEqual([{ alertId: 'alert-1', at: expect.any(String) }]);
+      expect(core.getState().idlePrompt).toBeNull();
+      await tick(core);
+      expect(server.received.at(-1)?.state).toBe('ACTIVE');
+      await wait(core, 4 * 60);
+      expect(camera.calls).toHaveLength(1);
+      await wait(core, 60);
+      expect(camera.calls).toHaveLength(2);
+      expect(server.idleEvents).toHaveLength(1);
+    });
+
+    it('a different person: FACE_MISMATCH with the score', async () => {
+      const core = await working();
+      camera.result = { cameraAvailable: true, facePresent: true, score: 1.2 };
+      await wait(core, 5 * 60);
+      expect(server.idleEvents[0]).toMatchObject({ reason: 'FACE_MISMATCH', score: 1.2 });
+    });
+
+    it('covered lens or no permission: CAMERA_UNAVAILABLE', async () => {
+      const core = await working();
+      camera.result = { cameraAvailable: false, facePresent: false, score: null };
+      await wait(core, 5 * 60);
+      expect(server.idleEvents[0]).toMatchObject({ reason: 'CAMERA_UNAVAILABLE' });
+      expect(server.idleEvents[0]).not.toHaveProperty('score');
+    });
+
+    it('screen locked: NO_ACTIVITY (screen locked) without opening the camera', async () => {
+      const core = await working();
+      os.locked = true;
+      await wait(core, 5 * 60);
+      expect(camera.calls).toHaveLength(0);
+      expect(server.idleEvents[0]).toMatchObject({ reason: 'NO_ACTIVITY', screenLocked: true });
+      expect(core.getState().idlePrompt).toMatchObject({ screenLocked: true });
+    });
+
+    it('no input for the interval: NO_ACTIVITY, unless a render runs or the CPU is busy', async () => {
+      const core = await working();
+      os.idleSec = 9999;
+      await wait(core, 5 * 60);
+      expect(server.idleEvents[0]).toMatchObject({ reason: 'NO_ACTIVITY' });
+      await core.dismissIdlePrompt();
+
+      // An export in Adobe's renderer counts as work (PRD Q7).
+      os.processes = ['explorer.exe', 'aerender.exe'];
+      await wait(core, 5 * 60);
+      expect(server.idleEvents).toHaveLength(1);
+      // ...and the heartbeat says ACTIVE while it runs.
+      expect(server.received.at(-1)?.state).toBe('ACTIVE');
+
+      // A busy CPU for two minutes counts too.
+      os.processes = [];
+      for (let t = 0; t < 5 * 60; t += 30) {
+        os.cpu = { busy: os.cpu.busy + 25_000, total: os.cpu.total + 40_000 };
+        await tick(core);
+      }
+      expect(server.idleEvents).toHaveLength(1);
+    });
+
+    it('without a face template only presence is checked (and the employee is told)', async () => {
+      server.idleIntervalMin = 5;
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore();
+      await core.start(CONSENT);
+      await signIn(core);
+      expect(core.getState().face).toBe('not_enrolled');
+      camera.result = { cameraAvailable: true, facePresent: true, score: null };
+      await wait(core, 5 * 60);
+      expect(camera.calls).toEqual([null]);
+      expect(server.idleEvents).toEqual([]);
+    });
+
+    it('a template of another face model: presence only, and the employee is told', async () => {
+      const core = await working();
+      server.template = null;
+      server.face = { ...server.face, enrolled: false, needsRescan: true, templateRev: null };
+      server.configRev = 'rev-2';
+      await tick(core);
+      expect(core.getState().face).toBe('needs_rescan');
+      expect(faceStore.get()).toBeNull();
+      await wait(core, 5 * 60);
+      expect(camera.calls.at(-1)).toBeNull();
+    });
+
+    it('a template download error is retried later and never shows Offline', async () => {
+      server.templateBroken = true;
+      const core = await working();
+      expect(core.getState()).toMatchObject({ connection: 'online', face: 'unknown' });
+      server.templateBroken = false;
+      await tick(core);
+      expect(core.getState().face).toBe('enrolled');
+    });
+
+    it('only the camera test may show the OS camera question, never a scheduled check', async () => {
+      const core = await working();
+      await core.runCameraTest();
+      await wait(core, 5 * 60);
+      expect(camera.mayAsk).toEqual([true, false]);
+    });
+
+    it('Stop answers "Are you there?" too', async () => {
+      const core = await working();
+      camera.result = { cameraAvailable: true, facePresent: false, score: null };
+      await wait(core, 5 * 60);
+      await core.stopSession();
+      expect(core.getState().idlePrompt).toBeNull();
+      expect(server.acks).toHaveLength(1);
+    });
+
+    it('a restart keeps the schedule and reopens an unanswered prompt', async () => {
+      let core = await working();
+      await wait(core, 3 * 60);
+      core.stop();
+      // Restarted 3 minutes into a 5-minute interval: the check still comes 2 minutes later.
+      core = makeCore();
+      await core.start(CONSENT);
+      await wait(core, 60);
+      expect(camera.calls).toHaveLength(0);
+      camera.result = { cameraAvailable: true, facePresent: false, score: null };
+      await wait(core, 90);
+      expect(camera.calls).toHaveLength(1);
+      expect(core.getState().idlePrompt).not.toBeNull();
+      core.stop();
+
+      // Quit with the prompt open: it is back after the restart, and still AWAY until answered.
+      core = makeCore();
+      await core.start(CONSENT);
+      expect(core.getState().idlePrompt).toMatchObject({ reason: 'NO_FACE' });
+      await tick(core);
+      expect(server.received.at(-1)?.state).toBe('AWAY');
+      await core.dismissIdlePrompt();
+      expect(server.acks).toHaveLength(1);
+    });
+
+    it('a re-scan (new templateRev) downloads the new template', async () => {
+      const core = await working();
+      const other = look.map((x) => -x);
+      server.template = { modelVersion: FACE_MODEL_VERSION, descriptors: [other] };
+      server.face = { ...server.face, templateRev: 'face-2' };
+      server.configRev = 'rev-2';
+      await wait(core, 5 * 60);
+      expect(camera.calls.at(-1)).toEqual([other]);
+    });
+
+    it('an owner change of the interval applies at the next sync (O-7)', async () => {
+      const core = await working();
+      server.idleIntervalMin = 20;
+      server.configRev = 'rev-2';
+      await wait(core, 5 * 60);
+      expect(camera.calls).toHaveLength(0);
+      server.idleIntervalMin = 5;
+      server.configRev = 'rev-3';
+      await tick(core);
+      expect(camera.calls).toHaveLength(1);
+    });
+
+    it('no checks on a break or after End day', async () => {
+      const core = await working();
+      await core.stopSession();
+      await wait(core, 10 * 60);
+      expect(camera.calls).toHaveLength(0);
+      await core.startSession();
+      await core.endDay();
+      await wait(core, 10 * 60);
+      expect(camera.calls).toHaveLength(0);
+    });
+
+    it('offline: the event and the answer wait on disk and are sent together later', async () => {
+      const core = await working();
+      camera.result = { cameraAvailable: true, facePresent: false, score: null };
+      server.online = false;
+      await wait(core, 5 * 60);
+      expect(core.getState().idlePrompt).not.toBeNull();
+      expect(savedEvents).toHaveLength(1);
+      await core.dismissIdlePrompt();
+      server.online = true;
+      await tick(core);
+      expect(server.idleEvents).toEqual([
+        expect.objectContaining({ reason: 'NO_FACE', employeeAckAt: expect.any(String) }),
+      ]);
+      expect(server.acks).toEqual([]);
+      expect(savedEvents).toHaveLength(0);
+    });
+
+    it('signing out forgets the face template and the event queue', async () => {
+      const core = await working();
+      camera.result = { cameraAvailable: false, facePresent: false, score: null };
+      server.online = false;
+      await wait(core, 5 * 60);
+      server.online = true;
+      await core.signOut();
+      expect(faceStore.get()).toBeNull();
+      expect(savedEvents).toHaveLength(0);
+      expect(core.getState()).toMatchObject({ idlePrompt: null, face: 'unknown' });
+    });
+
+    it('first-run camera test: recognised, and remembered on this computer', async () => {
+      const core = await working();
+      expect(core.getState().cameraTest).toEqual({ status: 'needed' });
+      await core.runCameraTest();
+      expect(core.getState().cameraTest).toEqual({ status: 'ok', recognised: true });
+      expect(prefs.get().cameraTestedAt).not.toBeNull();
+      camera.result = { cameraAvailable: true, facePresent: true, score: 1.3 };
+      await core.runCameraTest();
+      expect(core.getState().cameraTest).toEqual({ status: 'ok', recognised: false });
+    });
+
+    it('camera test without a camera: not remembered, so it is offered again', async () => {
+      const core = await working();
+      camera.result = { cameraAvailable: false, facePresent: false, score: null };
+      await core.runCameraTest();
+      expect(core.getState().cameraTest).toEqual({ status: 'unavailable' });
+      expect(prefs.get().cameraTestedAt).toBeNull();
+    });
   });
 });

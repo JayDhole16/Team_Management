@@ -1,6 +1,14 @@
 import { INVALID_CODE_MESSAGE } from '@lk/shared';
 import { expect, test } from '@playwright/test';
-import { E2E_OWNER, EMPLOYEE_PASSWORD, clockToSec, loginAs, uniqueEmail } from './fixtures';
+import {
+  E2E_OWNER,
+  EMPLOYEE_PASSWORD,
+  clockToSec,
+  loginAs,
+  newPerson,
+  setCameraScene,
+  uniqueEmail,
+} from './fixtures';
 
 // BUILD_PLAN Phase 3: owner generates code -> employee registers -> logs in -> timer runs ->
 // stop -> resume. Runs on desktop and at phone width.
@@ -76,7 +84,16 @@ test('owner invites, employee registers, and the work timer runs', async ({
   await emp.getByLabel('I have read this and I agree').check();
   await emp.getByRole('button', { name: 'Continue' }).click();
 
-  await expect(emp.getByTestId('face-placeholder')).toBeVisible();
+  // Face scan (the stand-in engine "sees" one new person through Chromium's test camera).
+  await expect(emp.getByRole('button', { name: 'Finish registration' })).toBeDisabled();
+  await setCameraScene(emp, [newPerson()]);
+  await emp.getByRole('button', { name: 'Start face scan' }).click();
+  await expect(emp.getByTestId('camera-indicator')).toBeVisible();
+  await expect(emp.getByTestId('photo-preview')).toBeVisible({ timeout: 30_000 });
+  await emp.getByRole('button', { name: 'Use this photo' }).click();
+  await expect(emp.getByText(/Face scan complete/)).toBeVisible();
+  // The camera is off once the scan is done.
+  await expect(emp.getByTestId('camera-indicator')).toHaveCount(0);
   await emp.getByRole('button', { name: 'Finish registration' }).click();
   await expect(emp.getByText('You are registered.')).toBeVisible();
   await emp.getByRole('link', { name: 'Log in' }).click();

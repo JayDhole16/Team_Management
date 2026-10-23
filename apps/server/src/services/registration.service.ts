@@ -18,7 +18,16 @@ import { isUniqueViolation } from '../repositories';
 import { hashCode } from './access-code.service';
 import { assertCodeAttemptAllowed, failCodeAttempt, type CodeFlow } from './code-attempts';
 import type { ServiceContext } from './context';
-import { encryptFaceTemplate } from './face-template.service';
+import {
+  assertCurrentFaceModel,
+  alertDuplicateFace,
+  decodeProfilePhoto,
+  encryptFaceTemplate,
+  encryptProfilePhoto,
+  faceRejected,
+  findDuplicateFace,
+  recordDuplicateFace,
+} from './face-template.service';
 
 const FLOW: CodeFlow = 'claim';
 
@@ -107,6 +116,7 @@ async function validateDetails(
 export async function complete(
   ctx: ServiceContext,
   body: RegisterCompleteBody,
+  ip = 'unknown',
 ): Promise<RegisterCompleteResponse> {
   const now = ctx.clock();
   const tokenHash = keyedHash(ctx.env.CODE_HASH_SECRET, body.token);
@@ -120,20 +130,39 @@ export async function complete(
   }
 
   await validateDetails(ctx, code, body);
+  const face = body.faceTemplate;
+  const photoJpeg = body.profilePhoto ? decodeProfilePhoto(body.profilePhoto) : null;
+  if (face) assertCurrentFaceModel(face);
   const passwordHash = await hashPassword(body.password);
   const deviceMode = code.deviceMode;
 
   const result = await ctx.data
     .transaction(async (repos) => {
+      if (face) {
+        // (R) Duplicate face: one person cannot hold two accounts. The invite is cancelled, the
+        // owner is alerted, and the employee gets one message that never says who matched.
+        // The lock stops two enrolments at the same moment from both passing.
+        await repos.users.lockFaceEnrollment();
+        const duplicateOf = await findDuplicateFace(ctx, repos, face);
+        if (duplicateOf) {
+          await repos.accessCodes.revoke(code.id);
+          await recordDuplicateFace(repos, {
+            flow: 'registration',
+            matchedUserId: duplicateOf,
+            accessCodeId: code.id,
+            ip,
+            at: now,
+          });
+          return { kind: 'duplicate' as const, duplicateOf };
+        }
+      }
       // Guard against two submits racing: only one can move CLAIMED -> USED.
       if ((await repos.accessCodes.useClaimed({ id: code.id, now })) !== 1) {
         const current = await repos.accessCodes.findById(code.id);
         const again = current && replayResult(current);
-        if (again) return { ...again, created: false };
+        if (again) return { kind: 'done' as const, ...again, created: false };
         throw invalidCode();
       }
-
-      // (R) Duplicate-face check against active employees goes here in Phase 9.
 
       // The id is chosen here so the face template can be bound to it (AES-GCM associated data).
       const userId = randomUUID();
@@ -151,19 +180,23 @@ export async function complete(
         jobRoleId: body.jobRoleId,
         // Always the owner's choice from the code; the request cannot carry this field.
         deviceMode,
-        ...(body.faceTemplate
+        ...(face
           ? {
-              faceTemplate: encryptFaceTemplate(
-                ctx.env.FACE_ENCRYPTION_KEY,
-                userId,
-                body.faceTemplate,
-              ),
-              faceModelVersion: body.faceTemplate.modelVersion,
+              faceTemplate: encryptFaceTemplate(ctx.env.FACE_ENCRYPTION_KEY, userId, face),
+              faceModelVersion: face.modelVersion,
               faceEnrolledAt: now,
             }
           : {}),
+        ...(photoJpeg ? { profilePhotoAt: now } : {}),
         createdAt: now,
       });
+      if (photoJpeg) {
+        await repos.profilePhotos.put(
+          userId,
+          encryptProfilePhoto(ctx.env.FACE_ENCRYPTION_KEY, userId, photoJpeg),
+          now,
+        );
+      }
       await repos.consent.create({
         userId: user.id,
         consentVersion: body.consentVersion,
@@ -185,18 +218,23 @@ export async function complete(
         meta: {
           jobRoleId: body.jobRoleId,
           deviceMode,
-          faceEnrolled: Boolean(body.faceTemplate),
+          faceEnrolled: Boolean(face),
+          faceLooks: face?.descriptors.length ?? 0,
           consentVersion: body.consentVersion,
         },
         at: now,
       });
-      return { userId: user.id, deviceMode, created: true };
+      return { kind: 'done' as const, userId: user.id, deviceMode, created: true };
     })
     .catch((err: unknown) => {
       if (isUniqueViolation(err)) throw emailTaken();
       throw err;
     });
 
+  if (result.kind === 'duplicate') {
+    await alertDuplicateFace(ctx, 'registration', result.duplicateOf, now);
+    throw faceRejected();
+  }
   if (result.created) {
     ctx.bus.emit('employee:registered', {
       userId: result.userId,

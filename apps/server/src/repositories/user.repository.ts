@@ -16,6 +16,21 @@ export function createUserRepository(db: Db) {
     list: (filter: { role: UserRole; jobRoleId?: string; status?: UserStatus }) =>
       db.user.findMany({ where: filter, orderBy: { name: 'asc' } }),
 
+    /**
+     * Serialises face enrolments (registration, re-scan) until the transaction ends, so two at
+     * the same moment cannot both pass the duplicate-face check. Only meaningful in `transaction`.
+     */
+    async lockFaceEnrollment(): Promise<void> {
+      await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('lk:face-enrollment'))`;
+    },
+
+    /** Active employees with a face template, for the duplicate-face check. */
+    listActiveFaceTemplates: () =>
+      db.user.findMany({
+        where: { role: 'EMPLOYEE', status: 'ACTIVE', faceTemplate: { not: null } },
+        select: { id: true, faceTemplate: true, faceModelVersion: true },
+      }),
+
     countByRole: (role: UserRole) => db.user.count({ where: { role } }),
 
     /** Active employees for the live board (name and role label only). */

@@ -1,5 +1,6 @@
 import { ApiErrorSchema, EmployeeSchema } from '@lk/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { testPhotoBase64, testTemplate } from '../test/face-fixtures';
 import { bearer, createHarness, type Harness } from '../test/helpers';
 
 describe('owner employee management', () => {
@@ -11,7 +12,8 @@ describe('owner employee management', () => {
     h = await createHarness();
     const e = await h.registerEmployee({
       body: {
-        faceTemplate: { modelVersion: 'v1', descriptor: Array.from({ length: 64 }, () => 0.1) },
+        faceTemplate: testTemplate(1),
+        profilePhoto: testPhotoBase64(),
       },
     });
     owner = e.ownerToken;

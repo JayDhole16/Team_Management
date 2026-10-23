@@ -1,6 +1,12 @@
 import { win32 } from 'node:path';
-import { parseMacPs, parseWindowsTasklist } from './parse';
-import type { IdleSource, OsAdapter, RunCommand, RunningApp } from './types';
+import {
+  parseMacProcessNames,
+  parseMacPs,
+  parseWindowsProcessNames,
+  parseWindowsTasklist,
+  sumCpuTimes,
+} from './parse';
+import type { CpuInfoSource, IdleSource, OsAdapter, RunCommand, RunningApp } from './types';
 
 interface Deps {
   idle: IdleSource;
@@ -9,6 +15,8 @@ interface Deps {
   systemRoot?: string;
   /** Electron's `shell.beep()`: the fallback when the OS sound command fails. */
   fallbackBeep: () => void;
+  /** Node's os.cpus. */
+  cpus: CpuInfoSource;
 }
 
 function lockedOf(idle: IdleSource): boolean {
@@ -25,7 +33,7 @@ async function beepWith(run: () => Promise<unknown>, fallback: () => void): Prom
 }
 
 /** macOS: Electron's powerMonitor, `ps` for apps, `afplay` for a system sound. */
-export function createMacOs({ idle, run, fallbackBeep }: Deps): OsAdapter {
+export function createMacOs({ idle, run, fallbackBeep, cpus }: Deps): OsAdapter {
   return {
     platform: 'macos',
     idleSeconds: () => idle.getSystemIdleTime(),
@@ -36,6 +44,9 @@ export function createMacOs({ idle, run, fallbackBeep }: Deps): OsAdapter {
       parseMacPs(await run('/bin/ps', ['-axo', 'pid=,comm='])),
     beep: () =>
       beepWith(() => run('/usr/bin/afplay', ['/System/Library/Sounds/Ping.aiff']), fallbackBeep),
+    // -c: the program name only (no path, no arguments).
+    processNames: async () => parseMacProcessNames(await run('/bin/ps', ['-axco', 'comm='])),
+    cpuTimes: () => sumCpuTimes(cpus()),
   };
 }
 
@@ -44,6 +55,7 @@ export function createWindowsOs({
   idle,
   run,
   fallbackBeep,
+  cpus,
   systemRoot = win32.join('C:', 'Windows'),
 }: Deps): OsAdapter {
   // Full paths: Windows looks in the current folder before PATH.
@@ -69,6 +81,12 @@ export function createWindowsOs({
           ]),
         fallbackBeep,
       ),
+    // Without /v: image names only, no window titles.
+    processNames: async () =>
+      parseWindowsProcessNames(
+        await run(win32.join(system32, 'tasklist.exe'), ['/fo', 'csv', '/nh']),
+      ),
+    cpuTimes: () => sumCpuTimes(cpus()),
   };
 }
 
@@ -77,17 +95,21 @@ export interface FakeOs extends OsAdapter {
   idleSec: number;
   locked: boolean;
   apps: RunningApp[];
+  processes: string[];
+  cpu: { busy: number; total: number };
   beeps: number;
 }
 
 export function createFakeOs(
-  initial: Partial<Pick<FakeOs, 'idleSec' | 'locked' | 'apps'>> = {},
+  initial: Partial<Pick<FakeOs, 'idleSec' | 'locked' | 'apps' | 'processes'>> = {},
 ): FakeOs {
   const fake: FakeOs = {
     platform: 'fake',
     idleSec: initial.idleSec ?? 0,
     locked: initial.locked ?? false,
     apps: initial.apps ?? [],
+    processes: initial.processes ?? [],
+    cpu: { busy: 0, total: 0 },
     beeps: 0,
     idleSeconds: () => fake.idleSec,
     isScreenLocked: () => fake.locked,
@@ -95,6 +117,8 @@ export function createFakeOs(
     beep: async () => {
       fake.beeps += 1;
     },
+    processNames: async () => fake.processes,
+    cpuTimes: () => fake.cpu,
   };
   return fake;
 }

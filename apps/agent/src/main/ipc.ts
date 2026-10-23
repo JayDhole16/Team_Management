@@ -15,7 +15,10 @@ import { isOwnPage } from './window';
  * payload is checked before it reaches the agent core. Passwords pass through to the server
  * once and are never stored or logged.
  */
-export function registerIpc(core: AgentCore, actions: { openDashboard: () => void }): void {
+export function registerIpc(
+  core: AgentCore,
+  actions: { openDashboard: () => void; openProfile: () => void },
+): void {
   function handle<S extends z.ZodType>(
     channel: string,
     schema: S,
@@ -43,6 +46,9 @@ export function registerIpc(core: AgentCore, actions: { openDashboard: () => voi
   handle(IPC.stopSession, NoInputSchema, () => core.stopSession());
   handle(IPC.endDay, NoInputSchema, () => core.endDay());
   handle(IPC.dismissStartPrompt, NoInputSchema, () => core.dismissStartPrompt());
+  handle(IPC.dismissIdlePrompt, NoInputSchema, () => core.dismissIdlePrompt());
+  handle(IPC.runCameraTest, NoInputSchema, () => core.runCameraTest());
+  handle(IPC.openProfile, NoInputSchema, () => actions.openProfile());
   handle(IPC.openDashboard, NoInputSchema, () => actions.openDashboard());
   handle(IPC.signOut, NoInputSchema, () => core.signOut());
   handle(IPC.backToLogin, NoInputSchema, () => core.backToLogin());

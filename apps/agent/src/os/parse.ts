@@ -66,3 +66,39 @@ export function parseWindowsTasklist(output: string): RunningApp[] {
   }
   return apps;
 }
+
+/** `ps -axco comm=` on macOS: one program name per line (no paths, no arguments). */
+export function parseMacProcessNames(output: string): string[] {
+  return output
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+}
+
+/** `tasklist /fo csv /nh` on Windows: the image name (first field) of every process. */
+export function parseWindowsProcessNames(output: string): string[] {
+  const names: string[] = [];
+  for (const raw of output.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const [name = ''] = splitCsvLine(line);
+    if (name) names.push(name);
+  }
+  return names;
+}
+
+/** Cumulative busy and total CPU time over all cores, from Node's os.cpus(). */
+export function sumCpuTimes(
+  cpus: readonly {
+    times: { user: number; nice: number; sys: number; idle: number; irq: number };
+  }[],
+): { busy: number; total: number } {
+  let busy = 0;
+  let total = 0;
+  for (const { times } of cpus) {
+    const b = times.user + times.nice + times.sys + times.irq;
+    busy += b;
+    total += b + times.idle;
+  }
+  return { busy, total };
+}

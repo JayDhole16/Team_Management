@@ -17,7 +17,10 @@ describe('parseEnv', () => {
       HOST: '0.0.0.0',
       NODE_ENV: 'development',
       REGISTRATION_WINDOW_MIN: 30,
-      FACE_ENROLLMENT_REQUIRED: false,
+      FACE_ENROLLMENT_REQUIRED: true,
+      FACE_MATCH_THRESHOLD: 0.75,
+      FACE_DUPLICATE_THRESHOLD: 0.75,
+      IDLE_CPU_PERCENT: 40,
       ACCESS_TOKEN_TTL_MIN: 15,
       TRUST_PROXY: false,
       SESSION_AUTOCLOSE_AFTER_SEC: 180,
@@ -38,9 +41,9 @@ describe('parseEnv', () => {
   });
 
   it('coerces numbers and boolean flags', () => {
-    const env = parseEnv({ ...base, PORT: '5001', FACE_ENROLLMENT_REQUIRED: 'true' });
+    const env = parseEnv({ ...base, PORT: '5001', FACE_ENROLLMENT_REQUIRED: 'false' });
     expect(env.PORT).toBe(5001);
-    expect(env.FACE_ENROLLMENT_REQUIRED).toBe(true);
+    expect(env.FACE_ENROLLMENT_REQUIRED).toBe(false);
   });
 
   it('names a missing DATABASE_URL', () => {

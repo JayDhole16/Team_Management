@@ -1,9 +1,16 @@
-import { INVALID_CODE_MESSAGE, RegisterCompleteBodySchema, type ClaimResponse } from '@lk/shared';
+import {
+  FACE_DESCRIPTOR_LENGTH,
+  FACE_MODEL_VERSION,
+  INVALID_CODE_MESSAGE,
+  RegisterCompleteBodySchema,
+  type ClaimResponse,
+} from '@lk/shared';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/errors';
 import { validateDetails, validateNewPassword } from './validateDetails';
 import {
   EMAIL_TAKEN_MESSAGE,
+  FACE_REJECTED_MESSAGE,
   buildCompleteBody,
   claimErrorMessage,
   initialWizard,
@@ -183,5 +190,58 @@ describe('validateDetails', () => {
     expect(validateNewPassword('a@b.com', 'Mango-River-Lamp-73', 'Mango-River-Lamp-73')).toEqual(
       {},
     );
+  });
+});
+
+describe('face step', () => {
+  const face = {
+    template: {
+      modelVersion: FACE_MODEL_VERSION,
+      descriptors: [Array.from({ length: FACE_DESCRIPTOR_LENGTH }, (_, i) => Math.sin(i))],
+    },
+    profilePhoto: '/9j/4AAQSkZJRg==',
+  };
+
+  it('sends the scanned template and photo with the registration', () => {
+    const s = wizardReducer(atFace(), { type: 'face_scanned', face });
+    const body = buildCompleteBody(s);
+    expect(body.faceTemplate).toEqual(face.template);
+    expect(body.profilePhoto).toBe(face.profilePhoto);
+    expect(RegisterCompleteBodySchema.safeParse(body).success).toBe(true);
+  });
+
+  it('without a scan, sends neither', () => {
+    const body = buildCompleteBody(atFace());
+    expect(body).not.toHaveProperty('faceTemplate');
+    expect(body).not.toHaveProperty('profilePhoto');
+  });
+
+  it('a refused face cancels the code: back to the start with the plain message', () => {
+    const s = wizardReducer(wizardReducer(atFace(), { type: 'face_scanned', face }), {
+      type: 'failed',
+      code: 'FACE_REJECTED',
+      message: 'x',
+    });
+    expect(s).toMatchObject({ step: 'code', face: null, error: FACE_REJECTED_MESSAGE });
+    expect(s.details.password).toBe('');
+  });
+
+  it('a bad photo or old model: scan again on the same step', () => {
+    for (const code of ['BAD_PHOTO', 'FACE_MODEL_OUTDATED']) {
+      const s = wizardReducer(wizardReducer(atFace(), { type: 'face_scanned', face }), {
+        type: 'failed',
+        code,
+        message: 'Scan again',
+      });
+      expect(s).toMatchObject({ step: 'face', face: null, error: 'Scan again' });
+    }
+  });
+
+  it('success forgets the face too', () => {
+    const s = wizardReducer(wizardReducer(atFace(), { type: 'face_scanned', face }), {
+      type: 'registered',
+      deviceMode: 'PERSONAL',
+    });
+    expect(s.face).toBeNull();
   });
 });

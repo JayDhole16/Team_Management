@@ -23,7 +23,17 @@ export interface OsAdapter {
   runningApps(): Promise<RunningApp[]>;
   /** A short audible beep that works with the agent window closed (Phase 9 idle prompt). */
   beep(): Promise<void>;
+  /** Names of ALL running programs, windowless ones too (render/export tools; PRD Q7). Names
+   *  only: no paths, arguments or window titles. */
+  processNames(): Promise<string[]>;
+  /** Cumulative CPU time of all cores, for the 2-minute average (background work). */
+  cpuTimes(): { busy: number; total: number };
 }
+
+/** The part of Node's os.cpus() result the adapters read. */
+export type CpuInfoSource = () => readonly {
+  times: { user: number; nice: number; sys: number; idle: number; irq: number };
+}[];
 
 /** The part of Electron's `powerMonitor` the adapters use (injected, so tests need no Electron). */
 export interface IdleSource {

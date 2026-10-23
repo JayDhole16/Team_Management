@@ -35,6 +35,6 @@ export function registerRegisterRoutes(app: FastifyInstance, ctx: ServiceContext
 
   app.post('/api/v1/register/complete', pub, async (request, reply) => {
     const body = RegisterCompleteBodySchema.parse(request.body);
-    return reply.code(201).send({ data: await complete(ctx, body) });
+    return reply.code(201).send({ data: await complete(ctx, body, request.ip) });
   });
 }

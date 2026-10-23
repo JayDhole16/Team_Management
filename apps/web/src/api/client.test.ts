@@ -2,7 +2,7 @@ import { HealthDataSchema, type AuthTokenResponse } from '@lk/shared';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AuthSession } from '../auth/session';
-import { ApiError, apiGet, apiPost } from './client';
+import { ApiError, apiGet, apiGetBlob, apiPost } from './client';
 import { offsetFromDateHeader } from './clock';
 import { fetchHealth } from './health';
 import { toQuery } from './query';
@@ -129,6 +129,32 @@ describe('signed-in requests', () => {
       '/api/v1/things',
     ]);
     expect(calls[2]?.auth).toBe('Bearer tok-2');
+  });
+
+  it('apiGetBlob: a signed-in file download (the owner photo), refreshed on 401', async () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const { calls, fetchImpl } = scripted([
+      json(401, { error: { code: 'UNAUTHORIZED', message: 'Please log in.' } }),
+      json(200, tokens('tok-2')),
+      new Response(jpeg, { status: 200, headers: { 'Content-Type': 'image/jpeg' } }),
+    ]);
+    const session = new AuthSession({ fetchImpl });
+    session.setSession(tokens('tok-1').data);
+    const blob = await apiGetBlob('/employees/x/photo', { fetchImpl, session });
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(jpeg);
+    expect(calls[2]?.auth).toBe('Bearer tok-2');
+  });
+
+  it('apiGetBlob: an error envelope becomes an ApiError', async () => {
+    const { fetchImpl } = scripted([
+      json(404, { error: { code: 'NOT_FOUND', message: 'No profile photo' } }),
+    ]);
+    const session = new AuthSession({ fetchImpl });
+    session.setSession(tokens('tok-1').data);
+    await expect(apiGetBlob('/employees/x/photo', { fetchImpl, session })).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
   });
 
   it('signs out when the refresh is refused', async () => {

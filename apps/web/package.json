@@ -4,14 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "pnpm models && vite",
+    "build": "pnpm models && vite build && node ../../scripts/check-no-fake-face.mjs dist",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "models": "node ../../packages/face/scripts/copy-models.mjs public/models/human"
   },
   "dependencies": {
+    "@lk/face": "workspace:*",
     "@lk/shared": "workspace:*",
     "@tanstack/react-query": "^5.104.4",
     "react": "^19.3.1",

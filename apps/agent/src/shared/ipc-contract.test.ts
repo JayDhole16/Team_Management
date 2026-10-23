@@ -1,11 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { AcceptConsentInputSchema, IPC, LoginInputSchema, NoInputSchema } from './ipc-contract';
+import {
+  AcceptConsentInputSchema,
+  CameraCheckResultSchema,
+  IPC,
+  LoginInputSchema,
+  NoInputSchema,
+} from './ipc-contract';
 
 describe('IPC contract', () => {
   it('channel names are unique and namespaced', () => {
     const names = Object.values(IPC);
     expect(new Set(names).size).toBe(names.length);
-    for (const name of names) expect(name).toMatch(/^agent:[a-z-]+$/);
+    // agent: the main window; check: the camera check window (accepted only from that page).
+    for (const name of names) expect(name).toMatch(/^(agent|check):[a-z-]+$/);
+  });
+
+  it('camera check result: numbers only, nothing else rides along', () => {
+    const ok = { cameraAvailable: true, facePresent: true, score: 0.4 };
+    expect(CameraCheckResultSchema.safeParse(ok).success).toBe(true);
+    expect(CameraCheckResultSchema.safeParse({ ...ok, score: null }).success).toBe(true);
+    expect(
+      CameraCheckResultSchema.safeParse({ ...ok, frame: 'data:image/jpeg;base64,' }).success,
+    ).toBe(false);
+    expect(CameraCheckResultSchema.safeParse({ ...ok, score: -1 }).success).toBe(false);
   });
 
   it('login input: trimmed email, extra fields refused', () => {

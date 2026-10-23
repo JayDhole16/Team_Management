@@ -1,9 +1,16 @@
-import { AgentLoginBodySchema, IdleEventBodySchema } from '@lk/shared';
+import {
+  AgentLoginBodySchema,
+  EmployeeIdleAckBodySchema,
+  IdleEventBodySchema,
+  IdSchema,
+} from '@lk/shared';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { currentDevice, currentUser } from '../plugins/auth';
 import { agentLogin, agentLogout, getAgentConfig } from '../services/agent.service';
-import { recordIdleEvent } from '../services/alert.service';
+import { employeeAckIdleAlert, recordIdleEvent } from '../services/alert.service';
 import type { ServiceContext } from '../services/context';
+import { getOwnFaceTemplate } from '../services/face-template.service';
 
 /**
  * Desktop agent endpoints (ARCHITECTURE section 13). The heartbeat lives with the sessions.
@@ -30,5 +37,20 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: ServiceContext) {
   app.post('/api/v1/agent/idle-event', agent, async (request) => {
     const body = IdleEventBodySchema.parse(request.body);
     return { data: await recordIdleEvent(ctx, currentUser(request).id, body) };
+  });
+
+  app.post('/api/v1/agent/idle-events/:id/ack', agent, async (request) => {
+    const { id } = z.object({ id: IdSchema }).parse(request.params);
+    const body = EmployeeIdleAckBodySchema.parse(request.body);
+    return { data: await employeeAckIdleAlert(ctx, currentUser(request).id, id, body.at) };
+  });
+
+  /**
+   * The employee's own template, so the agent can match on the laptop (ARCHITECTURE §6). The
+   * agent's device token only: a browser never needs it (security review L2).
+   */
+  app.get('/api/v1/agent/face-template', agent, async (request) => {
+    currentDevice(request);
+    return { data: await getOwnFaceTemplate(ctx, currentUser(request)) };
   });
 }

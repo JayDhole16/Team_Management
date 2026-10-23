@@ -70,7 +70,9 @@ process.env.DATABASE_URL = e2eUrl.toString();
 process.env.PORT = process.env.E2E_API_PORT ?? '4100';
 process.env.HOST = '127.0.0.1';
 process.env.LOG_LEVEL = 'warn';
-process.env.FACE_ENROLLMENT_REQUIRED = 'false';
+// As in production: registration needs the face scan (the e2e web build uses a stand-in
+// face engine, and API-made employees send a stand-in template).
+process.env.FACE_ENROLLMENT_REQUIRED = 'true';
 
 // A fake Ollama with fixed answers (no GPU needed); the tests can switch it off.
 const fakeOllamaPort = Number(process.env.E2E_FAKE_OLLAMA_PORT ?? '4101');

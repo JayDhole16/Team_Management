@@ -1,4 +1,4 @@
-import type { DayInfo } from '@lk/shared';
+import type { DayInfo, IdleReason } from '@lk/shared';
 import { z } from 'zod';
 
 export { IPC } from './ipc-channels';
@@ -50,6 +50,46 @@ export interface AgentViewState {
   /** "Start your day?" / "Start work?" after the agent opened by itself (computer start-up,
    *  waking from sleep). Never after End day. */
   startPrompt: boolean;
+  /** "Are you there?" after a failed idle check (PRD A-5); null when none is open. */
+  idlePrompt: { reason: IdleReason; screenLocked: boolean; at: string } | null;
+  /** A presence check (camera) is running right now. */
+  checking: boolean;
+  /** enrolled: the face can be checked; not_enrolled / needs_rescan: ask the owner for a face
+   *  re-scan code (presence is still checked). */
+  face: 'enrolled' | 'not_enrolled' | 'needs_rescan' | 'unknown';
+  /** First-run camera test (ARCHITECTURE section 13, point 2). */
+  cameraTest: CameraTestState;
+}
+
+/**
+ * needed: never reached the camera on this computer; running; ok: camera works and a face was
+ * seen (`recognised` false when it did not match the registration scan); no_face; unavailable.
+ */
+export type CameraTestState =
+  | { status: 'needed' | 'running' | 'done' }
+  | { status: 'ok'; recognised: boolean | null }
+  | { status: 'no_face' | 'unavailable' };
+
+/** What one camera check found (the check window reports it; frames never leave it). */
+export const CameraCheckResultSchema = z
+  .object({
+    cameraAvailable: z.boolean(),
+    facePresent: z.boolean(),
+    /** Best distance to the enrolled face, null without a face or without a template. */
+    score: z.number().min(0).max(10).nullable(),
+  })
+  .strict();
+export type CameraCheckResult = z.infer<typeof CameraCheckResultSchema>;
+
+/** What the check window is asked to do: compare with these looks (null: presence only). */
+export interface CameraCheckJob {
+  looks: number[][] | null;
+}
+
+/** The API the preload script exposes on `window.agentCheck` (camera check window only). */
+export interface CheckBridge {
+  job(): Promise<CameraCheckJob>;
+  result(result: CameraCheckResult): Promise<void>;
 }
 
 /** The API the preload script exposes on `window.agent`. */
@@ -62,6 +102,11 @@ export interface AgentBridge {
   stopSession(): Promise<void>;
   endDay(): Promise<void>;
   dismissStartPrompt(): Promise<void>;
+  /** "I'm here" on the "Are you there?" prompt. */
+  dismissIdlePrompt(): Promise<void>;
+  runCameraTest(): Promise<void>;
+  /** Opens the web Profile page (face re-scan code). */
+  openProfile(): Promise<void>;
   openDashboard(): Promise<void>;
   signOut(): Promise<void>;
   backToLogin(): Promise<void>;

@@ -67,8 +67,16 @@ export const IdleEventBodySchema = z
     reason: IdleReasonSchema,
     /** Face match distance (lower is better), when there was a face. */
     score: z.number().min(0).max(10).optional(),
+    /** NO_ACTIVITY only: the screen was locked, so the camera was not opened. */
+    screenLocked: z.literal(true).optional(),
+    /** The employee already dismissed "Are you there?" before the event could be sent. */
+    employeeAckAt: z.iso.datetime({ offset: true }).optional(),
   })
-  .strict();
+  .strict()
+  .refine((b) => !b.screenLocked || b.reason === 'NO_ACTIVITY', {
+    message: 'screenLocked goes with NO_ACTIVITY only',
+    path: ['screenLocked'],
+  });
 export type IdleEventBody = z.infer<typeof IdleEventBodySchema>;
 
 export const AlertListQuerySchema = z
@@ -110,6 +118,8 @@ export const AlertSchema = z.object({
   receivedAt: z.iso.datetime(),
   /** False: stored without a beep, toast or push (reported late, or outside a work session). */
   notified: z.boolean(),
+  /** IDLE: when the employee dismissed "Are you there?" on the laptop. */
+  employeeAckAt: z.iso.datetime().nullable(),
   ownerAckAt: z.iso.datetime().nullable(),
 });
 export type Alert = z.infer<typeof AlertSchema>;
@@ -128,6 +138,15 @@ export const IdleEventResultSchema = z.object({
   notified: z.boolean(),
 });
 export type IdleEventResult = z.infer<typeof IdleEventResultSchema>;
+
+/** POST /agent/idle-events/:id/ack: the employee dismissed "Are you there?". */
+export const EmployeeIdleAckBodySchema = z
+  .object({ at: z.iso.datetime({ offset: true }) })
+  .strict();
+export type EmployeeIdleAckBody = z.infer<typeof EmployeeIdleAckBodySchema>;
+
+/** Stored in `alerts.message` for an idle event raised while the screen was locked. */
+export const IDLE_SCREEN_LOCKED_NOTE = 'screen locked';
 
 export const OpenAlertCountSchema = z.object({ count: z.number().int().min(0) });
 export type OpenAlertCount = z.infer<typeof OpenAlertCountSchema>;
@@ -153,7 +172,8 @@ export function describeAlert(alert: {
 }): string {
   if (alert.kind === 'IDLE') {
     const reason = alert.idleReason ? IDLE_REASON_LABELS[alert.idleReason] : 'idle check failed';
-    return `${alert.employeeName ?? 'An employee'}: ${reason}`;
+    const note = alert.message ? ` (${alert.message})` : '';
+    return `${alert.employeeName ?? 'An employee'}: ${reason}${note}`;
   }
   return alert.message ?? 'Security alert';
 }

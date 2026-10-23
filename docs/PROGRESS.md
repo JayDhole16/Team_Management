@@ -13,7 +13,7 @@ Update this at the end of every phase (the `/phase` command does it).
 | 6 | Progress updates | done | 2026-10-20 | Employee Updates page (write, AI preview, send; send without plain text when the AI is offline), owner Updates inbox with unread badge, signed previews. See "Phase 6" below. |
 | 7 | Realtime status and alerts | done | 2026-10-20 | Socket.IO (token auth, owner/user rooms), live status board, beep + toasts, alerts list with acknowledge, PWA + Web Push, agent simulator. See "Phase 7" below. |
 | 8 | Desktop agent core | done | 2026-10-20 | Electron agent (consent, sign-in, tray timer, Stop/Start, 30 s heartbeats with a disk queue, config sync, OS layer), device tokens, sign-in version, owner Device info; Playwright drives the real agent. See "Phase 8" below. |
-| 9 | Face scan, idle detection and verification | todo | | |
+| 9 | Face scan, idle detection and verification | done | 2026-10-23 | Human face library (spike), guided face scan with photo confirm and glasses option, duplicate check, re-scan, encrypted photo; agent idle checks with camera window, "Are you there?", offline event queue. See "Phase 9" below. |
 | 10 | Restricted mode | todo | | |
 | 11 | Packaging and deployment | todo | | |
 | 12 | Hardening and handover | todo | | |
@@ -573,6 +573,105 @@ Update this at the end of every phase (the `/phase` command does it).
   - agent 65: End day, web End day, refused before start, "Start your day?" prompt, beat time not before start;
   - web 108; Playwright 25: onboarding now does Start day → … → End day → owner Live "Day ended" → Start work again; agent spec adds Start day, End day and Start work again on the agent, mirrored on the web.
 
+## Phase 9 — Face scan, idle detection and verification (done 2026-10-23)
+**Decided with the user**
+1. (2026-10-22) **Background work** (PRD Q7): average CPU of 40% or more over the last 2 minutes, or a render/export program running (ffmpeg, Adobe Media Encoder, aerender, DaVinci Resolve, Blender, HandBrake). Dev tools are not on the list.
+2. (2026-10-22) **Screen locked** at check time: NO_ACTIVITY ("screen locked") without opening the camera.
+3. (2026-10-22) **One alert per absence:** after a failed check no new check runs until the employee answers "Are you there?". Heartbeats say AWAY meanwhile; the next check is one full interval after the answer.
+4. (2026-10-23) **Face library: @vladmandic/human** (spike: docs/FACE_SPIKE.md). Starting thresholds 0.75 for match and for duplicates (normalised distance; webcam: the same person 0.47-0.65, another person 0.89+).
+5. (2026-10-23) **Glasses:** "I sometimes wear glasses at work" scans twice and stores both looks; a check passes when either matches.
+6. Defaults in the approved plan:
+   - A duplicate face cancels the invite code (generic message; the owner's security alert names the matched employee).
+   - Re-scan codes are entered on the web Profile page; the agent links there.
+   - The activity window is the employee's idle interval.
+
+**Built**
+- **Spike** (`spike/face/`, gitignored): Human vs face-api in Chrome and Electron 44, with a fake camera and the user's webcam. Results and the decision are in docs/FACE_SPIKE.md.
+- **packages/face** (`@lk/face`, new; dependency `@vladmandic/human` 3.3.6, a candidate listed in ARCHITECTURE §1):
+  - `FaceEngine` with the Human engine. It is lazily imported; warm-up runs on a blank canvas because the built-in warm-up fetches a `data:` URL that the CSP blocks.
+  - A stand-in engine for e2e builds only.
+  - Frame quality (one face, size, brightness, sharpness), building a look (5 frames, averaged, consistency check), the profile photo (square crop, at most 512 px, JPEG quality stepped down until under 200 KB), camera open/stop with plain error messages, presence summary.
+  - `scripts/copy-models.mjs` copies the 9 MB of models into `public/models` of the web and agent (gitignored; run by `dev`/`build`).
+- **Shared:** `schemas/face.ts`:
+  - `FACE_MODEL_VERSION`, 1024-number descriptors, 1-2 looks, `ProfilePhotoSchema`;
+  - the distance maths shared by browser, agent and server.
+  The register and re-scan bodies carry `profilePhoto` (template and photo together or neither). Agent config gains `face` (`enrolled`, `needsRescan`, `matchThreshold`, `templateRev`) and `backgroundWork`. The idle event takes `screenLocked` and `employeeAckAt`; `Alert` has `employeeAckAt`; `Employee` has `faceEnrolledAt`, `faceModelCurrent`, `hasProfilePhoto`.
+- **Server:**
+  - Migration `20261023164653_face_photo`: `users.profile_photo_at` and the table `profile_photos` (AES-256-GCM, associated data `photo:<user id>`).
+  - `lib/jpeg.ts` checks the photo (JPEG markers, at most 512x512 and 200 KB) and strips EXIF/APPn/comment segments.
+  - Templates hold up to 2 looks (encrypted, user id as associated data).
+  - Duplicate-face check against active employees of the same model version, inside the enrolment transaction under an advisory lock:
+    - registration: the code is revoked, audit row, generic 409 `FACE_REJECTED`, owner `security:alert` DUPLICATE_FACE;
+    - re-scan: the code is used up, the same alert.
+  - `GET /employees/:id/photo` (owner, `no-store`).
+  - `GET /agent/face-template` (the agent's device token only; null for another model version or a template that does not decrypt).
+  - `POST /agent/idle-events/:id/ack` (own alerts only; the answer time is kept between the alert time and now).
+  - Deactivation deletes the photo.
+  - `configRev` covers the face settings, so a re-scan reaches the agent at the next sync.
+  - Env: `FACE_ENROLLMENT_REQUIRED` now defaults to true, plus `FACE_MATCH_THRESHOLD`, `FACE_DUPLICATE_THRESHOLD`, `IDLE_CPU_PERCENT`.
+- **Web:**
+  - `FaceCapture`: models load first, then the camera, with a "Camera on" label. Guided poses with live hints, the glasses option, photo review with Use/Retake (a retaken photo must match the scanned face), clear messages for a blocked or busy camera or no camera. The camera is stopped on every exit.
+  - The logic is a pure reducer, `faceCaptureState.ts`.
+  - Registration step 4 uses it, and Finish stays disabled until the scan is done when the scan is required.
+  - Profile: "Face re-scan" card (code → scan → upload).
+  - Owner Employee page:
+    - the profile photo (fetched with the owner's token, shown from a temporary URL);
+    - face status with the date, and a re-scan hint for an older model;
+    - "Issue face re-scan code" enabled.
+  - Alerts show "(screen locked)" and "… answered 'Are you there?' at …".
+- **Agent:**
+  - `idle/decide.ts`: `decideIdleCheck` as in ARCHITECTURE §5, plus the screen-locked rule.
+  - `idle/background.ts`: CPU window from `os.cpus()` and the program list. No `systeminformation` dependency was needed.
+  - `idle/schedule.ts`.
+  - OS adapters: `processNames()` (`ps -axco comm=` / `tasklist /fo csv /nh`, names only) and `cpuTimes()`.
+  - `main/camera-check.ts` is the check window. It is small, frameless, always on top (also over full-screen apps) and shown before the camera opens; it is the indicator. It loads the models first, takes 5 frames in about 3 s, reports only {cameraAvailable, facePresent, score} and is destroyed. Timeout 50 s.
+  - On macOS the camera permission is asked only from the camera test, never during a scheduled check.
+  - The permission handler allows media (video only) only for the check page.
+  - Agent core:
+    - checks every interval while working;
+    - beep plus "Are you there?" on top, AWAY heartbeats until answered (Stop and End day answer it too);
+    - `idle-events.json` queue (offline-safe; an answer given offline travels with its event);
+    - the template is cached with safeStorage and deleted on sign-out;
+    - the last check time and an unanswered prompt survive a restart.
+  - First-run "Camera test" card. Face notices ("not enrolled" / "needs a re-scan" with "Open my profile").
+  - Tray: "Camera on: presence check", "Are you there? I'm here", and the dev-only "Run presence check now (dev)".
+  - macOS `NSCameraUsageDescription`.
+- **Build guard:** `scripts/check-no-fake-face.mjs` runs after the web and agent builds. It fails if `VITE_LK_E2E` is set or the e2e stand-in engine is in the output.
+- **Tests:** 725 unit tests (shared 77, face 14, server 391, web 125, agent 118), all passing.
+  - server `routes/face.test.ts` 16 (duplicate on both looks, deactivated employee not a duplicate, bad photo, model version, photo endpoint RBAC and deletion, device-only template, ack own-only and clamped, configRev after re-scan), `lib/jpeg.test.ts` 6, the log-leak test for face data, RBAC lists;
+  - agent: `decide.test.ts` (all 320 input combinations), background 6, schedule 3, event queue 5, pages 3, core +20 idle-check flows;
+  - web: capture reducer 10, wizard face 5, `apiGetBlob` 2.
+- **Playwright:** 33 passed, 1 skipped by design.
+  - `face.spec`: duplicate refused, owner alert acknowledged, owner sees the photo; blocked camera; Profile re-scan and a used code; a production build has the real library and no stand-in.
+  - `onboarding.spec` does the face step.
+  - `agent.spec` has a new test with the **real face library in Electron** and Chromium's test camera: Run check → "Are you there? Nobody could be seen at the camera" → owner alert → I'm here → the owner sees the answer.
+  - The e2e server now requires the face scan; API-made employees send a stand-in face.
+- **Reviews:**
+  - security-reviewer: no Critical or High. Fixed: M1 (a retaken photo must match the scan), M2 (build guard), M3 (indicator over full-screen apps and shown before the camera opens), L2 (template for device tokens only), L3 (EXIF stripped), L4 (answer time clamped), L5 (duplicate check under a lock in the transaction), L6 (web "Camera on" while loading), L10 (old-model template not served; empty media-types refused).
+  - code-reviewer fixed:
+    - Must-fix: lint; a scheduled check that could wait forever for the macOS permission dialog.
+    - Should-fix: check timeout under the "agent not running" limit; model version from the agent's own constant and an explicit `needsRescan`; a template download error never shows Offline; the re-scan card after a refusal; the duplicate check in the transaction; a stale photo flag; prompt and schedule survive a restart; the check page's error handling.
+    - Nice-to-haves: Stop/End day answer the prompt; the clock restarts with a new session; the program list cached 60 s; the offline wording on the prompt; the photo URL made and dropped in one effect.
+
+**Deviations from the plan**
+- The photo bytes are in their own table `profile_photos`, not in a `users.profile_photo` column (ARCHITECTURE §4): the user row is read on every request and must stay small.
+- Two looks per employee (glasses decision), so `FaceTemplateSchema` is `{ modelVersion, descriptors[1..2] }`, not one descriptor.
+- The duplicate check returns 409 `FACE_REJECTED` with "Registration could not be completed. Please ask the owner for help.", not the invalid-code message.
+- The first-run camera test is a card on the agent's home screen, not a separate screen; it can be skipped.
+- The agent has no capture UI: re-scan happens on the web Profile page (approved default).
+- New endpoint and config fields: listed above under Built (Shared and Server).
+- `.env`: your local `FACE_ENROLLMENT_REQUIRED` was changed from false to true (no other value touched). New keys `FACE_MATCH_THRESHOLD`, `FACE_DUPLICATE_THRESHOLD` and `IDLE_CPU_PERCENT` use their defaults until you run `pnpm env:setup --add-missing`.
+- One agent e2e assertion ("Agent running" on the web) now allows 40 s: if the page loads just before the first heartbeat lands, the badge appears at the next refresh. This race predates Phase 9.
+- Known limitations (see docs/FACE_SPIKE.md and ARCHITECTURE §12):
+  - a printed photo can pass;
+  - the second (glasses) look is not tied to the first, so someone could enrol another person as their second look; the owner sees only one photo.
+- Open for later:
+  - security L7: checks run exactly every interval and a renamed program can count as background work. Random timing (±25%) and showing why a heartbeat counted as active need your decision.
+  - L8: the owner is not notified of a successful re-scan (audit only).
+  - L9: the check window shares the main preload (main-process sender checks refuse it); a separate preload in Phase 12.
+  - Code-review nice-to-haves: cancel a check when the laptop sleeps; the CPU sample right after a check includes the model load.
+- `spike/face/` (demo photos, test clips, ~100 MB) stays on this laptop only; delete it when you no longer need to re-run the spike.
+
 ## Decisions
 (Record decisions made with the client, e.g. answers to PRD open questions.)
 Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The ones that affect the build:
@@ -595,6 +694,7 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - Q17: GPU PC runs Windows, on during office hours only.
 - Q19: phone push alerts wanted.
 - Q20: "do whatever is best": standard (non-admin) macOS accounts for company MacBook users.
+- Phase 9 (2026-10-22/23): background work = CPU 40% over 2 min or a render/export program; screen locked = NO_ACTIVITY without the camera; one alert per absence; face library @vladmandic/human; optional second (glasses) look; duplicate face cancels the invite code.
 - 2026-10-21: no auto-start at login; Start day and End day buttons (web and agent); Start work again after End day with a confirm; owner sees "Day ended" until midnight. Replaces PRD E-1 (PRD not edited).
 - Phase 8 (2026-10-20): agent opened by itself without an open session asks "Start work?"; heartbeats IDLE after the idle interval without input or when locked; quitting the agent raises no alert.
 - Phase 7 (2026-10-20): "On break" lasts until midnight IST. Acknowledged alerts are deleted after 6 months. Idle events beep and push only when received within 5 minutes with a work session open; others are stored quietly ("do whichever is best").
@@ -647,5 +747,22 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - [ ] Phase 8 [TEST] on the MacBook and Windows test builds: approve OS prompts; sleep and wake (the agent must ask "Start work?" if the session ended while asleep); Wi-Fi off for 5 minutes while working (tray says Offline with heartbeats waiting, then Connected; the owner's hours show no hole); shutdown and restart (the agent opens hidden at login and asks "Start work?"); log out of the OS. Check the menu-bar timer and "Device info" on the owner's Employee page.
 - [ ] Start day / End day [TEST]: as a test employee on the web and on the agent, check Start day, Stop/Resume, End day (summary), Start work again, and "Day ended" on the owner's Live status. Decide whether to update PRD E-1 (login no longer starts the session).
 - [ ] Phase 8: when done testing, remove the test build from login items (Windows Settings > Apps > Startup; macOS System Settings > General > Login Items) and delete it.
+- [ ] Phase 9 [SETUP]: optional, `pnpm env:setup --add-missing` adds `FACE_MATCH_THRESHOLD`, `FACE_DUPLICATE_THRESHOLD`, `IDLE_CPU_PERCENT` to `.env` (defaults apply without them). `FACE_ENROLLMENT_REQUIRED` in your `.env` is now `true`. Restart `pnpm dev`.
+- [ ] Phase 9 [TEST] registration with your real webcam: `pnpm dev`, issue an invite, register in a private window, do the face scan (try "I sometimes wear glasses" too), check the photo preview, finish. As the owner, open the employee page and check the photo. Then try to register the SAME face with a second invite: it must say "Registration could not be completed…" and the owner must get a security alert.
+- [ ] Phase 9 [TEST] the five acceptance cases on the agent (`pnpm agent:dev`, signed in as that employee, Start day; tray "Run presence check now (dev)" runs a check at once, or set the idle interval to 5 min on the owner's Employee page):
+  1. your face, typing now and then: no alert;
+  2. another person at the camera: FACE_MISMATCH ("a different person at the camera");
+  3. empty chair: NO_FACE;
+  4. lens covered (tape or a finger): CAMERA_UNAVAILABLE;
+  5. no keyboard/mouse for the whole interval while sitting there: NO_ACTIVITY.
+  Each failure must beep, show "Are you there?" on top, alert the owner (beep + name), and "I'm here" must show as answered on the Alerts page.
+- [ ] Phase 9 [TEST] glasses, a dark room, a bright window behind you, a second monitor. Read the `[agent] idle check { score }` lines in the `pnpm agent:dev` console and tune `FACE_MATCH_THRESHOLD` (and `FACE_DUPLICATE_THRESHOLD`) in `.env`: your own scores must stay below it, other people's above it. Record the values here.
+- [ ] Phase 9 [TEST] background work: with no input for the interval, run an ffmpeg export (or any render): the check must pass and Live status must stay Working.
+- [ ] Phase 9 [TEST] the owner changes the idle interval on the Employee page: the agent follows at its next sync (within 30 s).
+- [ ] Phase 9 [TEST] re-scan: Employee page > Issue face re-scan code; as the employee, Profile > Face re-scan > code > scan. The new photo shows on the owner's page; the agent recognises the new scan after its next sync.
+- [ ] Phase 9 [TEST] deactivate a test employee: the photo disappears from their page. In the database, `select count(*) from profile_photos` drops; the only image anywhere is that table (nothing in the server or agent data folders).
+- [ ] Phase 9 [SETUP][TEST] MacBook: package a test build (Phase 8 steps), sign in, press "Test the camera" and allow the macOS camera prompt; repeat the five cases. Check the indicator window appears above a full-screen app.
+- [ ] Phase 9 [DECISION]: random check timing (±25%) and showing why a heartbeat counted as active (security review L7)? And should the owner be notified of every successful re-scan (L8)?
+- [ ] Phase 9 [LEGAL]: get the final consent wording (v2026-10-v2) approved and collect signed paper consent from every employee before real use.
 - [ ] Phase 11 / on-site: on the client's 4 GB RTX 3050, pull qwen3.5:4b, run the eval and check `ollama ps` says 100% GPU. If not, try `ollama pull qwen3.5:2b` (or `OLLAMA_NUM_CTX=3072`) and re-run. Record the final model (PRD Q21).
 - [ ] Phase 11: behind Cloudflare Tunnel, set `TRUST_PROXY=true` and use the real client IP (CF-Connecting-IP); otherwise every request looks like one IP and the per-IP limits act globally.

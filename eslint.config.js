@@ -14,6 +14,8 @@ export default defineConfig([
     '**/playwright-report/**',
     '**/test-results/**',
     'apps/agent/release/**',
+    'spike/**',
+    '**/public/models/**',
   ]),
   js.configs.recommended,
   tseslint.configs.strict,
@@ -30,7 +32,11 @@ export default defineConfig([
     },
   },
   {
-    files: ['apps/web/**/*.{ts,tsx}', 'apps/agent/src/renderer/**/*.{ts,tsx}'],
+    files: [
+      'apps/web/**/*.{ts,tsx}',
+      'apps/agent/src/renderer/**/*.{ts,tsx}',
+      'packages/face/src/**/*.ts',
+    ],
     languageOptions: {
       globals: { ...globals.browser },
     },

@@ -8,15 +8,17 @@
   "type": "module",
   "main": "dist/main/index.cjs",
   "scripts": {
-    "dev": "node scripts/dev.mjs",
-    "build": "vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts && vite build --config vite.renderer.config.ts",
+    "dev": "pnpm models && node scripts/dev.mjs",
+    "build": "pnpm models && vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts && vite build --config vite.renderer.config.ts && node ../../scripts/check-no-fake-face.mjs dist/renderer",
     "start": "electron .",
     "package": "node scripts/check-pack-env.mjs && pnpm build && electron-builder --dir",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.renderer.json",
     "test": "vitest run",
-    "test:e2e": "pnpm build && playwright test"
+    "test:e2e": "pnpm build && playwright test",
+    "models": "node ../../packages/face/scripts/copy-models.mjs src/renderer/public/models/human"
   },
   "devDependencies": {
+    "@lk/face": "workspace:*",
     "@lk/shared": "workspace:*",
     "@playwright/test": "^1.64.1",
     "@tailwindcss/vite": "^4.3.3",

@@ -11,6 +11,7 @@ export function registerMeRoutes(app: FastifyInstance, ctx: ServiceContext) {
       userId: currentUser(request).id,
       code: body.code,
       template: body.template,
+      profilePhoto: body.profilePhoto,
       ip: request.ip,
     });
     return { data: { ok: true } };

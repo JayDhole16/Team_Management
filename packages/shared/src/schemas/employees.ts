@@ -20,6 +20,11 @@ export const EmployeeSchema = z.object({
   idleIntervalMin: z.number().int(),
   faceEnrolled: z.boolean(),
   faceModelVersion: z.string().nullable(),
+  faceEnrolledAt: z.iso.datetime().nullable(),
+  /** False when the template was made by another face library version (needs a re-scan code). */
+  faceModelCurrent: z.boolean(),
+  /** The one stored image (PRD Q13); fetch it from GET /employees/:id/photo. */
+  hasProfilePhoto: z.boolean(),
   createdAt: z.iso.datetime(),
   deactivatedAt: z.iso.datetime().nullable(),
 });

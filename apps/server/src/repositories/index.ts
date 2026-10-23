@@ -7,6 +7,7 @@ import { createDayEndRepository } from './day-end.repository';
 import { createDeviceRepository } from './device.repository';
 import { createJobRoleRepository } from './job-role.repository';
 import { createProgressUpdateRepository } from './progress-update.repository';
+import { createProfilePhotoRepository } from './profile-photo.repository';
 import { createProjectRepository } from './project.repository';
 import { createPushSubscriptionRepository } from './push-subscription.repository';
 import { createHeartbeatRepository } from './heartbeat.repository';
@@ -37,6 +38,7 @@ export function createRepos(db: Db) {
     updates: createProgressUpdateRepository(db),
     alerts: createAlertRepository(db),
     pushSubscriptions: createPushSubscriptionRepository(db),
+    profilePhotos: createProfilePhotoRepository(db),
   };
 }
 export type Repos = ReturnType<typeof createRepos>;

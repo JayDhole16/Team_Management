@@ -19,6 +19,12 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${E2E_WEB_PORT}`,
     trace: 'retain-on-failure',
+    // Chromium's built-in test camera, allowed without a prompt (the face step). The e2e web
+    // build (VITE_LK_E2E=1) reads faces from a stand-in engine, never from these pixels.
+    permissions: ['camera'],
+    launchOptions: {
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    },
   },
   projects: [
     {
@@ -58,7 +64,7 @@ export default defineConfig({
     {
       command: `npx vite --port ${E2E_WEB_PORT} --strictPort`,
       url: `http://localhost:${E2E_WEB_PORT}`,
-      env: { API_PROXY_TARGET: `http://127.0.0.1:${E2E_API_PORT}` },
+      env: { API_PROXY_TARGET: `http://127.0.0.1:${E2E_API_PORT}`, VITE_LK_E2E: '1' },
       reuseExistingServer: false,
       timeout: 60_000,
     },
