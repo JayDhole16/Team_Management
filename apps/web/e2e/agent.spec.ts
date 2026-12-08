@@ -76,8 +76,12 @@ test.describe('desktop agent', () => {
     // The web shows the same session, with the agent's heartbeat.
     await loginAs(page, email, password, '/me');
     await expect(page.getByText('Working', { exact: true })).toBeVisible();
-    // If the page loaded just before the first heartbeat landed, its next refresh shows it.
-    await expect(page.getByText('Agent running')).toBeVisible({ timeout: 40_000 });
+    // If the page loaded just before the first heartbeat landed, My Day only refreshes after a
+    // minute: reload until the heartbeat shows instead of racing that timer.
+    await expect(async () => {
+      await page.reload();
+      await expect(page.getByText('Agent running')).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 40_000 });
 
     // Agent -> web: live, without reloading the page (socket `session:changed`).
     await agent.getByRole('button', { name: 'Stop session (break)' }).click();
@@ -171,5 +175,48 @@ test.describe('desktop agent', () => {
     await expect(card).toBeVisible({ timeout: 20_000 });
     // Acknowledge it, so later tests start without open alerts.
     await card.getByRole('button', { name: 'Acknowledge' }).click();
+  });
+
+  test('a company MacBook employee on this (Windows) agent: nothing restricted, owner alerted', async ({
+    page,
+    request,
+  }) => {
+    test.skip(process.platform === 'darwin', 'checks the agent on a computer that is not a Mac');
+    test.setTimeout(120_000);
+    const { email, password } = await createEmployeeViaApi(request, {
+      name: 'Mac On Windows',
+      deviceMode: 'COMPANY_MACBOOK',
+    });
+    userData = mkdtempSync(join(tmpdir(), 'lk-agent-e2e-'));
+    app = await electron.launch({
+      executablePath: electronPath,
+      args: [agentDir],
+      env: {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(([key]) => key !== 'ELECTRON_RUN_AS_NODE'),
+        ),
+        LK_AGENT_SERVER_URL: `http://127.0.0.1:${E2E_API_PORT}`,
+        LK_AGENT_WEB_URL: `http://localhost:${E2E_WEB_PORT}`,
+        LK_AGENT_USER_DATA: userData,
+      },
+    });
+    const agent = await app.firstWindow();
+    await agent.getByLabel('I have read this and I agree.').check();
+    await agent.getByRole('button', { name: 'Continue' }).click();
+    await agent.getByLabel('Email').fill(email);
+    await agent.getByLabel('Password').fill(password);
+    await agent.getByRole('button', { name: 'Sign in' }).click();
+    await expect(agent.getByText('Signed in as Mac On Windows')).toBeVisible();
+    await expect(agent.getByTestId('restricted-line')).toContainText(
+      'Restricted mode: not used on this computer',
+    );
+
+    // The agent reported at sign-in: the owner sees a device mismatch.
+    await loginAs(page, E2E_OWNER.email, E2E_OWNER.password, '/owner');
+    await page.goto('/owner/alerts?kind=TAMPER');
+    const alert = page.locator('li').filter({ hasText: 'Mac On Windows' });
+    await expect(alert).toContainText('Company MacBook setting does not match this computer');
+    await expect(alert).toContainText('Signed in on a Windows computer');
+    await alert.getByRole('button', { name: 'Acknowledge' }).click();
   });
 });

@@ -1,0 +1,176 @@
+# Restricted mode (company MacBooks)
+
+Restricted mode lets only approved apps and websites work on company MacBooks (PRD A-6, A-7, O-9). Personal laptops and Windows computers are **never** restricted (CLAUDE.md rule 5).
+
+Read this whole page before running any script on a Mac. **Never set this up on your own daily account.** Use a spare Mac with a test user first.
+
+## 1. How it works
+
+```
+Employee's macOS account (standard user) on the company MacBook
+  Chrome, Safari … ──system web proxy──> 127.0.0.1:28100   the agent's website filter
+                                                            (allow / log / refuse by host name)
+  Agent app check, every 3 s:  ps + Info.plist bundle id → warn → close
+  Agent tamper check, every 5 s: scutil --proxy, setup file present, port held
+
+Root helper (LaunchDaemon, installed once by an admin, runs every 15 s)
+  employee's account on screen  → web + secure web proxy = 127.0.0.1:28100
+  any other account / login     → our proxy entries turned off
+```
+
+Blocking happens only when **all** of these are true:
+
+1. the owner set the employee to **Company MacBook**;
+2. the agent runs on **macOS**;
+3. the admin setup file `/Library/Application Support/LeadersKey/machine.json` exists and is owned by root;
+4. the logged-in macOS account is the one named in that file;
+5. the owner's mode on the **Access rules** page is **On**;
+6. the Mac was set up with `--enforce` (not log-only).
+
+If the employee signs in on any other computer, nothing is restricted and the owner gets a **device mismatch** alert ("Company MacBook setting does not match this computer"). The same alert comes when someone who is not set to Company MacBook signs in on the restricted account of a set-up Mac (nothing would be blocked for them).
+
+Other details:
+
+- **Websites.** HTTPS is judged by the host name only. The agent never opens or reads the encrypted traffic: there is no certificate interception. A website entry also allows its sub-sites (`github.com` allows `api.github.com`, not `evilgithub.com`). The Leaders Key server and the Mac itself (localhost) are always allowed. Sites typed as an IP address are refused, except the server's.
+- **Apps.** Allowed: apps on the list, macOS itself (Finder, Dock, menu bar …), System Settings, the agent, and helper programs inside an allowed app. An allowed app must run from `/Applications`: a copy in the home folder does not count. A disallowed app gets a notice ("… will close, save your work") and closes after 30 s (5 s if it is reopened within 10 minutes).
+- **Own proxy settings.** An allowed app started with switches that skip the Mac's proxy (for example `open -a "Google Chrome" --args --no-proxy-server`) is closed the same way and reported as "website blocking settings were changed". In Learn mode it is only reported.
+- **Agent closed → no websites.** The helper keeps the proxy pointing at the agent while the employee's account is on screen. If the agent is quit, websites stop working until it is opened again (decided 2026-12-08). Your admin account and the login window are not affected.
+- **What the owner sees.** The names of apps and websites that are not on the list, with counts per day, never page contents (consent v2026-12-v3). They are counted only while the employee is signed in to the agent, at most 300 different items per Mac per day. Tamper alerts beep, show a toast and push. Blocked attempts are only listed and kept 90 days.
+
+## 2. Before you start
+
+- An admin account on the Mac that only the owner knows.
+- The employee's account must be a **Standard** account (System Settings > Users & Groups). A standard user cannot change network settings, delete the setup or install apps into `/Applications`.
+- No other standard accounts the employee could use, and the **Guest user turned off** (System Settings > Users & Groups, or `sudo /usr/sbin/sysadminctl -guestAccount off`). Another account is not restricted. The setup script warns when Guest is on.
+- The Leaders Key agent copied into `/Applications` by the admin (Phase 8/11 build).
+- The Mac connected to the internet.
+
+## 3. Set up a company MacBook
+
+All commands run in **Terminal, logged in as the admin**. `sudo` asks for the admin password.
+
+1. Copy the repo's `scripts` folder into the **admin's own home folder** on the Mac (or clone the repo there). The script refuses to install a helper that other accounts could change. Run the scripts with `/bin/bash` as below, so it does not matter whether the copy kept their "executable" flag.
+2. Optional: see every step without changing anything:
+   ```
+   /bin/bash scripts/mac/restricted-setup.sh --user <employee short name> --print
+   ```
+   The short name is the account's folder name under `/Users`.
+3. Run the setup in **log-only** mode first (nothing is blocked):
+   ```
+   sudo /bin/bash scripts/mac/restricted-setup.sh --user <employee short name>
+   ```
+   It refuses an admin account, the admin who runs it, and system accounts. It asks before each step:
+   1. **Writes `/Library/Application Support/LeadersKey/machine.json`** (owned by root): the employee's account, the port (28100) and `dryRun: true`.
+   2. **Installs the helper** `proxy-guard.sh` next to it.
+   3. **Installs `/Library/LaunchDaemons/com.leaderskey.proxyguard.plist`.** macOS runs the helper as root (with the port) every 15 seconds and when network settings change.
+   4. **Starts the helper** (`launchctl bootstrap`).
+
+   What the helper does, every 15 s:
+   - **Employee's account on screen:** it runs `networksetup -setwebproxy` / `-setsecurewebproxy <service> 127.0.0.1 28100` on every enabled network service. It sets the bypass list `localhost 127.0.0.1` and turns off automatic proxy (PAC), proxy auto-discovery and SOCKS. These are Mac-wide settings: the Mac cannot use another proxy, a PAC file or SOCKS for anyone while it is set up.
+   - **Any other account on screen:** it turns off only proxy entries pointing at `127.0.0.1:28100`.
+   - **Setup file missing or broken** (deleted by hand, not owned by root): it turns our proxy entries off for everyone, so a broken setup never leaves the Mac without websites. The agent stops filtering too and reports "setup removed".
+   - It logs changes only, to `/Library/Logs/LeadersKey/proxy-guard.log`.
+4. Log in as the employee, open the agent from `/Applications` and sign in. Open it once so it starts by itself at login.
+
+### Verify
+
+As the employee, in Terminal:
+
+| Check | Expected |
+|---|---|
+| `/usr/sbin/scutil --proxy` | `HTTPEnable : 1`, `HTTPProxy : 127.0.0.1`, `HTTPPort : 28100`, and the same for `HTTPS…` |
+| `/usr/bin/curl -I -x http://127.0.0.1:28100 https://github.com` | `HTTP/1.1 200 Connection Established`, then GitHub's answer |
+| Agent tray | "Restricted mode: log only" |
+| Owner's Employee page, Device info | "Restricted mode: Log only (learn mode)", company MacBook setup done |
+
+Then log in as the admin: websites work normally, and `scutil --proxy` shows no proxy within 15 s.
+
+## 4. Finding an app's bundle id
+
+On the Mac, in Terminal:
+
+```
+/usr/bin/osascript -e 'id of app "Visual Studio Code"'
+```
+
+This prints `com.microsoft.VSCode`. Use the name exactly as the app is called in `/Applications`, without `.app`. Add it on **Access rules > Allowed apps** with a name and this id.
+
+The default list is a starting point (PRD Q4). Check every id on the Mac:
+
+| App | Bundle id |
+|---|---|
+| VS Code | `com.microsoft.VSCode` |
+| Docker Desktop | `com.docker.docker` |
+| Terminal | `com.apple.Terminal` |
+| Google Chrome | `com.google.Chrome` |
+| Microsoft Excel | `com.microsoft.Excel` |
+| MongoDB Compass | `com.mongodb.compass` |
+| Canva | `com.canva.CanvaDesktop` |
+| GitHub Desktop | `com.github.GitHubClient` |
+| ChatGPT | `com.openai.chat` |
+| Claude | `com.anthropic.claudefordesktop` |
+
+Antigravity is not on the list until its bundle id and websites are confirmed.
+
+## 5. Rolling it out
+
+1. **Learn mode (2-3 days).** Access rules starts at **Learn (log only)**. Work normally. "Blocked apps and websites" fills with "Would be blocked" items. Tap **Allow** on what people need for work.
+2. **Switch this Mac to blocking.** As the admin:
+   ```
+   sudo /bin/bash scripts/mac/restricted-setup.sh --user <employee short name> --enforce
+   ```
+   This re-runs the same steps with `dryRun: false`.
+3. **Turn it On.** On Access rules, choose **On (block)** and confirm. It cannot be switched On while no app or no website is enabled. Company MacBooks pick up a change within about a minute; the tray then says "Restricted mode: on".
+4. Keep watching "Blocked apps and websites" for the first days.
+
+## 6. Emergencies
+
+- **Fastest, from anywhere:** Access rules > **Off**. Every company MacBook passes everything within about a minute, as long as the agent is running and online.
+- **On the Mac, remove everything** (agent broken, no internet, or giving the Mac back). As the admin:
+  ```
+  sudo /bin/bash scripts/mac-unblock.sh
+  ```
+  It asks once, then:
+  - stops and deletes the helper;
+  - turns off the web and secure web proxy and clears the bypass list on **every** network service;
+  - deletes `/Library/Application Support/LeadersKey` and the helper's logs;
+  - shows `scutil --proxy` before and after.
+
+  It works with the agent broken or uninstalled. The agent stops all blocking within about 5 s and the owner gets a "setup removed" alert; that alert is expected. Add `--print` to only see the steps. It does not bring back a PAC file, auto-discovery or SOCKS proxy the Mac used before the setup; set those again by hand if needed.
+- **Never delete only the helper script** and leave the LaunchDaemon: nothing would turn the proxy off. Always use the unblock script.
+- **Agent quit and websites stopped:** open the agent again from `/Applications`, or run the unblock script.
+
+## 7. Known limitations (tell the client)
+
+Without MDM, an employee who knows the tricks below can get around parts of it. Most are reported; none needs the admin password.
+
+- **No MDM, so this is best-effort.** Anyone with the admin password can switch it off (it is detected and reported). MDM is a paid option. A stronger setup (a firewall rule that only lets the filter reach the internet) needs the filter to run as its own system user: possible later, with MDM or a signed installer.
+- **Programs that ignore the system proxy are not website-filtered.** Examples: many Terminal tools (`curl`, `git`, `npm` unless configured), Docker, some VPN apps, and browser extensions that set their own proxy. Terminal is on the default list for developers: with Terminal, a developer can reach any website from the command line.
+- **Docker and `localhost`.** Everything on `localhost` is allowed (developers need it). A program run in Docker and published on `localhost` (for example a browser or proxy in a container) is reachable.
+- **Hosting domains on the list** serve anyone's sites: `vercel.app`, `railway.app` and `githubusercontent.com` can host a web proxy. Allow only your own sub-sites (for example `myapp.vercel.app`) if that matters.
+- **Port takeover.** While the agent is quit, another program the employee starts on port 28100 gets the website traffic. This is reported when the agent starts again ("another program took the website blocking port"); meanwhile the owner sees "Agent not running".
+- **The agent can be ended with Terminal or Activity Monitor.** The employee then has no websites, and the owner sees "Agent not running".
+- **App names can be faked from Terminal.** The app check reads the program path that macOS reports for each process; a program started from Terminal with a borrowed name (`exec -a`) can look like an allowed app. Checking each program's code signature is planned for the packaged build.
+- **Local network pages** (`printer.local`, router pages) go through the filter and are blocked unless added.
+- **Agent files while signed out.** The agent's own files (saved rules) are in the employee's home folder. While signed out, an employee who edits them could loosen the rules until the next sign-in. When signed in, the server's rules come back within 30 s.
+- **Switching accounts.** For up to 15 s after switching between accounts, the proxy can still be set for the previous one.
+- **Apple services.** Software Update, iCloud and the App Store go through the proxy too. Add their domains (for example `apple.com`, `icloud.com`) if they are needed.
+- **Apps without a window** (background helpers installed by the admin) are not closed. **Helper apps outside `/Applications`** (for example Microsoft AutoUpdate for Excel, under `/Library/Application Support`) are closed like any app that is not on the list; check this during Learn mode.
+- **Command-line programs** that are not inside an `.app` are not checked.
+- **An app without an app id, or outside `/Applications`,** cannot be allowed from "Blocked apps and websites": the page says why. Install it in `/Applications` (admin) first.
+
+## 8. Files and settings
+
+| What | Where |
+|---|---|
+| Setup file (root) | `/Library/Application Support/LeadersKey/machine.json` |
+| Helper (root) | `/Library/Application Support/LeadersKey/proxy-guard.sh` |
+| LaunchDaemon | `/Library/LaunchDaemons/com.leaderskey.proxyguard.plist` |
+| Helper log | `/Library/Logs/LeadersKey/proxy-guard.log` |
+| Agent: saved rules and unsent reports | `~/Library/Application Support/Leaders Key Agent/restriction.json`, `restriction-outbox.json` |
+| Port | 28100 (`--port` on the setup script) |
+
+**Development only** (never in a packaged agent):
+
+- `LK_AGENT_MACHINE_FILE=<path>` points the agent at a test setup file without the root-ownership check.
+- `LK_AGENT_DEV_PRETEND_MAC=1` runs only the website filter on a non-Mac. It changes no system setting and closes no app; try it with `curl -x http://127.0.0.1:28100 …`.

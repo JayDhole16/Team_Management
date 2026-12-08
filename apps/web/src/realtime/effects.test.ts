@@ -29,6 +29,29 @@ describe('owner realtime effects', () => {
     expect(fx.toast?.body).toBe('Too many wrong codes');
   });
 
+  it('a company MacBook (tamper) alert beeps, stays and links to Access rules', () => {
+    const fx = ownerEffects({
+      event: 'tamper:alert',
+      payload: { alertId: ID, userId: ID, name: 'Neha', tamperKind: 'PROXY_CHANGED', at: AT },
+    });
+    expect(fx.beep).toBe(true);
+    expect(fx.toast).toMatchObject({
+      title: 'Company MacBook alert',
+      body: 'Neha: website blocking settings were changed',
+      sticky: true,
+      link: { to: '/owner/access-rules' },
+    });
+    expect(fx.invalidate).toEqual(expect.arrayContaining(['alerts', 'alerts-open', 'restriction']));
+  });
+
+  it('a device mismatch names the problem in plain words', () => {
+    const fx = ownerEffects({
+      event: 'tamper:alert',
+      payload: { alertId: ID, userId: ID, name: 'Neha', tamperKind: 'DEVICE_MISMATCH', at: AT },
+    });
+    expect(fx.toast?.body).toBe('Neha: Company MacBook setting does not match this computer');
+  });
+
   it('a registration shows name, role and device type, without a beep', () => {
     const fx = ownerEffects({
       event: 'employee:registered',

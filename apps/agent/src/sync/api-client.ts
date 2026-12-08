@@ -7,6 +7,7 @@ import {
   DayInfoSchema,
   HeartbeatResultSchema,
   IdleEventResultSchema,
+  RestrictionReportResultSchema,
   WorkSessionSchema,
   type AgentConfig,
   type AgentFaceTemplate,
@@ -17,6 +18,8 @@ import {
   type HeartbeatResult,
   type IdleEventBody,
   type IdleEventResult,
+  type RestrictionReportInput,
+  type RestrictionReportResult,
   type WorkSession,
 } from '@lk/shared';
 import { z } from 'zod';
@@ -54,6 +57,8 @@ export interface AgentApi {
   faceTemplate(): Promise<AgentFaceTemplate>;
   idleEvent(body: IdleEventBody): Promise<IdleEventResult>;
   ackIdleEvent(alertId: string, at: string): Promise<void>;
+  /** Restricted mode: status, tamper events and blocked attempts (names only). */
+  restrictionReport(body: RestrictionReportInput): Promise<RestrictionReportResult>;
 }
 
 interface Options {
@@ -148,5 +153,7 @@ export function createAgentApi(options: Options): AgentApi {
         { at },
       );
     },
+    restrictionReport: (body) =>
+      request('POST', '/agent/restriction-report', RestrictionReportResultSchema, body),
   };
 }

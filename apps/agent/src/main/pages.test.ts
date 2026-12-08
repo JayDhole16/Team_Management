@@ -16,6 +16,8 @@ describe('agent pages', () => {
     expect(isPage('http://localhost:5180/check.html', dev, 'index')).toBe(false);
     expect(isPage('http://localhost:5180/check.html', dev, 'check')).toBe(true);
     expect(isPage('http://localhost:5181/check.html', dev, 'check')).toBe(false);
+    expect(isPage('http://localhost:5180/notice.html', dev, 'notice')).toBe(true);
+    expect(isPage('http://localhost:5180/notice.html', dev, 'index')).toBe(false);
   });
 
   it('packaged: only our own files', () => {

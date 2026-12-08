@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_ALLOWED_APPS, DEFAULT_ALLOWED_DOMAINS } from '../lib/default-allowlist';
 import { createDataAccess } from '../repositories';
 import { resetDb, testPrisma } from '../test/helpers';
 import { runSeed } from './seed.service';
@@ -15,13 +16,37 @@ describe('runSeed', () => {
 
   it('can run twice safely: 6 job roles and exactly 1 owner', async () => {
     const data = createDataAccess(testPrisma());
-    expect(await runSeed(data, input, now)).toEqual({ jobRoles: 6, owner: 'created' });
-    expect(await runSeed(data, input, now)).toEqual({ jobRoles: 6, owner: 'exists' });
+    expect(await runSeed(data, input, now)).toEqual({
+      jobRoles: 6,
+      allowlist: 'created',
+      owner: 'created',
+    });
+    expect(await runSeed(data, input, now)).toEqual({
+      jobRoles: 6,
+      allowlist: 'exists',
+      owner: 'exists',
+    });
     const db = testPrisma();
     expect(await db.jobRole.count()).toBe(6);
     expect(await db.user.findMany({ where: { role: 'OWNER' } })).toEqual([
       expect.objectContaining({ email: 'boss@example.com', deviceMode: null }),
     ]);
+  });
+
+  it('adds the default allowlist once, in learn mode; a removed default is never added back', async () => {
+    const data = createDataAccess(testPrisma());
+    await runSeed(data, input, now);
+    const db = testPrisma();
+    expect(await db.allowlistEntry.count({ where: { kind: 'APP' } })).toBe(
+      DEFAULT_ALLOWED_APPS.length,
+    );
+    expect(await db.allowlistEntry.count({ where: { kind: 'DOMAIN' } })).toBe(
+      DEFAULT_ALLOWED_DOMAINS.length,
+    );
+    expect(await db.restrictionSettings.findFirst()).toMatchObject({ mode: 'LEARN' });
+    await db.allowlistEntry.deleteMany({ where: { value: 'github.com' } });
+    await runSeed(data, input, now);
+    expect(await db.allowlistEntry.count({ where: { value: 'github.com' } })).toBe(0);
   });
 
   it('never overwrites an existing owner password', async () => {

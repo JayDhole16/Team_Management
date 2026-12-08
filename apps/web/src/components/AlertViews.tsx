@@ -1,4 +1,12 @@
-import { describeAlert, IDLE_REASON_LABELS, quietReason, type Alert } from '@lk/shared';
+import {
+  describeAlert,
+  IDLE_REASON_LABELS,
+  quietReason,
+  TAMPER_KIND_LABELS,
+  TamperKindSchema,
+  type Alert,
+  type AlertKind,
+} from '@lk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { ackAlert, fetchOpenAlertCount } from '../api/alerts';
@@ -37,16 +45,32 @@ export function useInvalidateAlerts() {
 
 /** What happened, in plain words (server text only, rendered as text). */
 function alertHeadline(alert: Alert): string {
-  if (alert.kind === 'IDLE') return alert.employeeName ?? 'An employee';
+  if (alert.kind === 'IDLE' || alert.kind === 'TAMPER') return alert.employeeName ?? 'An employee';
   return 'Security alert';
 }
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The open-alert badge. */
+export const ALERT_KIND_BADGE: Record<AlertKind, string> = {
+  IDLE: 'Idle',
+  SECURITY: 'Security',
+  TAMPER: 'Company MacBook',
+};
 
 function alertDetail(alert: Alert): string {
   if (alert.kind === 'IDLE' && alert.idleReason) {
     const reason = IDLE_REASON_LABELS[alert.idleReason];
     // e.g. "(screen locked)", written by the server.
     const note = alert.message ? ` (${alert.message})` : '';
-    return reason.charAt(0).toUpperCase() + reason.slice(1) + note;
+    return capitalize(reason) + note;
+  }
+  if (alert.kind === 'TAMPER') {
+    const kind = TamperKindSchema.safeParse(alert.tamperKind);
+    const what = kind.success ? TAMPER_KIND_LABELS[kind.data] : 'restricted mode problem';
+    // e.g. "(Signed in on a Windows computer)", written by the server or the agent: plain text.
+    const note = alert.message ? ` (${alert.message})` : '';
+    return capitalize(what) + note;
   }
   return describeAlert(alert);
 }
@@ -71,7 +95,7 @@ export function AlertCard({ alert }: { alert: Alert }) {
           )}
         </div>
         {open ? (
-          <Badge tone="amber">{alert.kind === 'IDLE' ? 'Idle' : 'Security'}</Badge>
+          <Badge tone="amber">{ALERT_KIND_BADGE[alert.kind]}</Badge>
         ) : (
           <Badge tone="grey">Acknowledged</Badge>
         )}
@@ -132,8 +156,8 @@ export function SoundPanel() {
       {sound.state === 'on' ? (
         <>
           <p className="text-sm text-gray-700">
-            On. This page beeps when an idle or security alert comes in, while it is open (and the
-            phone is unlocked).
+            On. This page beeps when an idle, security or company MacBook alert comes in, while it
+            is open (and the phone is unlocked).
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={sound.test}>

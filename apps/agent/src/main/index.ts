@@ -1,15 +1,24 @@
-import { cpus, hostname, release } from 'node:os';
+import { lstatSync, readFileSync } from 'node:fs';
+import { cpus, hostname, release, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { CONSENT_VERSION } from '@lk/shared';
 import { app, dialog, powerMonitor, safeStorage, shell, type BrowserWindow } from 'electron';
+import { RestrictionController } from '../enforcement/controller';
+import { outerBundle } from '../enforcement/mac-parse';
+import { readMachineSetup, type MachineFs } from '../enforcement/machine';
+import { createMacEnforcementOs } from '../enforcement/os';
+import { RestrictionOutbox } from '../enforcement/outbox';
+import { createFilterProxy } from '../enforcement/proxy';
 import { createFakeOs, createMacOs, createWindowsOs } from '../os/adapters';
 import type { OsAdapter } from '../os/types';
 import { IPC } from '../shared/ipc-contract';
-import { AgentCore, type DeviceFacts } from '../sync/agent-core';
+import { QUIT_WITH_FILTER } from '../shared/restriction-text';
+import { AgentCore, type DeviceFacts, type Scheduler } from '../sync/agent-core';
 import { createAgentApi } from '../sync/api-client';
 import { IdleEventQueue } from '../sync/event-queue';
 import { HeartbeatQueue } from '../sync/queue';
 import { createPrefsStore, createTokenStore } from '../sync/stores';
+import { createBlockNotices } from './block-notice';
 import { loadBuildConfig } from './build-config';
 import { createCameraCheck } from './camera-check';
 import { registerIpc } from './ipc';
@@ -51,9 +60,17 @@ function osAdapter(): OsAdapter {
   return createFakeOs();
 }
 
+/**
+ * Development only (never in a packaged agent): run restricted mode's website filter on this
+ * computer as if it were a Mac, with a test marker from LK_AGENT_MACHINE_FILE. Only the filter
+ * on 127.0.0.1 runs (try it with `curl -x`); no system setting is changed and no app is closed.
+ */
+const pretendMac = !app.isPackaged && process.env.LK_AGENT_DEV_PRETEND_MAC === '1';
+const isMac = process.platform === 'darwin' || pretendMac;
+
 function deviceFacts(version: string): DeviceFacts {
   return {
-    os: process.platform === 'darwin' ? 'macos' : 'windows',
+    os: isMac ? 'macos' : 'windows',
     osVersion: process.platform === 'darwin' ? process.getSystemVersion() : release().slice(0, 100),
     hostname: hostname().slice(0, 255) || 'unknown',
     agentVersion: version,
@@ -73,6 +90,86 @@ function enableAutostart(): void {
 function openedAtLogin(): boolean {
   if (process.argv.includes('--hidden')) return true;
   return process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin === true;
+}
+
+type JsonFile = (name: string) => { load(): unknown; save(value: unknown): void };
+
+/** The parts of the file system the setup-marker check reads (lstat: links are not followed). */
+const machineFs: MachineFs = {
+  lstat(path) {
+    try {
+      const s = lstatSync(path);
+      return {
+        uid: s.uid,
+        mode: s.mode,
+        isFile: s.isFile(),
+        isDirectory: s.isDirectory(),
+        isSymbolicLink: s.isSymbolicLink(),
+      };
+    } catch {
+      return null;
+    }
+  },
+  read(path) {
+    try {
+      return readFileSync(path, 'utf8');
+    } catch {
+      return null;
+    }
+  },
+};
+
+/**
+ * Restricted mode (PRD A-6, A-7; company MacBooks only). Off macOS, or on a Mac without the
+ * admin setup, it does nothing but report "not used on this computer".
+ */
+function createRestriction(
+  build: ReturnType<typeof loadBuildConfig>,
+  jsonFile: JsonFile,
+  saveFailed: (what: string) => (err: unknown) => void,
+  now: () => Date,
+  scheduler: Scheduler,
+): RestrictionController {
+  // A test marker anywhere, without the root-ownership check: development only.
+  const devMachineFile = app.isPackaged ? null : (process.env.LK_AGENT_MACHINE_FILE ?? null);
+  const hostOf = (url: string) => {
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return null;
+    }
+  };
+  let agentUser = '';
+  try {
+    agentUser = userInfo().username;
+  } catch {
+    // Unknown account: never matches the marker, so nothing is restricted.
+  }
+  // Apps and proxy settings are read only on a real Mac set up by an admin: never with
+  // LK_AGENT_DEV_PRETEND_MAC, and never with a dev test marker, so a developer's own account
+  // never has apps closed (CLAUDE.md rule 6). Then only the filter on 127.0.0.1 runs.
+  const realMac = process.platform === 'darwin' && devMachineFile === null;
+  return new RestrictionController({
+    platform: isMac ? 'macos' : process.platform === 'win32' ? 'windows' : 'other',
+    agentUser,
+    readMachine: () => readMachineSetup(machineFs, devMachineFile),
+    os: realMac ? createMacEnforcementOs(runCommand) : null,
+    agentBundle: realMac ? outerBundle(process.execPath) : null,
+    alwaysHosts: [hostOf(build.serverUrl), hostOf(build.webUrl)].filter(
+      (h): h is string => h !== null,
+    ),
+    outbox: new RestrictionOutbox(
+      jsonFile('restriction-outbox.json'),
+      now,
+      saveFailed('restricted mode log'),
+    ),
+    cache: jsonFile('restriction.json'),
+    notices: createBlockNotices(),
+    createProxy: (port, judge) => createFilterProxy({ port, judge, log }),
+    now,
+    scheduler,
+    log,
+  });
 }
 
 async function main(): Promise<void> {
@@ -99,6 +196,13 @@ async function main(): Promise<void> {
     log(`could not save the ${what}; keeping it in memory`, {
       code: (err as NodeJS.ErrnoException | undefined)?.code,
     });
+  const scheduler = {
+    every(ms: number, fn: () => void) {
+      const id = setInterval(fn, ms);
+      return () => clearInterval(id);
+    },
+  };
+  const restriction = createRestriction(build, jsonFile, saveFailed, now, scheduler);
   const core = new AgentCore({
     api: createAgentApi({
       baseUrl: build.serverUrl,
@@ -116,13 +220,9 @@ async function main(): Promise<void> {
     device: deviceFacts(build.version),
     serverUrl: build.serverUrl,
     now,
-    scheduler: {
-      every(ms, fn) {
-        const id = setInterval(fn, ms);
-        return () => clearInterval(id);
-      },
-    },
+    scheduler,
     log,
+    restriction,
   });
 
   let quitting = false;
@@ -152,16 +252,25 @@ async function main(): Promise<void> {
 
   async function confirmQuit(): Promise<void> {
     const state = core.getState();
-    if (state.screen === 'home' && state.session) {
+    const working = state.screen === 'home' && state.session !== null;
+    // On a company MacBook the Mac's proxy points at the agent: no agent, no websites.
+    const filter = state.restricted.filterOn;
+    if (working || filter) {
       const { response } = await dialog.showMessageBox(win, {
         type: 'warning',
         buttons: ['Quit', 'Cancel'],
         defaultId: 1,
         cancelId: 1,
         title: 'Quit Leaders Key Agent?',
-        message: 'Quitting stops time tracking.',
-        detail:
-          'Your work session ends about 3 minutes after you quit. Use "Stop session (break)" for a break instead.',
+        message: working ? 'Quitting stops time tracking.' : 'Quit Leaders Key Agent?',
+        detail: [
+          working
+            ? 'Your work session ends about 3 minutes after you quit. Use "Stop session (break)" for a break instead.'
+            : null,
+          filter ? QUIT_WITH_FILTER : null,
+        ]
+          .filter(Boolean)
+          .join(' '),
       });
       if (response !== 0) return;
     }
@@ -244,11 +353,15 @@ async function main(): Promise<void> {
   });
 
   powerMonitor.on('suspend', () => core.suspend());
-  powerMonitor.on('resume', () => void core.resume());
+  powerMonitor.on('resume', () => {
+    restriction.systemResumed();
+    void core.resume();
+  });
   app.on('second-instance', () => showWindow(win));
   app.on('before-quit', () => {
     quitting = true;
     core.stop();
+    void restriction.stop();
     tray.destroy();
   });
   // Tray app: closing the window never quits.
@@ -262,6 +375,8 @@ async function main(): Promise<void> {
   }
 
   enableAutostart();
+  // Restricted mode starts from the saved rules, before sign-in and before the first sync.
+  await restriction.start();
   await core.start(CONSENT_VERSION);
   const state = core.getState();
   if (!openedAtLogin() || state.screen !== 'home' || state.startPrompt) {

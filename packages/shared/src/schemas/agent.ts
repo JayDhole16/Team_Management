@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DeviceModeSchema, EmailSchema, IdSchema, safeText } from './common';
 import { PasswordSchema } from './password';
+import { AgentRestrictionPolicySchema, RestrictionStateSchema } from './restriction';
 import { DayInfoSchema, WorkSessionSchema } from './sessions';
 
 /**
@@ -104,8 +105,14 @@ export type AgentBackgroundWork = z.infer<typeof AgentBackgroundWorkSchema>;
 export const AgentConfigSchema = z.object({
   employee: z.object({ id: IdSchema, name: z.string() }),
   deviceId: IdSchema,
-  /** Owner-only setting. Restricted mode (Phase 10) needs COMPANY_MACBOOK and macOS. */
+  /** Owner-only setting. Restricted mode needs COMPANY_MACBOOK and macOS. */
   deviceMode: DeviceModeSchema,
+  /**
+   * Restricted-mode rules. Null unless the employee is COMPANY_MACBOOK and this device runs
+   * macOS (the agent also checks the admin setup marker before blocking anything).
+   */
+  // A server from before Phase 10 sends no rules: read as none.
+  restriction: AgentRestrictionPolicySchema.nullable().default(null),
   idleIntervalMin: z.number().int(),
   heartbeatIntervalSec: z.number().int(),
   minAgentVersion: SemverSchema,
@@ -137,5 +144,9 @@ export const DeviceViewSchema = z.object({
   createdAt: z.iso.datetime(),
   /** False after the agent signed out, or the token was revoked or expired. */
   signedIn: z.boolean(),
+  /** Restricted mode as the agent last reported it (null: never reported). */
+  companySetup: z.boolean().nullable(),
+  restrictionState: RestrictionStateSchema.nullable(),
+  restrictionReportedAt: z.iso.datetime().nullable(),
 });
 export type DeviceView = z.infer<typeof DeviceViewSchema>;

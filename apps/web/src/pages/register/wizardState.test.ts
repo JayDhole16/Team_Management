@@ -1,4 +1,5 @@
 import {
+  CONSENT_VERSION,
   FACE_DESCRIPTOR_LENGTH,
   FACE_MODEL_VERSION,
   INVALID_CODE_MESSAGE,
@@ -48,7 +49,7 @@ const atFace = (): WizardState =>
   run(
     { type: 'claimed', claim },
     { type: 'details', details },
-    { type: 'consent', version: '2026-10-v2' },
+    { type: 'consent', version: CONSENT_VERSION },
   );
 
 describe('wizardReducer', () => {

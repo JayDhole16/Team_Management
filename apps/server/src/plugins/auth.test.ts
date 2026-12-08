@@ -81,6 +81,12 @@ describe('RBAC on every route', () => {
         'GET /api/v1/push/config',
         'POST /api/v1/push/subscribe',
         'DELETE /api/v1/push/subscribe',
+        'GET /api/v1/restriction',
+        'PATCH /api/v1/restriction',
+        'POST /api/v1/allowlist',
+        'PATCH /api/v1/allowlist/:id',
+        'DELETE /api/v1/allowlist/:id',
+        'GET /api/v1/blocked-attempts',
       ]),
     );
   });
@@ -154,6 +160,7 @@ describe('RBAC on every route', () => {
         'GET /api/v1/agent/face-template',
         'GET /api/v1/agent/config',
         'POST /api/v1/agent/logout',
+        'POST /api/v1/agent/restriction-report',
       ]),
     );
     for (const route of employeeOnly) {

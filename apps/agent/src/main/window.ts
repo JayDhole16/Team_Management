@@ -18,6 +18,11 @@ export function isOwnPage(url: string | undefined): boolean {
   return isPage(url, rendererBase(), 'index');
 }
 
+/** True for the restricted-mode notice window. */
+export function isNoticePage(url: string | undefined): boolean {
+  return isPage(url, rendererBase(), 'notice');
+}
+
 /** True for the camera check window (the only page allowed to use the camera). */
 export function isCheckPage(url: string | undefined): boolean {
   return isPage(url, rendererBase(), 'check');
@@ -48,7 +53,7 @@ export function hardenApp(allowedExternal: (url: string) => boolean): void {
       return { action: 'deny' };
     });
     contents.on('will-navigate', (event, url) => {
-      if (!isOwnPage(url) && !isCheckPage(url)) event.preventDefault();
+      if (!isOwnPage(url) && !isCheckPage(url) && !isNoticePage(url)) event.preventDefault();
     });
     contents.on('will-attach-webview', (event) => event.preventDefault());
   });

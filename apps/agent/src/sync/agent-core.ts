@@ -4,15 +4,23 @@ import {
   FACE_MODEL_VERSION,
   type AgentConfig,
   type AgentOs,
+  type AgentRestrictionPolicy,
   type DayStatus,
   type FaceTemplate,
   type HeartbeatResult,
+  type RestrictionReportInput,
 } from '@lk/shared';
 import { CpuWindow, hasBackgroundProcess } from '../idle/background';
 import { decideIdleCheck } from '../idle/decide';
 import { isCheckDue } from '../idle/schedule';
 import type { OsAdapter } from '../os/types';
-import type { AgentViewState, CameraCheckResult, LoginInput } from '../shared/ipc-contract';
+import {
+  NOT_RESTRICTED,
+  type AgentViewState,
+  type CameraCheckResult,
+  type LoginInput,
+  type RestrictionView,
+} from '../shared/ipc-contract';
 import { AgentApiError, type AgentApi } from './api-client';
 import type { IdleEventQueue } from './event-queue';
 import { heartbeatState } from './heartbeat-state';
@@ -41,6 +49,25 @@ export interface CameraCheck {
 /** The program list is read at most this often (it runs ps / tasklist). */
 const PROCESS_CACHE_MS = 60_000;
 
+/**
+ * Restricted mode (enforcement/controller.ts). It runs on its own timers; the core only hands it
+ * the server's rules and sends its reports with the other syncs.
+ */
+export interface RestrictionHook {
+  /** A config arrived: the rules for this computer (null: none). */
+  applyPolicy(policy: AgentRestrictionPolicy | null): void;
+  /** What to report now, or null when nothing changed. */
+  pendingReport(): RestrictionReportInput | null;
+  /** The server stored it (or refused it for good). */
+  reportSent(report: RestrictionReportInput): void;
+  /** Sign-out: drops the counts that were not sent (tamper events stay). */
+  clearLog(): void;
+  /** An employee is signed in here with the current consent: only then is anything counted. */
+  setSignedIn(on: boolean): void;
+  view(): RestrictionView;
+  onChange(listener: (view: RestrictionView) => void): () => void;
+}
+
 /** Repeating timer, injected so tests drive time by hand. Returns a cancel function. */
 export interface Scheduler {
   every(ms: number, fn: () => void): () => void;
@@ -63,6 +90,8 @@ export interface CoreDeps {
   scheduler: Scheduler;
   /** Never receives passwords or tokens. */
   log?: (message: string, meta?: Record<string, unknown>) => void;
+  /** Restricted mode; left out in tests that are not about it. */
+  restriction?: RestrictionHook;
 }
 
 /** The face template as kept on this computer, with the server's revision of it. */
@@ -126,8 +155,10 @@ export class AgentCore {
       checking: false,
       face: 'unknown',
       cameraTest: { status: deps.prefs.get().cameraTestedAt ? 'done' : 'needed' },
+      restricted: deps.restriction?.view() ?? NOT_RESTRICTED,
     };
     this.template = this.loadTemplate();
+    deps.restriction?.onChange((restricted) => this.set({ restricted }));
   }
 
   getState(): AgentViewState {
@@ -143,13 +174,16 @@ export class AgentCore {
   start(consentVersion: string): Promise<void> {
     return this.serial(async () => {
       if (this.deps.prefs.get().consentVersion !== consentVersion) {
+        this.deps.restriction?.setSignedIn(false);
         this.set({ screen: 'consent' });
         return;
       }
       if (!this.deps.tokens.get()) {
+        this.deps.restriction?.setSignedIn(false);
         this.set({ screen: 'login' });
         return;
       }
+      this.deps.restriction?.setSignedIn(true);
       this.set({ screen: 'home' });
       this.restoreIdlePrompt();
       this.promptIfNoSession = true;
@@ -182,10 +216,17 @@ export class AgentCore {
         });
         this.deps.tokens.set(res.deviceToken);
         this.deps.queue.clear();
+        this.deps.restriction?.setSignedIn(true);
         this.applyConfig(res.config);
         this.set({ screen: 'home', message: null, startPrompt: false });
         // No work session starts here: the home screen offers Start day.
         this.armTimer();
+        // Restricted mode's status at once (the owner sees a device mismatch right away).
+        try {
+          await this.flushRestriction();
+        } catch (err) {
+          this.handleError(err, false);
+        }
       }),
     );
   }
@@ -294,6 +335,7 @@ export class AgentCore {
       this.busyWhile(async () => {
         try {
           await this.flush();
+          await this.flushRestriction();
           await this.deps.api.logout();
         } catch (err) {
           // Offline: sign out here anyway. The server closes the session after 3 minutes
@@ -361,6 +403,7 @@ export class AgentCore {
       // Also when only the queue was sent (e.g. the first sync after a restart with a queue).
       if (!heard || !this.config) this.applyConfig(await this.deps.api.config());
       await this.flushEvents();
+      await this.flushRestriction();
       await this.refreshTemplate();
       this.set({ connection: 'online' });
     } catch (err) {
@@ -445,6 +488,29 @@ export class AgentCore {
         }
         throw err;
       }
+    }
+  }
+
+  /**
+   * Restricted mode's status, tamper events and blocked attempts. Offline: kept on disk for the
+   * next sync. A report the server refuses for good is dropped rather than retried forever.
+   */
+  private async flushRestriction(): Promise<void> {
+    const hook = this.deps.restriction;
+    const report = hook?.pendingReport();
+    if (!hook || !report) return;
+    try {
+      await this.deps.api.restrictionReport(report);
+      hook.reportSent(report);
+    } catch (err) {
+      if (!(err instanceof AgentApiError)) throw err;
+      if (err.kind === 'rejected') {
+        this.log('restriction report refused, dropped', { code: err.code });
+        hook.reportSent(report);
+        return;
+      }
+      if (err.kind === 'offline') return;
+      throw err;
     }
   }
 
@@ -681,6 +747,8 @@ export class AgentCore {
 
   private applyConfig(config: AgentConfig): void {
     this.config = config;
+    // Kept by the controller across restarts and sign-outs: only a newer config replaces it.
+    this.deps.restriction?.applyPolicy(config.restriction);
     this.set({
       employeeName: config.employee.name,
       session: config.session ? { startedAt: config.session.startedAt } : null,
@@ -773,6 +841,8 @@ export class AgentCore {
     this.deps.tokens.clear();
     this.deps.queue.clear();
     this.deps.events.clear();
+    this.deps.restriction?.setSignedIn(false);
+    this.deps.restriction?.clearLog();
     this.saveTemplate(null);
     this.config = null;
     this.promptIfNoSession = false;

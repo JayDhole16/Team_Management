@@ -1,5 +1,6 @@
 import {
   SOCKET_UNAUTHORIZED,
+  TamperKindSchema,
   type EmployeeSocketEventMap,
   type OwnerSocketEventMap,
 } from '@lk/shared';
@@ -128,6 +129,17 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
           reason: alert.idleReason,
           at: alert.at,
         });
+      } else if (alert.kind === 'TAMPER' && alert.employeeId) {
+        const kind = TamperKindSchema.safeParse(alert.tamperKind);
+        if (kind.success) {
+          owner.emit('tamper:alert', {
+            alertId: alert.id,
+            userId: alert.employeeId,
+            name: alert.employeeName ?? 'An employee',
+            tamperKind: kind.data,
+            at: alert.at,
+          });
+        }
       } else if (alert.kind === 'SECURITY') {
         owner.emit('security:alert', {
           alertId: alert.id,

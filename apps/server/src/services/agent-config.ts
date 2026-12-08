@@ -1,4 +1,8 @@
-import { BACKGROUND_WORK_PROCESSES, FACE_MODEL_VERSION } from '@lk/shared';
+import {
+  BACKGROUND_WORK_PROCESSES,
+  FACE_MODEL_VERSION,
+  type AgentRestrictionPolicy,
+} from '@lk/shared';
 import { createHash } from 'node:crypto';
 import type { Env } from '../config/env';
 import type { User } from '../generated/prisma/client';
@@ -12,8 +16,16 @@ type SettingsEnv = Pick<
   'HEARTBEAT_INTERVAL_SEC' | 'AGENT_MIN_VERSION' | 'FACE_MATCH_THRESHOLD' | 'IDLE_CPU_PERCENT'
 >;
 
-/** The settings the desktop agent follows. Owner-controlled, except the name. */
-export function agentSettings(user: SettingsUser, env: SettingsEnv) {
+/**
+ * The settings the desktop agent follows. Owner-controlled, except the name. `restriction` is
+ * the restricted-mode policy for this device (null unless COMPANY_MACBOOK on macOS; see
+ * `restrictionPolicyFor`).
+ */
+export function agentSettings(
+  user: SettingsUser,
+  env: SettingsEnv,
+  restriction: AgentRestrictionPolicy | null,
+) {
   return {
     name: user.name,
     // Employees always have one (set by the owner's invite); PERSONAL is never restricted.
@@ -33,16 +45,22 @@ export function agentSettings(user: SettingsUser, env: SettingsEnv) {
       cpuPercent: env.IDLE_CPU_PERCENT,
       processNames: [...BACKGROUND_WORK_PROCESSES],
     },
+    restriction,
   };
 }
 
 /**
  * Short fingerprint of the agent settings. Every heartbeat reply carries it; when it changes
- * the agent fetches GET /agent/config (PRD O-7: "takes effect at the agent's next sync").
+ * the agent fetches GET /agent/config (PRD O-7: "takes effect at the agent's next sync"). An
+ * allowlist or restricted-mode change therefore reaches company MacBooks within one sync.
  */
-export function agentConfigRev(user: SettingsUser, env: SettingsEnv): string {
+export function agentConfigRev(
+  user: SettingsUser,
+  env: SettingsEnv,
+  restriction: AgentRestrictionPolicy | null,
+): string {
   return createHash('sha256')
-    .update(JSON.stringify(agentSettings(user, env)))
+    .update(JSON.stringify(agentSettings(user, env, restriction)))
     .digest('base64url')
     .slice(0, 16);
 }

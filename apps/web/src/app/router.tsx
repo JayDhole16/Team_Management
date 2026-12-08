@@ -12,6 +12,7 @@ import { ProfilePage } from '../pages/employee/ProfilePage';
 import { UpdatesPage as MyUpdatesPage } from '../pages/employee/UpdatesPage';
 import { HealthPage } from '../pages/HealthPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
+import { AccessRulesPage } from '../pages/owner/AccessRulesPage';
 import { AlertsPage } from '../pages/owner/AlertsPage';
 import { EmployeeDetailPage } from '../pages/owner/EmployeeDetailPage';
 import { EmployeesPage } from '../pages/owner/EmployeesPage';
@@ -59,6 +60,7 @@ export const router = createBrowserRouter([
           { path: 'employees', element: <EmployeesPage /> },
           { path: 'employees/:id', element: <EmployeeDetailPage /> },
           { path: 'invites', element: <InvitesPage /> },
+          { path: 'access-rules', element: <AccessRulesPage /> },
           { path: 'projects', element: <ProjectsPage /> },
           { path: 'projects/new', element: <NewProjectPage /> },
           { path: 'projects/:id', element: <ProjectDetailPage /> },

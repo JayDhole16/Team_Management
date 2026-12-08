@@ -1,7 +1,9 @@
 import {
   IDLE_INTERVAL_MAX,
   IDLE_INTERVAL_MIN,
+  RESTRICTION_STATE_LABELS,
   type CodeCreated,
+  type DeviceView,
   type DeviceMode,
   type Employee,
   type EmployeePatchBody,
@@ -72,7 +74,8 @@ export function EmployeeDetailPage() {
       <Tasks userId={emp.id} />
       <Updates userId={emp.id} />
       <IdleEvents userId={emp.id} />
-      <Devices userId={emp.id} />
+      <Devices userId={emp.id} companyMac={emp.deviceMode === 'COMPANY_MACBOOK'} />
+      {emp.deviceMode === 'COMPANY_MACBOOK' && <TamperEvents userId={emp.id} />}
       {emp.status === 'ACTIVE' && <Settings key={emp.id} emp={emp} roles={roles.data ?? []} />}
       <Actions emp={emp} />
     </div>
@@ -227,7 +230,7 @@ function IdleEvents({ userId }: { userId: string }) {
 const OS_LABEL: Record<string, string> = { macos: 'macOS', windows: 'Windows' };
 
 /** The employee's desktop agents (docs/SCREENS.md, employee page, "Device info"). */
-function Devices({ userId }: { userId: string }) {
+function Devices({ userId, companyMac }: { userId: string; companyMac: boolean }) {
   const devices = useQuery({
     queryKey: ['employee-devices', userId],
     queryFn: () => listEmployeeDevices(userId),
@@ -254,9 +257,67 @@ function Devices({ userId }: { userId: string }) {
               {d.lastSeenAt ? `last seen ${formatDateTime(d.lastSeenAt)}` : 'never seen'} ·{' '}
               {d.signedIn ? 'signed in' : 'signed out'}
             </p>
+            <RestrictedLine device={d} companyMac={companyMac} />
           </li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+/**
+ * Shown once the agent has reported on restricted mode: for company MacBook employees, and for
+ * anyone else signed in on a company MacBook's restricted account (never "not used" noise on
+ * personal laptops).
+ */
+function RestrictedLine({ device, companyMac }: { device: DeviceView; companyMac: boolean }) {
+  if (device.restrictionState === null) return null;
+  if (!companyMac && device.restrictionState === 'NOT_APPLICABLE' && !device.companySetup) {
+    return null;
+  }
+  const setup =
+    device.companySetup === null
+      ? null
+      : device.companySetup
+        ? 'company MacBook setup done'
+        : 'no company MacBook setup';
+  return (
+    <p className="text-gray-700" data-testid="restricted-line">
+      Restricted mode: {RESTRICTION_STATE_LABELS[device.restrictionState]}
+      {setup ? ` · ${setup}` : ''}
+      {device.restrictionReportedAt
+        ? ` · reported ${formatDateTime(device.restrictionReportedAt)}`
+        : ''}
+    </p>
+  );
+}
+
+/** Restricted-mode alerts of this employee (tamper and device mismatch). */
+function TamperEvents({ userId }: { userId: string }) {
+  const events = useQuery({
+    queryKey: [ALERTS_KEY[0], 'employee-tamper', userId],
+    queryFn: () => listAlerts({ employeeId: userId, kind: 'TAMPER', limit: 5 }),
+  });
+  return (
+    <Card className="space-y-2">
+      <h2 className="font-semibold">Company MacBook alerts</h2>
+      <ErrorBox error={events.error} />
+      {events.data?.items.length === 0 && (
+        <p className="text-sm text-gray-600">No restricted-mode problems.</p>
+      )}
+      <ul className="space-y-2">
+        {events.data?.items.map((a) => (
+          <li key={a.id}>
+            <AlertCard alert={a} />
+          </li>
+        ))}
+      </ul>
+      <Link
+        to="/owner/access-rules"
+        className="inline-flex min-h-11 items-center text-sm text-blue-800"
+      >
+        Access rules
+      </Link>
     </Card>
   );
 }
@@ -343,7 +404,7 @@ function Settings({ emp, roles }: { emp: Employee; roles: JobRole[] }) {
     if (
       result.body.deviceMode === 'COMPANY_MACBOOK' &&
       !window.confirm(
-        `Mark this as a Company MacBook? Only approved apps and websites will work on ${emp.name}'s MacBook once restricted mode is available.`,
+        `Mark this as a Company MacBook? Once the MacBook is set up for restricted mode, only the apps and websites on the Access rules page will work on ${emp.name}'s MacBook.`,
       )
     ) {
       return;

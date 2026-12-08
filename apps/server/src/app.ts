@@ -27,6 +27,7 @@ import { registerProjectRoutes } from './routes/projects';
 import { registerPushRoutes } from './routes/push';
 import { registerRegisterRoutes } from './routes/register';
 import { registerReportRoutes } from './routes/reports';
+import { registerRestrictionRoutes } from './routes/restriction';
 import { registerSessionRoutes } from './routes/sessions';
 import { registerTaskRoutes } from './routes/tasks';
 import { registerUpdateRoutes } from './routes/updates';
@@ -156,6 +157,7 @@ export function buildApp(deps: AppDeps, options: { logger?: FastifyServerOptions
   registerAlertRoutes(app, ctx);
   registerLiveRoutes(app, ctx);
   registerPushRoutes(app, ctx);
+  registerRestrictionRoutes(app, ctx);
 
   return app;
 }

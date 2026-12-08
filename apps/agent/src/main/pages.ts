@@ -2,7 +2,7 @@
  * The agent's own pages and how to recognise them (IPC sender checks, camera permission).
  * Pure, so it has unit tests; window.ts feeds it the real base URL.
  */
-export type AgentPage = 'index' | 'check';
+export type AgentPage = 'index' | 'check' | 'notice';
 
 /** `base` is the Vite dev server ("http://localhost:5180/") or the renderer folder (file:). */
 export function pageUrl(base: string, page: AgentPage): string {

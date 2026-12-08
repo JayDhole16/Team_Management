@@ -27,13 +27,14 @@ export default defineConfig({
   build: {
     outDir: '../../dist/renderer',
     emptyOutDir: true,
-    // The agent window and the camera check window (face models in public/models, copied by
+    // The agent window, the restricted-mode notice and the camera check window (face models in public/models, copied by
     // `pnpm models`; the face library is about 1.5 MB).
     chunkSizeWarningLimit: 2500,
     rolldownOptions: {
       input: {
         index: fileURLToPath(new URL('./src/renderer/index.html', import.meta.url)),
         check: fileURLToPath(new URL('./src/renderer/check.html', import.meta.url)),
+        notice: fileURLToPath(new URL('./src/renderer/notice.html', import.meta.url)),
       },
     },
   },

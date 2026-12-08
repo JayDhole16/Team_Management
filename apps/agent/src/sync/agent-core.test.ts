@@ -1,24 +1,27 @@
 import {
+  CONSENT_VERSION,
   FACE_DESCRIPTOR_LENGTH,
   FACE_MODEL_VERSION,
   type AgentConfig,
   type AgentLoginBody,
+  type AgentRestrictionPolicy,
   type DayInfo,
   type FaceTemplate,
   type Heartbeat,
   type IdleEventBody,
+  type RestrictionReportInput,
   type WorkSession,
 } from '@lk/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createFakeOs, type FakeOs } from '../os/adapters';
-import type { CameraCheckResult } from '../shared/ipc-contract';
-import { AgentCore, type CameraCheck, type Scheduler } from './agent-core';
+import type { CameraCheckResult, RestrictionView } from '../shared/ipc-contract';
+import { AgentCore, type CameraCheck, type RestrictionHook, type Scheduler } from './agent-core';
 import { AgentApiError, type AgentApi } from './api-client';
 import { IdleEventQueue, type QueuedIdleEvent } from './event-queue';
 import { HeartbeatQueue, memoryQueueStore } from './queue';
 import { memoryPrefsStore, memoryTokenStore, type TokenStore } from './stores';
 
-const CONSENT = '2026-10-v2';
+const CONSENT = CONSENT_VERSION;
 const T0 = Date.parse('2026-10-20T04:00:00.000Z');
 
 /** A tiny stand-in for the server: one employee, one device, sessions and heartbeats. */
@@ -52,6 +55,10 @@ class FakeServer implements AgentApi {
   templateBroken = false;
   idleEvents: IdleEventBody[] = [];
   acks: { alertId: string; at: string }[] = [];
+  /** Restricted mode rules in the config, and the reports received. */
+  restriction: AgentRestrictionPolicy | null = null;
+  reports: RestrictionReportInput[] = [];
+  rejectReports = false;
 
   day(): DayInfo {
     const status = this.session
@@ -78,6 +85,7 @@ class FakeServer implements AgentApi {
       employee: { id: '11111111-1111-4111-8111-111111111111', name: 'Rahul Sharma' },
       deviceId: '22222222-2222-4222-8222-222222222222',
       deviceMode: 'PERSONAL',
+      restriction: this.restriction,
       idleIntervalMin: this.idleIntervalMin,
       heartbeatIntervalSec: 30,
       minAgentVersion: '0.0.0',
@@ -172,7 +180,65 @@ class FakeServer implements AgentApi {
     this.gate('ack');
     this.acks.push({ alertId, at });
   }
+  async restrictionReport(body: RestrictionReportInput) {
+    this.gate('restrictionReport');
+    if (this.rejectReports) throw new AgentApiError('rejected', 'bad report', 400, 'BAD');
+    this.reports.push(body);
+    return { accepted: true };
+  }
 }
+
+/** Restricted mode as the core sees it (the controller has its own tests). */
+class FakeRestriction implements RestrictionHook {
+  policies: (AgentRestrictionPolicy | null)[] = [];
+  pending: RestrictionReportInput | null = null;
+  sent: RestrictionReportInput[] = [];
+  cleared = 0;
+  signedIn: boolean | null = null;
+  current: RestrictionView = { state: 'NOT_APPLICABLE', filterOn: false };
+  private listeners = new Set<(v: RestrictionView) => void>();
+  applyPolicy(policy: AgentRestrictionPolicy | null) {
+    this.policies.push(policy);
+  }
+  pendingReport() {
+    return this.pending;
+  }
+  reportSent(report: RestrictionReportInput) {
+    this.sent.push(report);
+    if (this.pending === report) this.pending = null;
+  }
+  clearLog() {
+    this.cleared += 1;
+    this.pending = null;
+  }
+  setSignedIn(on: boolean) {
+    this.signedIn = on;
+  }
+  view() {
+    return this.current;
+  }
+  onChange(listener: (v: RestrictionView) => void) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  change(view: RestrictionView) {
+    this.current = view;
+    for (const l of this.listeners) l(view);
+  }
+}
+
+const REPORT: RestrictionReportInput = {
+  status: {
+    platform: 'macos',
+    companySetup: true,
+    userListed: true,
+    dryRun: false,
+    state: 'ENFORCING',
+    proxyOk: true,
+  },
+  tamper: [],
+  attempts: [],
+};
 
 /** The camera check window, scripted by the test. */
 class FakeCamera implements CameraCheck {
@@ -224,8 +290,9 @@ describe('AgentCore', () => {
     nowMs += sec * 1000;
   };
 
-  function makeCore() {
+  function makeCore(restriction?: RestrictionHook) {
     return new AgentCore({
+      ...(restriction ? { restriction } : {}),
       api: server,
       tokens,
       prefs,
@@ -924,6 +991,117 @@ describe('AgentCore', () => {
       await core.runCameraTest();
       expect(core.getState().cameraTest).toEqual({ status: 'unavailable' });
       expect(prefs.get().cameraTestedAt).toBeNull();
+    });
+  });
+
+  describe('restricted mode (Phase 10)', () => {
+    const POLICY: AgentRestrictionPolicy = {
+      mode: 'ENFORCE',
+      apps: ['com.microsoft.VSCode'],
+      domains: ['github.com'],
+    };
+
+    it('hands the server rules to restricted mode on sign-in and on every new config', async () => {
+      const r = new FakeRestriction();
+      server.restriction = POLICY;
+      const core = makeCore(r);
+      await core.acceptConsent(CONSENT);
+      await core.login({ email: 'rahul@example.com', password: 'right' });
+      expect(r.policies).toEqual([POLICY]);
+      server.restriction = null;
+      server.configRev = 'rev-2';
+      await core.startSession();
+      expect(r.policies.at(-1)).toBeNull();
+    });
+
+    it('reports right after sign-in, so a device mismatch shows at once', async () => {
+      const r = new FakeRestriction();
+      r.pending = REPORT;
+      const core = makeCore(r);
+      await core.acceptConsent(CONSENT);
+      await core.login({ email: 'rahul@example.com', password: 'right' });
+      expect(server.reports).toEqual([REPORT]);
+    });
+
+    it('sends the pending report with the sync, once', async () => {
+      const r = new FakeRestriction();
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore(r);
+      await signIn(core);
+      r.pending = REPORT;
+      await tick(core);
+      expect(server.reports).toEqual([REPORT]);
+      expect(r.sent).toEqual([REPORT]);
+      await tick(core);
+      expect(server.reports).toHaveLength(1);
+    });
+
+    it('offline: the report waits for the next sync; a refused one is dropped', async () => {
+      const r = new FakeRestriction();
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore(r);
+      await signIn(core);
+      r.pending = REPORT;
+      server.online = false;
+      await tick(core);
+      expect(r.sent).toEqual([]);
+      server.online = true;
+      server.rejectReports = true;
+      await tick(core);
+      expect(server.reports).toEqual([]);
+      expect(r.sent).toEqual([REPORT]);
+      expect(core.getState().screen).toBe('home');
+    });
+
+    it('sign-out sends what is waiting, then clears it', async () => {
+      const r = new FakeRestriction();
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore(r);
+      await signIn(core);
+      r.pending = REPORT;
+      const rulesBefore = r.policies.length;
+      await core.signOut();
+      expect(server.reports).toEqual([REPORT]);
+      expect(r.cleared).toBe(1);
+      // Signing out does not lift the rules: only a newer config replaces them.
+      expect(r.policies).toHaveLength(rulesBefore);
+    });
+
+    it('counts only while an employee is signed in with the current consent', async () => {
+      const r = new FakeRestriction();
+      const core = makeCore(r);
+      await core.start(CONSENT); // no consent yet
+      expect(r.signedIn).toBe(false);
+      await core.acceptConsent(CONSENT);
+      await core.login({ email: 'rahul@example.com', password: 'right' });
+      expect(r.signedIn).toBe(true);
+      await core.signOut();
+      expect(r.signedIn).toBe(false);
+
+      // Restart while signed in: counting resumes; a newer consent stops it until accepted.
+      await core.login({ email: 'rahul@example.com', password: 'right' });
+      const again = new FakeRestriction();
+      await makeCore(again).start(CONSENT);
+      expect(again.signedIn).toBe(true);
+      const newer = new FakeRestriction();
+      await makeCore(newer).start('2099-01-v9');
+      expect(newer.signedIn).toBe(false);
+    });
+
+    it('shows restricted mode changes in the window and tray state', () => {
+      const r = new FakeRestriction();
+      r.current = { state: 'LEARN', filterOn: true };
+      const core = makeCore(r);
+      expect(core.getState().restricted).toEqual({ state: 'LEARN', filterOn: true });
+      r.change({ state: 'ENFORCING', filterOn: true });
+      expect(core.getState().restricted.state).toBe('ENFORCING');
+    });
+
+    it('without restricted mode the state says not used', () => {
+      expect(makeCore().getState().restricted).toEqual({
+        state: 'NOT_APPLICABLE',
+        filterOn: false,
+      });
     });
   });
 });

@@ -1,5 +1,6 @@
 import {
   IDLE_REASON_LABELS,
+  TAMPER_KIND_LABELS,
   type EmployeeSocketEventMap,
   type OwnerSocketEventMap,
 } from '@lk/shared';
@@ -56,6 +57,18 @@ export function ownerEffects(e: OwnerEvent): RealtimeEffects {
           body: e.payload.message,
           tone: 'alert',
           link: { to: '/owner/alerts', label: 'Open alerts' },
+          sticky: true,
+        },
+        beep: true,
+      };
+    case 'tamper:alert':
+      return {
+        invalidate: ['alerts', 'alerts-open', 'restriction', 'employee-devices'],
+        toast: {
+          title: 'Company MacBook alert',
+          body: `${e.payload.name}: ${TAMPER_KIND_LABELS[e.payload.tamperKind]}`,
+          tone: 'alert',
+          link: { to: '/owner/access-rules', label: 'Open Access rules' },
           sticky: true,
         },
         beep: true,

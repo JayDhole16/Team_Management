@@ -3,6 +3,7 @@ import {
   EmployeeIdleAckBodySchema,
   IdleEventBodySchema,
   IdSchema,
+  RestrictionReportBodySchema,
 } from '@lk/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -11,6 +12,7 @@ import { agentLogin, agentLogout, getAgentConfig } from '../services/agent.servi
 import { employeeAckIdleAlert, recordIdleEvent } from '../services/alert.service';
 import type { ServiceContext } from '../services/context';
 import { getOwnFaceTemplate } from '../services/face-template.service';
+import { recordRestrictionReport } from '../services/restriction.service';
 
 /**
  * Desktop agent endpoints (ARCHITECTURE section 13). The heartbeat lives with the sessions.
@@ -52,5 +54,15 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: ServiceContext) {
   app.get('/api/v1/agent/face-template', agent, async (request) => {
     currentDevice(request);
     return { data: await getOwnFaceTemplate(ctx, currentUser(request)) };
+  });
+
+  /**
+   * Restricted mode (Phase 10): the agent's status, tamper events and blocked attempts. The
+   * device token only (the report belongs to one computer).
+   */
+  app.post('/api/v1/agent/restriction-report', agent, async (request) => {
+    const device = currentDevice(request);
+    const body = RestrictionReportBodySchema.parse(request.body);
+    return { data: await recordRestrictionReport(ctx, currentUser(request), device, body) };
   });
 }

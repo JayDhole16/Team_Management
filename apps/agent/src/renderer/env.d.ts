@@ -1,4 +1,4 @@
-import type { AgentBridge, CheckBridge } from '../shared/ipc-contract';
+import type { AgentBridge, CheckBridge, NoticeBridge } from '../shared/ipc-contract';
 
 declare global {
   interface Window {
@@ -6,5 +6,7 @@ declare global {
     agent: AgentBridge;
     /** Only used by the camera check window (check.html). */
     agentCheck: CheckBridge;
+    /** Only used by the block notice window (notice.html). */
+    agentNotice: NoticeBridge;
   }
 }

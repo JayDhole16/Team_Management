@@ -1,9 +1,13 @@
 import { z } from 'zod';
 import { IdSchema } from './common';
+import { TAMPER_KIND_LABELS, TamperKindSchema } from './restriction';
 
-/** Owner alerts (PRD O-8): failed idle checks and security alerts, open until acknowledged. */
+/**
+ * Owner alerts (PRD O-8): failed idle checks, security alerts and restricted-mode (tamper)
+ * alerts from company MacBooks, open until acknowledged.
+ */
 
-export const AlertKindSchema = z.enum(['IDLE', 'SECURITY']);
+export const AlertKindSchema = z.enum(['IDLE', 'SECURITY', 'TAMPER']);
 export type AlertKind = z.infer<typeof AlertKindSchema>;
 
 /** Why an idle check failed (ARCHITECTURE section 5). */
@@ -111,7 +115,11 @@ export const AlertSchema = z.object({
   idleReason: IdleReasonSchema.nullable(),
   score: z.number().nullable(),
   securityKind: z.string().nullable(),
-  /** SECURITY: written by the server. */
+  /** TAMPER: what happened on the company MacBook. */
+  tamperKind: z.string().nullable(),
+  /** TAMPER: the employee's computer. */
+  deviceId: IdSchema.nullable(),
+  /** SECURITY: written by the server. TAMPER: a short detail from the agent (plain text). */
   message: z.string().nullable(),
   at: z.iso.datetime(),
   /** Server time it arrived (an idle event's `at` is the laptop's time and can be hours old). */
@@ -169,7 +177,13 @@ export function describeAlert(alert: {
   employeeName: string | null;
   idleReason: IdleReason | null;
   message: string | null;
+  tamperKind?: string | null;
 }): string {
+  if (alert.kind === 'TAMPER') {
+    const parsed = TamperKindSchema.safeParse(alert.tamperKind);
+    const what = parsed.success ? TAMPER_KIND_LABELS[parsed.data] : 'restricted mode problem';
+    return `${alert.employeeName ?? 'An employee'}: ${what}`;
+  }
   if (alert.kind === 'IDLE') {
     const reason = alert.idleReason ? IDLE_REASON_LABELS[alert.idleReason] : 'idle check failed';
     const note = alert.message ? ` (${alert.message})` : '';

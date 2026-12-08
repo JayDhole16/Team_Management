@@ -64,8 +64,8 @@ describe('prefs store', () => {
     expect(first.consentVersion).toBeNull();
     const again = createPrefsStore('/data/agent.json', io);
     expect(again.get().installId).toBe(first.installId);
-    again.update({ consentVersion: '2026-10-v2' });
-    expect(createPrefsStore('/data/agent.json', io).get().consentVersion).toBe('2026-10-v2');
+    again.update({ consentVersion: '2026-12-v3' });
+    expect(createPrefsStore('/data/agent.json', io).get().consentVersion).toBe('2026-12-v3');
   });
 
   it('a damaged file starts fresh', () => {

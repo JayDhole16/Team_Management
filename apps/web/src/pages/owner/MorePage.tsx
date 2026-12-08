@@ -20,6 +20,7 @@ export function MorePage() {
         { to: '/owner/employees', label: 'Employees' },
         { to: '/owner/projects', label: 'Projects' },
         { to: '/owner/invites', label: 'Invites and codes' },
+        { to: '/owner/access-rules', label: 'Access rules (company MacBooks)' },
       ].map((item) => (
         <Link
           key={item.to}

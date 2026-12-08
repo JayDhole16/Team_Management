@@ -22,6 +22,7 @@ const base: AgentViewState = {
   checking: false,
   face: 'enrolled',
   cameraTest: { status: 'done' },
+  restricted: { state: 'NOT_APPLICABLE', filterOn: false },
 };
 
 const labels = (items: TrayItem[]) =>
@@ -55,7 +56,7 @@ describe('tray menu', () => {
     expect(labels(model.items)).toEqual([
       'Connected · Working 2h 15m',
       'Rahul Sharma',
-      'Restricted mode: off',
+      'Restricted mode: not used on this computer',
       '---',
       '[Stop session (break)]',
       '[End day]',
@@ -127,5 +128,25 @@ describe('tray menu', () => {
     expect(action(model.items, 'signOut')).toBeUndefined();
     expect(action(model.items, 'start')).toBeUndefined();
     expect(action(model.items, 'testBeep')).toBeDefined();
+  });
+
+  it('shows restricted mode, also while signed out on a company MacBook', () => {
+    const on = buildTrayModel(
+      { ...base, restricted: { state: 'ENFORCING', filterOn: true } },
+      NOW,
+      { devMenu: false },
+    );
+    expect(labels(on.items)).toContain('Restricted mode: on');
+    const signedOut = buildTrayModel(
+      { ...base, screen: 'login', restricted: { state: 'LEARN', filterOn: true } },
+      NOW,
+      { devMenu: false },
+    );
+    expect(labels(signedOut.items).slice(0, 2)).toEqual([
+      'Not signed in',
+      'Restricted mode: log only',
+    ]);
+    const personal = buildTrayModel({ ...base, screen: 'login' }, NOW, { devMenu: false });
+    expect(labels(personal.items).join()).not.toContain('Restricted');
   });
 });

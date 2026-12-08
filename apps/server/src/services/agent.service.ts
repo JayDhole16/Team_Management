@@ -2,6 +2,7 @@ import {
   compareVersions,
   CONSENT_VERSION,
   DEVICE_TOKEN_PREFIX,
+  RestrictionStateSchema,
   SemverSchema,
   type AgentConfig,
   type AgentLoginBody,
@@ -15,6 +16,7 @@ import { agentConfigRev, agentSettings } from './agent-config';
 import { verifyCredentials } from './auth.service';
 import type { ServiceContext } from './context';
 import { loadToday } from './report.service';
+import { restrictionPolicyFor } from './restriction.service';
 import { closeOpenSession } from './session.service';
 
 /** `last_seen_at` is written at most this often per device (every request authenticates). */
@@ -39,26 +41,28 @@ function assertSupportedVersion(ctx: ServiceContext, version: string): void {
 }
 
 /** A device token works until it is revoked or the agent has been away this long. */
-function deviceTokenAlive(ctx: ServiceContext, device: Device, now: Date): boolean {
+export function deviceTokenAlive(ctx: ServiceContext, device: Device, now: Date): boolean {
   if (device.revokedAt || !device.tokenHash) return false;
   const last = device.lastSeenAt ?? device.createdAt;
   return now.getTime() - last.getTime() < ctx.env.DEVICE_TOKEN_TTL_DAYS * 24 * 60 * 60_000;
 }
 
 async function buildConfig(ctx: ServiceContext, user: User, device: Device): Promise<AgentConfig> {
-  const settings = agentSettings(user, ctx.env);
+  const restriction = await restrictionPolicyFor(ctx.data.repos, user, device);
+  const settings = agentSettings(user, ctx.env, restriction);
   const now = ctx.clock();
   const { openSession, day } = await loadToday(ctx, user.id, now);
   return {
     employee: { id: user.id, name: settings.name },
     deviceId: device.id,
     deviceMode: settings.deviceMode,
+    restriction: settings.restriction,
     idleIntervalMin: settings.idleIntervalMin,
     heartbeatIntervalSec: settings.heartbeatIntervalSec,
     minAgentVersion: settings.minAgentVersion,
     face: settings.face,
     backgroundWork: settings.backgroundWork,
-    configRev: agentConfigRev(user, ctx.env),
+    configRev: agentConfigRev(user, ctx.env, restriction),
     session: openSession,
     day,
     serverTime: now.toISOString(),
@@ -208,5 +212,8 @@ export async function listEmployeeDevices(
     lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
     createdAt: d.createdAt.toISOString(),
     signedIn: deviceTokenAlive(ctx, d, now),
+    companySetup: d.companySetup,
+    restrictionState: RestrictionStateSchema.safeParse(d.restrictionState).data ?? null,
+    restrictionReportedAt: d.restrictionReportedAt?.toISOString() ?? null,
   }));
 }

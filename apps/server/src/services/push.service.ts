@@ -97,18 +97,24 @@ const alertTime = (iso: string) =>
   }).format(new Date(iso));
 
 /**
- * Idle: the employee's name and the reason. Security: a generic line only (no names or
- * addresses on a lock screen); the details are on the Alerts page. Both carry the alert's
- * time, because a phone that was off can get it up to 24 hours later.
+ * Idle and tamper (company MacBook): the employee's name and a short reason (never the agent's
+ * detail text). Security: a generic line only (no names or addresses on a lock screen); the
+ * details are on the Alerts page. All carry the alert's time, because a phone that was off can
+ * get it up to 24 hours later.
  */
 export function alertPushPayload(alert: Alert): PushPayload {
   const kind = SecurityAlertKindSchema.safeParse(alert.securityKind);
   const body =
-    alert.kind === 'IDLE'
+    alert.kind === 'IDLE' || alert.kind === 'TAMPER'
       ? `${describeAlert(alert)} (${alertTime(alert.at)})`
       : `${capitalize(kind.success ? SECURITY_KIND_LABELS[kind.data] : 'something needs a look')} (${alertTime(alert.at)}). Open the dashboard.`;
+  const titles = {
+    IDLE: 'Idle alert',
+    SECURITY: 'Security alert',
+    TAMPER: 'Company MacBook alert',
+  };
   return {
-    title: alert.kind === 'IDLE' ? 'Idle alert' : 'Security alert',
+    title: titles[alert.kind],
     body,
     url: '/owner/alerts',
     tag: alert.id,

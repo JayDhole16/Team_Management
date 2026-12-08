@@ -18,6 +18,9 @@ export const UPDATES_PER_USER = 30;
 /** Idle events per employee in the window. The shortest idle interval is 5 min, so a real
  *  agent sends at most ~3; the cap stops a loop from flooding the owner with beeps. */
 export const IDLE_EVENTS_PER_USER = 20;
+/** Restricted-mode reports per agent in the window. A real agent sends at most one per sync
+ *  (30 s), so about 30. */
+export const RESTRICTION_REPORTS_PER_DEVICE = 60;
 
 export interface Limiters {
   /** Failed logins per IP. */
@@ -35,6 +38,8 @@ export interface Limiters {
   updates: FailureLimiter;
   /** Every idle event reported, per employee. */
   idleEvents: FailureLimiter;
+  /** Every restricted-mode report, per device. */
+  restrictionReports: FailureLimiter;
 }
 
 export function createLimiters(env: Pick<Env, 'CLAIM_GLOBAL_FAILURE_CAP'>, now: Clock): Limiters {
@@ -48,6 +53,7 @@ export function createLimiters(env: Pick<Env, 'CLAIM_GLOBAL_FAILURE_CAP'>, now: 
     ai: perKey(AI_CALLS_PER_USER),
     updates: perKey(UPDATES_PER_USER),
     idleEvents: perKey(IDLE_EVENTS_PER_USER),
+    restrictionReports: perKey(RESTRICTION_REPORTS_PER_DEVICE),
   };
 }
 

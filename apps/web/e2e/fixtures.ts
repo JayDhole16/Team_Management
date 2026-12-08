@@ -78,7 +78,12 @@ export function clockToSec(text: string): number {
 /** Creates an employee through the API (owner invite -> claim -> complete), for tests that only need an account. */
 export async function createEmployeeViaApi(
   request: APIRequestContext,
-  opts: { name?: string; roleKey?: string; person?: number } = {},
+  opts: {
+    name?: string;
+    roleKey?: string;
+    person?: number;
+    deviceMode?: 'PERSONAL' | 'COMPANY_MACBOOK';
+  } = {},
 ) {
   const login = await request.post('/api/v1/auth/login', { data: E2E_OWNER });
   expect(login.ok()).toBeTruthy();
@@ -86,7 +91,7 @@ export async function createEmployeeViaApi(
 
   const invite = await request.post('/api/v1/codes/invite', {
     headers: { authorization: `Bearer ${token}` },
-    data: { deviceMode: 'PERSONAL', note: 'api employee' },
+    data: { deviceMode: opts.deviceMode ?? 'PERSONAL', note: 'api employee' },
   });
   expect(invite.status()).toBe(201);
   const code = ((await invite.json()) as { data: { code: string } }).data.code;

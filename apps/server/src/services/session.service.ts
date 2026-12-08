@@ -6,7 +6,7 @@ import type {
   SessionEndReason,
   WorkSession,
 } from '@lk/shared';
-import type { User } from '../generated/prisma/client';
+import type { Device, User } from '../generated/prisma/client';
 import { istDateString } from '../lib/clock';
 import { conflict } from '../lib/errors';
 import { isUniqueViolation, type Repos } from '../repositories';
@@ -15,6 +15,7 @@ import type { ServiceContext } from './context';
 import { HEARTBEAT_MAX_AGE_MS, planHeartbeatMerge } from './heartbeat-merge';
 import { toWorkSession } from './mappers';
 import { loadToday } from './report.service';
+import { restrictionPolicyFor } from './restriction.service';
 
 /** Heartbeats are kept 90 days (ARCHITECTURE section 4). */
 export const HEARTBEAT_RETENTION_MS = 90 * 24 * 60 * 60_000;
@@ -124,9 +125,13 @@ export async function recordHeartbeats(
   ctx: ServiceContext,
   user: User,
   body: HeartbeatBatchBody,
+  /** The agent's device (null with a web access token, e.g. the dev simulator). */
+  device: Device | null = null,
 ): Promise<HeartbeatResult> {
   const userId = user.id;
   const now = ctx.clock();
+  // Same inputs as GET /agent/config, so the fingerprint matches what the agent holds.
+  const restriction = await restrictionPolicyFor(ctx.data.repos, user, device);
   const autocloseSec = ctx.env.SESSION_AUTOCLOSE_AFTER_SEC;
   const { result, openBefore } = await ctx.data.transaction(async (repos) => {
     await repos.sessions.lockUser(userId);
@@ -155,7 +160,7 @@ export async function recordHeartbeats(
         accepted: plan.attach.length,
         ignored: plan.ignored,
         session: open ? toWorkSession(open) : null,
-        configRev: agentConfigRev(user, ctx.env),
+        configRev: agentConfigRev(user, ctx.env, restriction),
       },
     };
   });

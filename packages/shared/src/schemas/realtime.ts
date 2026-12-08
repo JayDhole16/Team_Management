@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { IdleReasonSchema } from './alerts';
 import { DeviceModeSchema, IdSchema } from './common';
 import { LiveStatusSchema } from './live';
+import { TamperKindSchema } from './restriction';
 
 /**
  * Socket.IO events (ARCHITECTURE section 8). Ids and names only: never task or update text,
@@ -30,6 +31,15 @@ export const SecurityAlertEventSchema = z.object({
   alertId: IdSchema,
   kind: z.string().max(60),
   message: z.string().max(500),
+  at: z.iso.datetime(),
+});
+
+/** Restricted mode on a company MacBook: settings changed, setup removed, device mismatch … */
+export const TamperAlertEventSchema = z.object({
+  alertId: IdSchema,
+  userId: IdSchema,
+  name: z.string().max(200),
+  tamperKind: TamperKindSchema,
   at: z.iso.datetime(),
 });
 
@@ -64,6 +74,7 @@ export const OwnerSocketEvents = {
   'status:changed': StatusChangedEventSchema,
   'idle:alert': IdleAlertEventSchema,
   'security:alert': SecurityAlertEventSchema,
+  'tamper:alert': TamperAlertEventSchema,
   'employee:registered': EmployeeRegisteredEventSchema,
   'update:new': UpdateNewEventSchema,
   'task:status-changed': TaskStatusChangedEventSchema,

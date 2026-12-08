@@ -14,7 +14,7 @@ Update this at the end of every phase (the `/phase` command does it).
 | 7 | Realtime status and alerts | done | 2026-10-20 | Socket.IO (token auth, owner/user rooms), live status board, beep + toasts, alerts list with acknowledge, PWA + Web Push, agent simulator. See "Phase 7" below. |
 | 8 | Desktop agent core | done | 2026-10-20 | Electron agent (consent, sign-in, tray timer, Stop/Start, 30 s heartbeats with a disk queue, config sync, OS layer), device tokens, sign-in version, owner Device info; Playwright drives the real agent. See "Phase 8" below. |
 | 9 | Face scan, idle detection and verification | done | 2026-10-23 | Human face library (spike), guided face scan with photo confirm and glasses option, duplicate check, re-scan, encrypted photo; agent idle checks with camera window, "Are you there?", offline event queue. See "Phase 9" below. |
-| 10 | Restricted mode | todo | | |
+| 10 | Restricted mode | done (Mac checks pending) | 2026-12-08 | Access rules page (Off / Learn / On, apps, websites, blocked attempts), agent website filter and app guard on company MacBooks, admin setup and emergency unblock scripts, tamper and device-mismatch alerts, consent v3. Built and tested on Windows; the real Mac checks are manual. See "Phase 10" below and docs/RESTRICTED_MODE.md. |
 | 11 | Packaging and deployment | todo | | |
 | 12 | Hardening and handover | todo | | |
 
@@ -672,6 +672,141 @@ Update this at the end of every phase (the `/phase` command does it).
   - Code-review nice-to-haves: cancel a check when the laptop sleeps; the CPU sample right after a check includes the model load.
 - `spike/face/` (demo photos, test clips, ~100 MB) stays on this laptop only; delete it when you no longer need to re-run the spike.
 
+## Phase 10 — Restricted mode (done 2026-12-08, Mac checks pending)
+Guide for setup, rollout and emergencies: docs/RESTRICTED_MODE.md.
+
+**Decided with the user (2026-12-08)**
+1. **No spare Mac yet:** built and tested on Windows; every real Mac check is under "Manual checks pending".
+2. **Which Mac is restricted (closes Phase 8 security M2):** the admin setup script writes a root-owned marker naming the employee's macOS account. Blocking needs all of these:
+   - the employee set to COMPANY_MACBOOK;
+   - macOS;
+   - a valid marker;
+   - the logged-in macOS account is the one in the marker;
+   - the owner's mode On;
+   - the Mac set up with `--enforce`.
+
+   On any other computer nothing is restricted and the owner gets a device-mismatch alert.
+3. **Agent not running → no websites** for the employee's macOS account (fail-closed). The admin account and the login window are not affected.
+4. **Consent v3** (`2026-12-v3`) adds: "On a company MacBook, while you are signed in to the desktop agent, the names of apps and websites that are not on the allowed list (never what you do in them) are reported to the owner, also while the list is only being tested and nothing is blocked." (wording made exact after the security review: learn mode reports items that are not on the list, and only while signed in.)
+5. Defaults in the approved plan:
+   - one mode for all company MacBooks (Off / Learn / On), starting at Learn; On is refused while no app or no website is enabled (409 `ALLOWLIST_EMPTY`), and the last enabled one cannot be removed while On;
+   - a disallowed app gets a notice, SIGTERM after 30 s and SIGKILL 5 s later (5 s if reopened within 10 min);
+   - always allowed: the agent, macOS internals, System Settings, helpers inside an allowed app, the server and web hosts, localhost;
+   - allowed apps must run from `/Applications` or a system folder;
+   - IP-address sites refused unless they are the server's;
+   - tamper and mismatch alerts beep, toast and push; blocked attempts are only listed and kept 90 days;
+   - the setup script defaults to log-only; port 28100;
+   - Antigravity is not in the default list until its bundle id and websites are confirmed.
+
+**Built**
+- **Shared** (`schemas/restriction.ts`):
+  - modes, allowlist entries and bodies, the bundle-id check;
+  - `normalizeDomain()` (scheme, path, port, `*.` and trailing dot removed; IDN to punycode; at least one dot);
+  - agent policy `{ mode, apps, domains }` in `AgentConfig.restriction` (null for everyone else, and for an older server's config); the always-allowed server and dashboard hosts come from the agent's build config;
+  - the agent report (status, ≤ 20 tamper events with a local id, ≤ 200 attempt counters per IST day);
+  - tamper kinds and labels, `RESTRICTION_STATE_LABELS`;
+  - `Alert` kind `TAMPER` with `tamperKind` and `deviceId`; `DeviceView` gains `companySetup`, `restrictionState`, `restrictionReportedAt`;
+  - the owner socket event `tamper:alert`;
+  - consent v3.
+- **Server:**
+  - Migration `20261208093229_restricted_mode`:
+    - `restriction_settings` (one row, check `id = 1`);
+    - `allowlist_entries` (unique kind + value);
+    - `blocked_attempts` (unique device, kind, value, IST day, blocked);
+    - `tamper_events` (unique device + local id);
+    - `alerts.tamper_kind`, `alerts.device_id` and the `TAMPER` alert kind;
+    - `devices.company_setup`, `restriction_state` and `restriction_reported_at`.
+  - Seed: the settings row (Learn) and the default list (`lib/default-allowlist.ts`), only when the settings row is missing, so deleted entries are never re-added.
+  - Owner endpoints, each change audited:
+    - `GET/PATCH /restriction`: mode, lists, always-allowed items and the company-MacBook device summary;
+    - `POST /allowlist` (409 `ALLOWLIST_EXISTS`), `PATCH/DELETE /allowlist/:id`;
+    - `GET /blocked-attempts?days=7|30&employeeId=`, grouped by item with the employees, count, last seen, blocked or would-be-blocked, and whether it is allowed now.
+  - Agent config: `restriction` only for COMPANY_MACBOOK on a macOS device (rule 5 on the server). The policy is in `configRev`, so an owner change reaches agents at the next sync.
+  - `POST /agent/restriction-report` (device token only):
+    - limited to 60 per device per 15 min, counted before any await;
+    - status saved on the device row;
+    - device mismatch (Windows or another OS, no setup, another macOS account) alerts at most once a day per computer;
+    - tamper events are stored once per local id; an open alert of the same kind on the same computer within 15 min absorbs repeats;
+    - attempt counters are upserted with the larger count, so a retried report never double counts;
+    - app and host names are never logged (tested).
+  - TAMPER alerts go to the owner as `tamper:alert` and push ("Rahul: website blocking settings were changed …"); the Alerts list filters by kind.
+  - Retention: blocked attempts after 90 days and tamper events after 6 months, in the hourly prune.
+- **Web:**
+  - New owner page **Access rules** (`/owner/access-rules`, in the menu and on More):
+    - mode switch with a confirm for On, plus the device summary;
+    - apps (name + bundle id, with the `osascript` hint) and websites: add, turn off/on, remove;
+    - the always-allowed list;
+    - blocked apps and websites (7/30 days, employee filter, "Blocked" / "Would be blocked" / "Allowed now", one-tap **Allow**);
+    - the last company-MacBook alerts with Acknowledge.
+  - Employee page: "Restricted mode: …" line per device, and company-MacBook alerts when the employee is COMPANY_MACBOOK.
+  - Alerts page: "Type" filter; TAMPER alerts labelled "Company MacBook".
+  - `tamper:alert`: sticky toast with a beep and a link to Access rules.
+- **Agent** (`src/enforcement/`):
+  - `decide.ts`: pure `decideRestriction()`.
+  - `machine.ts`: reads the marker; the folder and file must be owned by root, not group/world-writable and not links.
+  - `site-rules.ts`: domain and subdomain matching.
+  - `proxy.ts`: local HTTP/CONNECT proxy on 127.0.0.1 with Node `http`/`net`, no new dependency, no certificate interception:
+    - loopback clients only, refuses loops back to itself;
+    - connection cap and idle timeouts;
+    - escaped 403 page;
+    - hop-by-hop headers removed.
+  - `app-guard.ts`: warn → SIGTERM → SIGKILL state machine (essentials, nested bundles, path rule, reopen window, list changes during the grace period).
+  - `tamper.ts`: two `scutil --proxy` misses in a row → one PROXY_CHANGED per incident.
+  - `outbox.ts`: disk queue `restriction-outbox.json` (latest status, ≤ 100 tamper events, ≤ 500 counters).
+  - `os.ts`: macOS adapter (`ps`, `plutil`, `scutil`, `stat /dev/console`) and a fake.
+  - `controller.ts`: own timers (evaluate every 5 s, app check every 3 s), outside AgentCore's queue. It starts at app start with the cached rules (`restriction.json`) and reports SETUP_REMOVED, PROXY_PORT_TAKEN (retries every 10 s), PROXY_CHANGED and APP_NOT_CLOSED.
+  - Block notice window (`main/block-notice.ts`, `renderer/notice.html`): not focusable, own CSP, sender checks; at most one website notice per 30 s.
+  - AgentCore passes `config.restriction` to the controller and sends the report on sync, at sign-in and before sign-out. A refused report is dropped; an offline one waits.
+  - Tray and home screen: "Restricted mode: on / log only / log only (dry run) / off / waiting for the rules / not used on this computer". Quit asks first while the website filter runs.
+- **Mac scripts** (bash 3.2, full program paths, `--print` changes nothing, each step asks y/N; never run by Claude):
+  - `scripts/mac/restricted-setup.sh --user <name> [--port] [--enforce]`: refuses admins, the admin running it and system accounts; writes the marker, installs the helper and the LaunchDaemon `com.leaderskey.proxyguard`.
+  - `scripts/mac/proxy-guard.sh` (root, every 15 s and on network changes): sets the web and secure web proxy to 127.0.0.1:28100 only while the employee's account is on screen; otherwise turns off only its own entries; logs changes only.
+  - `scripts/mac-unblock.sh`: removes the helper and the setup and turns the proxies off on every network service. It works without the agent.
+- **Tests:** 930 unit tests (shared 120, face 14, server 416, web 138, agent 242), all passing.
+  - shared `restriction.test.ts` 43;
+  - server `routes/restriction.test.ts` 22 (CRUD, audit, mode guard, policy only for COMPANY_MACBOOK on macOS, configRev after an edit, device-only report, rate limit, folding, local-id retry, larger count wins, mismatch cases incl. a non-company employee on a set-up Mac, attempts only from a restricted Mac, the 300-item cap, late tamper events, grouped attempts, prune, no names in logs), seed +1, plus RBAC lists;
+  - agent: decide 7 (every input combination plus the block invariant), proxy over real loopback sockets 13, app guard 18, controller 22, outbox 9, machine 6, site rules 6, tamper 5, parsers 7, scripts 19 (`bash -n`, full paths, `--print`, bash 3.2, admin refused, log-only default, safe install, a broken setup releases the proxy, unblock steps), notice text 3, core +8;
+  - web: Access-rules helpers 11, `tamper:alert` effects 2.
+- **Playwright:** 38 passed, 1 skipped by design (the production-build check runs once, on desktop).
+- **Live check on this laptop** (`LK_AGENT_DEV_PRETEND_MAC=1` with a test setup file, no system settings touched): the real Electron agent's filter listened on 127.0.0.1:28100, passed `curl -x` traffic while waiting for rules (200), and refused a plain request and a loop via `127.1` (400).
+  - `access-rules.spec` (desktop and phone): add an app and a site, Learn → On with the confirm, a device-token report with a tamper event and a blocked site, toast and beep, employee filter, Allow, Acknowledge, back to Learn; a Windows device's mismatch alert under Alerts > Company MacBook.
+  - `agent.spec`: a COMPANY_MACBOOK employee on the Windows agent sees "Restricted mode: not used on this computer" and the owner gets the mismatch alert.
+- **Reviews:**
+  - security-reviewer: no Critical. Fixed:
+    - H1, partly: an allowed app started with its own proxy switches (`--no-proxy-server` …) is closed when On and reported as PROXY_CHANGED; `*.local` and `169.254/16` were taken off the bypass list. The rest is listed under Known limitations.
+    - M1: a missing or broken setup file turns our proxy entries off instead of leaving every account without websites (the port now comes from the LaunchDaemon).
+    - M3: allowed apps must run from `/Applications`, `/System/Applications`, `/System/Library` or the Cryptexes volume (not `/System/Volumes/Data/…`); macOS internals no longer include `/usr/local`.
+    - M4: a non-company employee on a set-up Mac's restricted account raises a device-mismatch alert.
+    - M5: each tamper event and its alert are written in one transaction.
+    - M6: with a dev test marker the agent never reads apps or closes them, even on a real Mac.
+    - M7: attempts are counted only while an employee is signed in with the current consent; the consent sentence now says items not on the list are reported, also in Learn mode.
+    - M8: attempts are stored only from a really restricted company Mac, at most 300 different items per Mac per day.
+    - L1: sign-out keeps unsent tamper events. L2: the forwarded Host is the judged host, `*.localhost` goes to 127.0.0.1, loops by any spelling are refused, an odd upstream answer cannot crash the agent. L4: the helper is installed by rename, only from a folder nobody else can change; the user name is made exact; a Guest account warning.
+  - code-reviewer fixed:
+    - Must-fix: an unreadable Info.plist (plutil timeout) no longer closes allowed apps; the report transaction; `sudo /bin/bash` in docs and scripts (and the scripts are committed executable).
+    - Should-fix: helper and agent agree on a broken setup (M1 above); no false PROXY_CHANGED without a network or after sleep; a website notice never hides an app's countdown and shows once per site per 10 minutes; no Allow button for apps without an app id or outside `/Applications` (the page says why); the invalid UTF-8 byte; these PROGRESS corrections.
+    - Nice-to-haves: tamper events kept 30 days back instead of 12 h, folding by server time; `.APP` bundles; the "Restricted mode" line hidden on personal employees' laptops; `stop()` waits for a running check; `restriction` defaults to null; seed test for the default list.
+  - Not done (open): a 400 on a report still drops the whole report (the agent builds reports from its own checked data); `proxyOk` is reported but not stored or shown; CONNECT to any port of an allowed site; one-tap Allow trusts the app name the agent sent (the app id is shown under it).
+
+**Deviations from the plan**
+- Tamper events have their own table `tamper_events` (raw log, idempotent by the agent's local id, kept 6 months) in addition to TAMPER alerts. Without it a folded repeat or a retried report could not be told apart.
+- The root helper (LaunchDaemon) keeps the proxy set; the agent never runs `networksetup` (a standard user cannot).
+- The agent keeps the server's rules in `restriction.json` next to the outbox, not in `agent.json` prefs.
+- WAITING (a company Mac that has never received rules) passes everything through: nothing is blocked before the server has confirmed the employee is COMPANY_MACBOOK.
+- The report is also sent at sign-in, so a mismatch shows within seconds.
+- The plan's in-memory cache of the policy was not built: a company-Mac heartbeat reads it from the database (3 small queries), which is fine for 16 employees.
+- Tamper events are taken up to 30 days late (listed quietly), not only 12 h like heartbeats: evidence from a laptop that was offline over a weekend is kept.
+- Blocked attempts are stored only from a company Mac that is really restricted (COMPANY_MACBOOK, macOS, setup marker, the listed account) and capped at 300 items per Mac per day.
+- The device-mismatch label is "Company MacBook setting does not match this computer"; it also covers a non-company employee on a set-up Mac.
+- Dev-only `LK_AGENT_DEV_PRETEND_MAC=1` runs only the website filter on Windows (no system settings, no app closing), and `LK_AGENT_MACHINE_FILE` points at a test marker. Both are ignored in a packaged agent.
+- Known limitations (docs/RESTRICTED_MODE.md §7):
+  - without MDM an admin can switch it off (detected and reported);
+  - programs that ignore the system proxy (most Terminal tools, Docker, VPNs) are not website-filtered;
+  - while signed out the employee could edit the agent's own rule files until the next sign-in;
+  - up to 15 s after switching macOS accounts;
+  - Apple services need their domains added;
+  - plutil reading the JSON marker and Node `fetch` ignoring the system proxy must be confirmed on a Mac.
+
 ## Decisions
 (Record decisions made with the client, e.g. answers to PRD open questions.)
 Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The ones that affect the build:
@@ -694,6 +829,7 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - Q17: GPU PC runs Windows, on during office hours only.
 - Q19: phone push alerts wanted.
 - Q20: "do whatever is best": standard (non-admin) macOS accounts for company MacBook users.
+- Phase 10 (2026-12-08): the admin setup script marks which macOS account on which Mac is restricted (M2); no websites for that account while the agent is not running; consent v2026-12-v3 adds the sentence about reporting blocked app and website names; build on Windows now, test on a spare Mac later.
 - Phase 9 (2026-10-22/23): background work = CPU 40% over 2 min or a render/export program; screen locked = NO_ACTIVITY without the camera; one alert per absence; face library @vladmandic/human; optional second (glasses) look; duplicate face cancels the invite code.
 - 2026-10-21: no auto-start at login; Start day and End day buttons (web and agent); Start work again after End day with a confirm; owner sees "Day ended" until midnight. Replaces PRD E-1 (PRD not edited).
 - Phase 8 (2026-10-20): agent opened by itself without an open session asks "Start work?"; heartbeats IDLE after the idle interval without input or when locked; quitting the agent raises no alert.
@@ -764,5 +900,26 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - [ ] Phase 9 [SETUP][TEST] MacBook: package a test build (Phase 8 steps), sign in, press "Test the camera" and allow the macOS camera prompt; repeat the five cases. Check the indicator window appears above a full-screen app.
 - [ ] Phase 9 [DECISION]: random check timing (±25%) and showing why a heartbeat counted as active (security review L7)? And should the owner be notified of every successful re-scan (L8)?
 - [ ] Phase 9 [LEGAL]: get the final consent wording (v2026-10-v2) approved and collect signed paper consent from every employee before real use.
+- [ ] Phase 10 [SETUP][BLOCKER for the real test]: a spare Mac with a STANDARD test user and your admin account. Never your daily account (CLAUDE.md rule 6).
+- [ ] Phase 10 [SETUP]: after pulling, run `pnpm db:migrate` and then `pnpm db:seed` once on every existing install (dev and the client's server): the seed adds the Learn mode setting and the default list. If the mode is changed on Access rules before the seed runs, the default list is never added (add entries by hand then).
+- [ ] Phase 10 [SETUP]: package a test build (Phase 8 steps) and copy it to `/Applications` as the admin. Read docs/RESTRICTED_MODE.md, copy the `scripts` folder into the admin's home folder, then as the admin run `/bin/bash scripts/mac/restricted-setup.sh --user <test user> --print`, then `sudo /bin/bash scripts/mac/restricted-setup.sh --user <test user>` (log-only).
+- [ ] Phase 10 [TEST] bundle ids: check every default app with `/usr/bin/osascript -e 'id of app "…"'` and fix wrong ones on Access rules. Confirm Antigravity's app name, bundle id and websites, and add them.
+- [ ] Phase 10 [TEST] log-only: as the test user, `scutil --proxy` shows 127.0.0.1:28100; open a disallowed app and site → nothing is blocked; Access rules lists them as "Would be blocked". As the admin, browsing works and no proxy is set within 15 s.
+- [ ] Phase 10 [TEST] blocking: `sudo /bin/bash scripts/mac/restricted-setup.sh --user <test user> --enforce`, Access rules → On. A disallowed app gets the notice and closes after 30 s (5 s when reopened); a disallowed site is refused with a notice; allowed apps and sites (Chrome, VS Code, github.com …) still work. Check Safari and Chrome.
+- [ ] Phase 10 [TEST] tamper: as the admin (System Settings > Network > Proxies, while the test user is logged in via fast user switching) turn the proxy off → the owner gets "website blocking settings were changed" within about 10 s, and the helper sets it back within 15 s.
+- [ ] Phase 10 [TEST] agent quit: quit the agent → no websites for the test user; open it again → websites back. Also end it from Activity Monitor → the owner sees "Agent not running".
+- [ ] Phase 10 [TEST] emergency: Access rules → Off → everything works within about a minute. Then `sudo /bin/bash scripts/mac-unblock.sh` → `scutil --proxy` shows no proxy, the web works, the agent says "not used on this computer", and the owner gets "setup removed" (expected).
+- [ ] Phase 10 [TEST] bypass checks on the Mac, while On: `open -a "Google Chrome" --args --no-proxy-server` → Chrome is closed after 30 s and the owner gets "website blocking settings were changed"; Chrome opened normally still works. Check Chrome's helper processes do NOT carry proxy switches on their own (`ps -xww -o pid=,args= | grep -i proxy` as the test user) so normal Chrome is never closed.
+- [ ] Phase 10 [TEST] on the Mac: Safari's program path (`ps -xo pid=,comm= | grep Safari`): if it is under `/System/Volumes/Preboot/Cryptexes/`, add Safari to the list and check it is allowed. Also check whether `ps -o comm` shows a name faked with `exec -a` (security review M3) and report back.
+- [ ] Phase 10 [TEST] no false alerts: sleep and wake the Mac, and turn Wi-Fi off and on, while the test user is logged in and the mode is Learn or On → no "settings were changed" alert. Note any helper app (Microsoft AutoUpdate, Google Updater) that gets closed and decide whether to allow it.
+- [ ] Phase 10 [TEST] broken setup: as the admin, `sudo /bin/mv "/Library/Application Support/LeadersKey/machine.json" /tmp/` → within 15 s `scutil --proxy` shows no proxy for both accounts and the owner gets "setup removed"; move it back (`sudo /bin/mv /tmp/machine.json "/Library/Application Support/LeadersKey/"`) → the proxy returns for the test user.
+- [ ] Phase 10 [TEST] mismatch: a COMPANY_MACBOOK employee signs in on a personal Mac (no setup) and on Windows → mismatch alert, nothing blocked.
+- [ ] Phase 10 [TEST] on the Mac: confirm the agent's own server calls still work while blocking is On with an empty-ish list (they should not go through the proxy), and that `plutil` reads `machine.json` (the helper logs "not set up" otherwise).
+- [ ] Phase 10 [DECISION]: run Learn for 2-3 days with the client, review "Blocked apps and websites", then finalise the list and switch On.
+- [ ] Phase 10 [DECISION]: should blocked and would-be-blocked items be counted only during a work session (after Start day), or whenever the employee is signed in (now)? Blocking itself applies at all times on the company Mac.
+- [ ] Phase 10 [DECISION]: `vercel.app`, `railway.app` and `githubusercontent.com` on the default list let anyone's site through (including web proxies). Keep them, or allow only your own sub-sites?
+- [ ] Phase 10 [DECISION]: is Terminal on company MacBooks acceptable, given that command-line tools are not website-filtered (docs/RESTRICTED_MODE.md §7)?
+- [ ] Phase 10 [PAID][DECISION]: tell the client that without MDM blocking is best-effort (an admin can switch it off; it is reported). MDM is a paid option.
+- [ ] Phase 10 [LEGAL]: get consent v2026-12-v3 approved (replaces v2; one new sentence: on a company MacBook, the names of apps and websites not on the allowed list are reported while signed in to the agent, also in Learn mode; never what is done in them). The desktop agent asks every employee to accept it again at its next start; the web asks only new employees at registration, so existing employees should sign the updated paper form too.
 - [ ] Phase 11 / on-site: on the client's 4 GB RTX 3050, pull qwen3.5:4b, run the eval and check `ollama ps` says 100% GPU. If not, try `ollama pull qwen3.5:2b` (or `OLLAMA_NUM_CTX=3072`) and re-run. Record the final model (PRD Q21).
 - [ ] Phase 11: behind Cloudflare Tunnel, set `TRUST_PROXY=true` and use the real client IP (CF-Connecting-IP); otherwise every request looks like one IP and the per-IP limits act globally.

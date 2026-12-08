@@ -227,6 +227,7 @@ describe('desktop agent: device tokens', () => {
       'POST /api/v1/agent/idle-event',
       'POST /api/v1/agent/idle-events/:id/ack',
       'POST /api/v1/agent/logout',
+      'POST /api/v1/agent/restriction-report',
       'POST /api/v1/sessions/end-day',
       'POST /api/v1/sessions/start',
       'POST /api/v1/sessions/stop',

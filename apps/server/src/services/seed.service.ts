@@ -2,6 +2,7 @@ import { checkPassword, EmailSchema, PASSWORD_PROBLEM_MESSAGES } from '@lk/share
 import { dateOnlyToDb, istDateString } from '../lib/clock';
 import { hashPassword } from '../lib/passwords';
 import type { DataAccess } from '../repositories';
+import { DEFAULT_ALLOWED_APPS, DEFAULT_ALLOWED_DOMAINS } from '../lib/default-allowlist';
 import { DEFAULT_JOB_ROLES } from './job-role.service';
 
 export interface SeedInput {
@@ -12,6 +13,9 @@ export interface SeedInput {
 
 export interface SeedResult {
   jobRoles: number;
+  /** Restricted mode: settings (learn mode) and the starting allowlist, created only once, so
+   *  entries the owner removed are never added back. */
+  allowlist: 'created' | 'exists';
   owner: 'created' | 'exists' | 'skipped-other-owner-exists';
 }
 
@@ -35,14 +39,16 @@ export async function runSeed(data: DataAccess, input: SeedInput, now: Date): Pr
   }
 
   for (const role of DEFAULT_JOB_ROLES) await data.repos.jobRoles.upsertByKey(role.key, role.label);
+  const allowlist = (await seedRestriction(data)) ? 'created' : 'exists';
+  const base = { jobRoles: DEFAULT_JOB_ROLES.length, allowlist } as const;
 
   const existing = await data.repos.users.findByEmail(email.data);
   if (existing) {
     if (existing.role !== 'OWNER') throw new Error('OWNER_EMAIL belongs to an employee account');
-    return { jobRoles: DEFAULT_JOB_ROLES.length, owner: 'exists' };
+    return { ...base, owner: 'exists' };
   }
   if ((await data.repos.users.countByRole('OWNER')) > 0) {
-    return { jobRoles: DEFAULT_JOB_ROLES.length, owner: 'skipped-other-owner-exists' };
+    return { ...base, owner: 'skipped-other-owner-exists' };
   }
 
   const passwordHash = await hashPassword(password);
@@ -64,5 +70,17 @@ export async function runSeed(data: DataAccess, input: SeedInput, now: Date): Pr
       at: now,
     });
   });
-  return { jobRoles: DEFAULT_JOB_ROLES.length, owner: 'created' };
+  return { ...base, owner: 'created' };
+}
+
+/** Learn mode plus the starting allowlist, only when the settings row does not exist yet. */
+async function seedRestriction(data: DataAccess): Promise<boolean> {
+  return data.transaction(async (repos) => {
+    if (!(await repos.restriction.createSettingsIfMissing('LEARN'))) return false;
+    await repos.restriction.createEntries([
+      ...DEFAULT_ALLOWED_APPS.map((e) => ({ kind: 'APP' as const, ...e })),
+      ...DEFAULT_ALLOWED_DOMAINS.map((e) => ({ kind: 'DOMAIN' as const, ...e })),
+    ]);
+    return true;
+  });
 }

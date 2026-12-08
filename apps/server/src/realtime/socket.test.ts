@@ -163,6 +163,43 @@ describe('Socket.IO realtime', () => {
     expect(empGot).toEqual([]);
   });
 
+  it('forwards a tamper alert to the owner only, with ids, name and kind', async () => {
+    const owner = open(employee.ownerToken);
+    const emp = open(employee.accessToken);
+    await Promise.all([connected(owner), connected(emp)]);
+    const empGot = record(emp);
+    const tamper = next<Record<string, unknown>>(owner, 'tamper:alert');
+    const at = h.clock.now().toISOString();
+    h.app.serviceContext.bus.emit('alert:created', {
+      alert: {
+        id: '11111111-1111-4111-8111-111111111111',
+        kind: 'TAMPER',
+        employeeId: employee.userId,
+        employeeName: 'Rahul Sharma',
+        idleReason: null,
+        score: null,
+        securityKind: null,
+        tamperKind: 'SETUP_REMOVED',
+        deviceId: '33333333-3333-4333-8333-333333333333',
+        message: 'machine.json missing',
+        at,
+        receivedAt: at,
+        notified: true,
+        employeeAckAt: null,
+        ownerAckAt: null,
+      },
+    });
+    expect(await tamper).toEqual({
+      alertId: '11111111-1111-4111-8111-111111111111',
+      userId: employee.userId,
+      name: 'Rahul Sharma',
+      tamperKind: 'SETUP_REMOVED',
+      at,
+    });
+    await h.drain();
+    expect(empGot).toEqual([]);
+  });
+
   it('a late idle event only refreshes the owner lists (alert:stored, no idle:alert)', async () => {
     const owner = open(employee.ownerToken);
     await connected(owner);

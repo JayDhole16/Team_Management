@@ -23,6 +23,11 @@ try {
   );
   console.log(`Job roles: ${result.jobRoles} ensured.`);
   console.log(
+    result.allowlist === 'created'
+      ? 'Restricted mode: learn mode and the starting allowlist created.'
+      : 'Restricted mode: settings already exist (allowlist unchanged).',
+  );
+  console.log(
     {
       created: 'Owner account created from OWNER_EMAIL / OWNER_PASSWORD.',
       exists: 'Owner account already exists (password unchanged).',

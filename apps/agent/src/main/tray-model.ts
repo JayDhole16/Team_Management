@@ -1,4 +1,5 @@
 import type { AgentViewState } from '../shared/ipc-contract';
+import { RESTRICTION_LINE } from '../shared/restriction-text';
 import { formatDuration, sessionSeconds, viewDayStatus } from '../shared/timer';
 
 export type TrayAction =
@@ -43,6 +44,10 @@ export function buildTrayModel(
   let tooltip = app;
   if (!signedIn) {
     items.push({ kind: 'label', label: 'Not signed in' });
+    // Restricted mode keeps running while signed out.
+    if (state.restricted.state !== 'NOT_APPLICABLE') {
+      items.push({ kind: 'label', label: RESTRICTION_LINE[state.restricted.state] });
+    }
   } else {
     const connection =
       state.connection === 'offline'
@@ -61,8 +66,7 @@ export function buildTrayModel(
     if (state.idlePrompt) {
       items.push({ kind: 'action', id: 'imHere', label: "Are you there? I'm here", enabled: true });
     }
-    // Restricted mode arrives in Phase 10; until then nothing is ever blocked.
-    items.push({ kind: 'label', label: 'Restricted mode: off' });
+    items.push({ kind: 'label', label: RESTRICTION_LINE[state.restricted.state] });
     items.push({ kind: 'separator' });
     const canAct = state.connection !== 'offline' && !state.busy;
     const act = (id: TrayAction, label: string): TrayItem => ({

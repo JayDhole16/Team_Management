@@ -3,8 +3,10 @@ import { IPC } from '../shared/ipc-channels';
 import type {
   AgentBridge,
   AgentViewState,
+  BlockNotice,
   CameraCheckJob,
   CheckBridge,
+  NoticeBridge,
 } from '../shared/ipc-contract';
 
 // Sandboxed preload: the page gets exactly these functions, nothing from Node or Electron.
@@ -37,5 +39,11 @@ const check: CheckBridge = {
   result: (result) => ipcRenderer.invoke(IPC.checkResult, result) as Promise<void>,
 };
 
+// The block notice window. The main process answers only that page.
+const notice: NoticeBridge = {
+  get: () => ipcRenderer.invoke(IPC.noticeGet) as Promise<BlockNotice | null>,
+};
+
 contextBridge.exposeInMainWorld('agent', bridge);
 contextBridge.exposeInMainWorld('agentCheck', check);
+contextBridge.exposeInMainWorld('agentNotice', notice);

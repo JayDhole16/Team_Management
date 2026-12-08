@@ -76,6 +76,23 @@ enum AlertKind {
   IDLE
   /// Code abuse, account lock, token reuse, duplicate face.
   SECURITY
+  /// Restricted mode on a company MacBook (Phase 10): settings changed, setup removed,
+  /// device mismatch. The raw events are in tamper_events.
+  TAMPER
+}
+
+/// Restricted mode for all company MacBooks (Phase 10). LEARN only records what would be blocked.
+enum RestrictionMode {
+  OFF
+  LEARN
+  ENFORCE
+}
+
+enum AllowlistKind {
+  /// macOS bundle id, e.g. com.microsoft.VSCode
+  APP
+  /// Domain; also allows its subdomains.
+  DOMAIN
 }
 
 enum IdleReason {
@@ -125,26 +142,29 @@ model User {
   /// older token stops working at once, including ones issued while the reset was running.
   tokenVersion          Int         @default(0) @map("token_version")
 
-  jobRole         JobRole?           @relation(fields: [jobRoleId], references: [id])
-  devices         Device[]
-  refreshTokens   RefreshToken[]
-  consentRecords  ConsentRecord[]
-  codesCreated    AccessCode[]       @relation("CodeCreatedBy")
-  codesTargeted   AccessCode[]       @relation("CodeTarget")
-  codesRegistered AccessCode[]       @relation("CodeRegistered")
-  auditEntries    AuditLog[]
-  workSessions    WorkSession[]
-  workDayEnds     WorkDayEnd[]
-  heartbeats      Heartbeat[]
-  projectsCreated Project[]          @relation("ProjectCreatedBy")
-  tasksAssigned   Task[]             @relation("TaskAssignee")
-  tasksCreated    Task[]             @relation("TaskCreatedBy")
-  taskEvents      TaskStatusEvent[]
-  progressUpdates ProgressUpdate[]
-  alerts          Alert[]            @relation("AlertEmployee")
-  alertsAcked     Alert[]            @relation("AlertAckedBy")
-  pushSubs        PushSubscription[]
-  profilePhoto    ProfilePhoto?
+  jobRole          JobRole?              @relation(fields: [jobRoleId], references: [id])
+  devices          Device[]
+  refreshTokens    RefreshToken[]
+  consentRecords   ConsentRecord[]
+  codesCreated     AccessCode[]          @relation("CodeCreatedBy")
+  codesTargeted    AccessCode[]          @relation("CodeTarget")
+  codesRegistered  AccessCode[]          @relation("CodeRegistered")
+  auditEntries     AuditLog[]
+  workSessions     WorkSession[]
+  workDayEnds      WorkDayEnd[]
+  heartbeats       Heartbeat[]
+  projectsCreated  Project[]             @relation("ProjectCreatedBy")
+  tasksAssigned    Task[]                @relation("TaskAssignee")
+  tasksCreated     Task[]                @relation("TaskCreatedBy")
+  taskEvents       TaskStatusEvent[]
+  progressUpdates  ProgressUpdate[]
+  alerts           Alert[]               @relation("AlertEmployee")
+  alertsAcked      Alert[]               @relation("AlertAckedBy")
+  pushSubs         PushSubscription[]
+  profilePhoto     ProfilePhoto?
+  blockedAttempts  BlockedAttempt[]
+  tamperEvents     TamperEvent[]
+  restrictionEdits RestrictionSettings[]
 
   @@index([role, status])
   @@map("users")
@@ -177,28 +197,37 @@ model JobRole {
 
 /// A desktop agent install, signed in as one employee (ARCHITECTURE section 13).
 model Device {
-  id           String     @id @default(uuid()) @db.Uuid
-  userId       String     @map("user_id") @db.Uuid
+  id                    String     @id @default(uuid()) @db.Uuid
+  userId                String     @map("user_id") @db.Uuid
   /// Random id the agent created on first run.
-  installId    String     @map("install_id") @db.Uuid
+  installId             String     @map("install_id") @db.Uuid
   /// macos | windows
-  os           String
-  osVersion    String?    @map("os_version")
-  hostname     String
-  agentVersion String     @map("agent_version")
+  os                    String
+  osVersion             String?    @map("os_version")
+  hostname              String
+  agentVersion          String     @map("agent_version")
   /// The employee's device mode when the agent signed in (the user row is the source of truth).
-  mode         DeviceMode
+  mode                  DeviceMode
   /// HMAC-SHA256 of the device token (keyed with REFRESH_TOKEN_SECRET). Null once signed out.
-  tokenHash    String?    @unique @map("token_hash")
+  tokenHash             String?    @unique @map("token_hash")
   /// The user's tokenVersion at sign-in; the token is refused once that changes.
-  tokenVersion Int        @default(0) @map("token_version")
+  tokenVersion          Int        @default(0) @map("token_version")
   /// Signed out, deactivated, password reset or token reuse.
-  revokedAt    DateTime?  @map("revoked_at")
-  lastSeenAt   DateTime?  @map("last_seen_at")
-  createdAt    DateTime   @default(now()) @map("created_at")
+  revokedAt             DateTime?  @map("revoked_at")
+  lastSeenAt            DateTime?  @map("last_seen_at")
+  createdAt             DateTime   @default(now()) @map("created_at")
+  /// Restricted mode as the agent last reported it (Phase 10). Shown to the owner only; the
+  /// server never trusts it for access decisions.
+  companySetup          Boolean?   @map("company_setup")
+  /// NOT_APPLICABLE | WAITING | OFF | LEARN | DRY_RUN | ENFORCING (checked with Zod).
+  restrictionState      String?    @map("restriction_state")
+  restrictionReportedAt DateTime?  @map("restriction_reported_at")
 
-  user         User          @relation(fields: [userId], references: [id])
-  workSessions WorkSession[]
+  user            User             @relation(fields: [userId], references: [id])
+  workSessions    WorkSession[]
+  alerts          Alert[]
+  blockedAttempts BlockedAttempt[]
+  tamperEvents    TamperEvent[]
 
   @@unique([userId, installId])
   @@index([userId])
@@ -461,7 +490,12 @@ model Alert {
   score         Float?
   /// SECURITY: e.g. CLAIM_IP_BLOCKED.
   securityKind  String?     @map("security_kind")
-  /// SECURITY: text written by the server, never user input.
+  /// TAMPER: e.g. PROXY_CHANGED (checked with Zod).
+  tamperKind    String?     @map("tamper_kind")
+  /// TAMPER: the employee's computer.
+  deviceId      String?     @map("device_id") @db.Uuid
+  /// SECURITY: text written by the server, never user input. TAMPER: the agent's short detail
+  /// (plain text, length-capped).
   message       String?
   /// When it happened (client time for idle events, clamped).
   at            DateTime
@@ -474,8 +508,9 @@ model Alert {
   ownerAckAt    DateTime?   @map("owner_ack_at")
   ownerAckById  String?     @map("owner_ack_by") @db.Uuid
 
-  user       User? @relation("AlertEmployee", fields: [userId], references: [id])
-  ownerAckBy User? @relation("AlertAckedBy", fields: [ownerAckById], references: [id])
+  user       User?   @relation("AlertEmployee", fields: [userId], references: [id])
+  ownerAckBy User?   @relation("AlertAckedBy", fields: [ownerAckById], references: [id])
+  device     Device? @relation(fields: [deviceId], references: [id])
 
   @@index([ownerAckAt, at])
   @@index([userId, at])
@@ -497,4 +532,80 @@ model PushSubscription {
 
   @@index([userId])
   @@map("push_subscriptions")
+}
+
+/// Restricted-mode settings for all company MacBooks: one row (id = 1, checked in SQL).
+/// Created by the seed together with the default allowlist.
+model RestrictionSettings {
+  id          Int             @id @default(1)
+  mode        RestrictionMode @default(LEARN)
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+  updatedById String?         @map("updated_by") @db.Uuid
+
+  updatedBy User? @relation(fields: [updatedById], references: [id])
+
+  @@map("restriction_settings")
+}
+
+/// Apps (bundle ids) and websites (domains) allowed on company MacBooks.
+model AllowlistEntry {
+  id        String        @id @default(uuid()) @db.Uuid
+  kind      AllowlistKind
+  /// APP: bundle id as typed. DOMAIN: lowercase ASCII (punycode) domain.
+  value     String
+  label     String
+  enabled   Boolean       @default(true)
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+
+  @@unique([kind, value])
+  @@map("allowlist_entries")
+}
+
+/// Blocked (or, in learn mode / dry-run, would-be-blocked) apps and websites, one running total
+/// per device, item and Asia/Kolkata day. The agent sends totals, the server keeps the larger,
+/// so a retried report never double counts. Kept 90 days. Host names only, never pages.
+model BlockedAttempt {
+  id       String        @id @default(uuid()) @db.Uuid
+  userId   String        @map("user_id") @db.Uuid
+  deviceId String        @map("device_id") @db.Uuid
+  kind     AllowlistKind
+  value    String
+  /// App name as macOS shows it (apps only).
+  label    String?
+  day      DateTime      @db.Date
+  blocked  Boolean
+  count    Int
+  firstAt  DateTime      @map("first_at")
+  lastAt   DateTime      @map("last_at")
+
+  user   User   @relation(fields: [userId], references: [id])
+  device Device @relation(fields: [deviceId], references: [id])
+
+  @@unique([deviceId, kind, value, day, blocked])
+  @@index([day])
+  @@index([userId, day])
+  @@map("blocked_attempts")
+}
+
+/// Every restricted-mode problem reported by an agent (or a device mismatch seen by the server).
+/// The owner is alerted through `alerts` (kind TAMPER, folded); this is the full log.
+model TamperEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  deviceId   String   @map("device_id") @db.Uuid
+  /// The agent's random id, so a retried report is stored once. Null for server-raised events.
+  localId    String?  @map("local_id") @db.Uuid
+  kind       String
+  detail     String?
+  at         DateTime
+  receivedAt DateTime @map("received_at")
+
+  user   User   @relation(fields: [userId], references: [id])
+  device Device @relation(fields: [deviceId], references: [id])
+
+  @@unique([deviceId, localId])
+  @@index([userId, at])
+  @@index([at])
+  @@map("tamper_events")
 }

@@ -1,8 +1,10 @@
+import { AlertKindSchema } from '@lk/shared';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { ackAllAlerts, listAlerts, type AlertFilter } from '../../api/alerts';
 import { listEmployees } from '../../api/employees';
 import {
+  ALERT_KIND_BADGE,
   AlertCard,
   SoundPanel,
   useInvalidateAlerts,
@@ -19,18 +21,20 @@ import {
 } from '../../components/ui';
 import { ALERTS_KEY } from '../../realtime/effects';
 
-/** O-8: idle and security alerts; they stay open until acknowledged. */
+/** O-8: idle, security and company MacBook alerts; they stay open until acknowledged. */
 export function AlertsPage() {
   const [params, setParams] = useSearchParams();
   const filter: AlertFilter = {
     // Open alerts first: that is what needs attention.
     openOnly: params.get('show') !== 'all',
     employeeId: params.get('employeeId') ?? undefined,
+    kind: AlertKindSchema.safeParse(params.get('kind')).data,
   };
   const setFilter = (next: AlertFilter) => {
     const search = new URLSearchParams();
     if (!next.openOnly) search.set('show', 'all');
     if (next.employeeId) search.set('employeeId', next.employeeId);
+    if (next.kind) search.set('kind', next.kind);
     setParams(search, { replace: true });
   };
 
@@ -59,7 +63,8 @@ export function AlertsPage() {
         title={openCount.data ? `Alerts (${openCount.data.count} open)` : 'Alerts'}
         actions={
           newestOpen &&
-          !filter.employeeId && (
+          !filter.employeeId &&
+          !filter.kind && (
             <Button
               variant="secondary"
               loading={ackAll.isPending}
@@ -85,7 +90,21 @@ export function AlertsPage() {
           </Button>
         ))}
       </div>
-      <div className="md:max-w-sm">
+      <div className="grid gap-2 md:max-w-2xl md:grid-cols-2">
+        <SelectField
+          label="Type"
+          value={filter.kind ?? ''}
+          onChange={(e) =>
+            setFilter({ ...filter, kind: AlertKindSchema.safeParse(e.target.value).data })
+          }
+        >
+          <option value="">All types</option>
+          {AlertKindSchema.options.map((kind) => (
+            <option key={kind} value={kind}>
+              {ALERT_KIND_BADGE[kind]}
+            </option>
+          ))}
+        </SelectField>
         <SelectField
           label="Employee"
           value={filter.employeeId ?? ''}
@@ -103,7 +122,7 @@ export function AlertsPage() {
       <ErrorBox error={alerts.error ?? ackAll.error ?? employees.error ?? openCount.error} />
       {alerts.data && items.length === 0 && (
         <EmptyState title={filter.openOnly ? 'No open alerts' : 'No alerts yet'}>
-          Idle checks that fail and security warnings appear here.
+          Idle checks that fail, security warnings and company MacBook problems appear here.
         </EmptyState>
       )}
       <ul className="space-y-3">

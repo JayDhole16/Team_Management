@@ -1,6 +1,10 @@
 import { ApiErrorSchema, PushConfigSchema } from '@lk/shared';
 import { describe, expect, it } from 'vitest';
-import { isAllowedPushEndpoint, MAX_PUSH_SUBSCRIPTIONS } from '../services/push.service';
+import {
+  alertPushPayload,
+  isAllowedPushEndpoint,
+  MAX_PUSH_SUBSCRIPTIONS,
+} from '../services/push.service';
 import { fakePushSender } from '../test/fake-push';
 import { bearer, createHarness, type Harness } from '../test/helpers';
 
@@ -123,6 +127,30 @@ describe('push subscriptions and alert pushes', () => {
     expect(payload?.body).toBe(
       'Wrong access codes from one address (18 Oct, 10:30). Open the dashboard.',
     );
+  });
+
+  it('a company MacBook (tamper) alert names the employee but never carries the agent detail', () => {
+    const payload = alertPushPayload({
+      id: '11111111-1111-4111-8111-111111111111',
+      kind: 'TAMPER',
+      employeeId: '22222222-2222-4222-8222-222222222222',
+      employeeName: 'Rahul Sharma',
+      idleReason: null,
+      score: null,
+      securityKind: null,
+      tamperKind: 'PROXY_CHANGED',
+      deviceId: '33333333-3333-4333-8333-333333333333',
+      message: 'Web proxy pointed at 10.0.0.9:8080',
+      at: '2026-10-18T05:00:00.000Z',
+      receivedAt: '2026-10-18T05:00:00.000Z',
+      notified: true,
+      employeeAckAt: null,
+      ownerAckAt: null,
+    });
+    expect(payload).toMatchObject({
+      title: 'Company MacBook alert',
+      body: 'Rahul Sharma: website blocking settings were changed (18 Oct, 10:30)',
+    });
   });
 
   it('refuses endpoints that are not a browser push service', async () => {

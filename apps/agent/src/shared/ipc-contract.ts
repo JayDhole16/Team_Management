@@ -1,4 +1,4 @@
-import type { DayInfo, IdleReason } from '@lk/shared';
+import type { DayInfo, IdleReason, RestrictionState } from '@lk/shared';
 import { z } from 'zod';
 
 export { IPC } from './ipc-channels';
@@ -59,7 +59,18 @@ export interface AgentViewState {
   face: 'enrolled' | 'not_enrolled' | 'needs_rescan' | 'unknown';
   /** First-run camera test (ARCHITECTURE section 13, point 2). */
   cameraTest: CameraTestState;
+  /** Restricted mode on this computer (company MacBooks only). */
+  restricted: RestrictionView;
 }
+
+/** What the window and tray show about restricted mode. */
+export interface RestrictionView {
+  state: RestrictionState;
+  /** The website filter runs: quitting the agent leaves this account without internet. */
+  filterOn: boolean;
+}
+
+export const NOT_RESTRICTED: RestrictionView = { state: 'NOT_APPLICABLE', filterOn: false };
 
 /**
  * needed: never reached the camera on this computer; running; ok: camera works and a face was
@@ -84,6 +95,19 @@ export type CameraCheckResult = z.infer<typeof CameraCheckResultSchema>;
 /** What the check window is asked to do: compare with these looks (null: presence only). */
 export interface CameraCheckJob {
   looks: number[][] | null;
+}
+
+/** A restricted-mode notice (an app about to close, a website refused). Plain text only. */
+export interface BlockNotice {
+  title: string;
+  body: string;
+  /** For an app: when it closes (epoch ms), so the window can count down. */
+  closesAt: number | null;
+}
+
+/** The API the preload script exposes on `window.agentNotice` (notice window only). */
+export interface NoticeBridge {
+  get(): Promise<BlockNotice | null>;
 }
 
 /** The API the preload script exposes on `window.agentCheck` (camera check window only). */

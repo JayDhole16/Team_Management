@@ -59,6 +59,25 @@ export function createAlertRepository(db: Db) {
         select: { id: true },
       }),
 
+    /**
+     * A TAMPER alert of this kind for this device that a repeat folds into: open and raised
+     * since `openSince`, or (when given) raised since `anySince` even if acknowledged.
+     */
+    findTamperToFold: (deviceId: string, tamperKind: string, openSince: Date, anySince?: Date) =>
+      db.alert.findFirst({
+        where: {
+          kind: 'TAMPER',
+          deviceId,
+          tamperKind,
+          // By when the server received them (a laptop clock can be wrong).
+          OR: [
+            { ownerAckAt: null, receivedAt: { gte: openSince } },
+            ...(anySince ? [{ receivedAt: { gte: anySince } }] : []),
+          ],
+        },
+        select: { id: true },
+      }),
+
     countOpen: (): Promise<number> => db.alert.count({ where: { ownerAckAt: null } }),
 
     /** Sets the ack only once (a second click keeps the first time). Returns rows changed. */

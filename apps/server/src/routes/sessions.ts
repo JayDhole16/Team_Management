@@ -36,6 +36,8 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: ServiceContext)
 
   app.post('/api/v1/agent/heartbeat', employee, async (request) => {
     const body = HeartbeatBatchBodySchema.parse(request.body);
-    return { data: await recordHeartbeats(ctx, currentUser(request), body) };
+    return {
+      data: await recordHeartbeats(ctx, currentUser(request), body, request.authDevice),
+    };
   });
 }

@@ -46,6 +46,29 @@ export function createDeviceRepository(db: Db) {
         data: { lastSeenAt: now, ...(agentVersion ? { agentVersion } : {}) },
       }),
 
+    /** What the agent last reported about restricted mode (shown to the owner only). */
+    setRestrictionStatus: (
+      id: string,
+      data: { companySetup: boolean; restrictionState: string; at: Date },
+    ) =>
+      db.device.update({
+        where: { id },
+        data: {
+          companySetup: data.companySetup,
+          restrictionState: data.restrictionState,
+          restrictionReportedAt: data.at,
+        },
+      }),
+
+    /** Signed-in agents (not revoked) of active COMPANY_MACBOOK employees. */
+    listCompanyMacbookAgents: () =>
+      db.device.findMany({
+        where: {
+          revokedAt: null,
+          user: { status: 'ACTIVE', role: 'EMPLOYEE', deviceMode: 'COMPANY_MACBOOK' },
+        },
+      }),
+
     /** Signs one agent out. Returns 1 if this call did it. */
     async revoke(id: string, now: Date): Promise<number> {
       const result = await db.device.updateMany({

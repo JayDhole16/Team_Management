@@ -18,6 +18,8 @@ export const IPC = {
   /** Camera check window only: fetch the job, report the result. */
   checkJob: 'check:job',
   checkResult: 'check:result',
+  /** Block notice window only: what to show. */
+  noticeGet: 'notice:get',
   openDashboard: 'agent:open-dashboard',
   signOut: 'agent:sign-out',
   backToLogin: 'agent:back-to-login',

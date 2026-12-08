@@ -184,6 +184,8 @@ export function toAlert(alert: AlertRow): Alert {
     idleReason: alert.idleReason,
     score: alert.score,
     securityKind: alert.securityKind,
+    tamperKind: alert.tamperKind,
+    deviceId: alert.deviceId,
     message: alert.message,
     at: alert.at.toISOString(),
     receivedAt: alert.receivedAt.toISOString(),

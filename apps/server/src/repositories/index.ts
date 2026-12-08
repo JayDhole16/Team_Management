@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from '../generated/prisma/client';
 import { createAccessCodeRepository } from './access-code.repository';
 import { createAlertRepository } from './alert.repository';
 import { createAuditRepository } from './audit.repository';
+import { createBlockedAttemptRepository } from './blocked-attempt.repository';
 import { createConsentRepository } from './consent.repository';
 import { createDayEndRepository } from './day-end.repository';
 import { createDeviceRepository } from './device.repository';
@@ -12,7 +13,9 @@ import { createProjectRepository } from './project.repository';
 import { createPushSubscriptionRepository } from './push-subscription.repository';
 import { createHeartbeatRepository } from './heartbeat.repository';
 import { createRefreshTokenRepository } from './refresh-token.repository';
+import { createRestrictionRepository } from './restriction.repository';
 import { createSessionGapRepository } from './session-gap.repository';
+import { createTamperEventRepository } from './tamper-event.repository';
 import { createTaskRepository } from './task.repository';
 import { createUserRepository } from './user.repository';
 import { createWorkSessionRepository } from './work-session.repository';
@@ -39,6 +42,9 @@ export function createRepos(db: Db) {
     alerts: createAlertRepository(db),
     pushSubscriptions: createPushSubscriptionRepository(db),
     profilePhotos: createProfilePhotoRepository(db),
+    restriction: createRestrictionRepository(db),
+    blockedAttempts: createBlockedAttemptRepository(db),
+    tamperEvents: createTamperEventRepository(db),
   };
 }
 export type Repos = ReturnType<typeof createRepos>;
