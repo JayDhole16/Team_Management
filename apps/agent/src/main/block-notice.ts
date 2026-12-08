@@ -74,6 +74,9 @@ export function createBlockNotices(): BlockNotices {
 
   return {
     appWillClose: (label, seconds, reason) => show(appNotice(label, seconds, Date.now(), reason)),
+    appCloseCancelled: () => {
+      if (current && current.notice.closesAt !== null) close();
+    },
     siteBlocked: (host) => {
       if (current && current.notice.closesAt !== null && !current.win.isDestroyed()) return;
       show(siteNotice(host));

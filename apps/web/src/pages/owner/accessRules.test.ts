@@ -53,18 +53,20 @@ describe('entriesOf', () => {
 
 describe('deviceSummaryText', () => {
   it('says when no company MacBook agent is signed in', () => {
-    expect(deviceSummaryText({ total: 0, enforcing: 0, logOnly: 0, notSetUp: 0, unknown: 0 })).toBe(
-      'No company MacBook agent is signed in yet.',
-    );
+    expect(
+      deviceSummaryText({ total: 0, enforcing: 0, logOnly: 0, paused: 0, notSetUp: 0, unknown: 0 }),
+    ).toBe('No company MacBook agent is signed in yet.');
   });
 
   it('lists only the non-zero groups', () => {
-    expect(deviceSummaryText({ total: 3, enforcing: 1, logOnly: 0, notSetUp: 1, unknown: 1 })).toBe(
+    expect(
+      deviceSummaryText({ total: 3, enforcing: 1, logOnly: 0, paused: 0, notSetUp: 1, unknown: 1 }),
+    ).toBe(
       '3 company MacBooks: 1 blocking, 1 not set up or used on another computer, 1 not reported yet.',
     );
-    expect(deviceSummaryText({ total: 1, enforcing: 0, logOnly: 1, notSetUp: 0, unknown: 0 })).toBe(
-      '1 company MacBook: 1 log only.',
-    );
+    expect(
+      deviceSummaryText({ total: 2, enforcing: 0, logOnly: 1, paused: 1, notSetUp: 0, unknown: 0 }),
+    ).toBe('2 company MacBooks: 1 log only, 1 not in a work session (nothing blocked).');
   });
 });
 

@@ -122,8 +122,12 @@ test('access rules: lists, mode switch, blocked attempts with Allow, tamper aler
   await page.getByRole('button', { name: 'Add website' }).click();
   await expect(page.getByTestId('site-list')).toContainText(site);
 
-  // Learn -> On, after a confirm.
+  // Starts On (decided 2026-12-08). To Learn, and back to On after a confirm.
   const on = page.getByRole('button', { name: 'On (block)' });
+  const learn = page.getByRole('button', { name: 'Learn (log only)' });
+  await expect(on).toHaveAttribute('aria-pressed', 'true');
+  await learn.click();
+  await expect(learn).toHaveAttribute('aria-pressed', 'true');
   page.once('dialog', (d) => void d.accept());
   await on.click();
   await expect(on).toHaveAttribute('aria-pressed', 'true');
@@ -180,13 +184,8 @@ test('access rules: lists, mode switch, blocked attempts with Allow, tamper aler
   await alert.first().getByRole('button', { name: 'Acknowledge' }).click();
   await expect(alert.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
   await expectNoSideScroll(page);
-
-  // Back to Learn so other tests start from the default.
-  await page.getByRole('button', { name: 'Learn (log only)' }).click();
-  await expect(page.getByRole('button', { name: 'Learn (log only)' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  // Left On: the default the next test starts from.
+  await expect(on).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a company MacBook employee signed in on Windows: mismatch alert, no rules sent', async ({

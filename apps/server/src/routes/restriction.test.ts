@@ -87,9 +87,9 @@ describe('restricted mode', () => {
     data(await call('GET', '/api/v1/restriction', owner), RestrictionSettingsSchema);
 
   describe('owner settings and allowlist', () => {
-    it('starts in learn mode with the seeded list', async () => {
+    it('starts On with the seeded list', async () => {
       const s = await settings();
-      expect(s.mode).toBe('LEARN');
+      expect(s.mode).toBe('ENFORCE');
       const values = s.entries.map((e) => `${e.kind}:${e.value}`);
       expect(values).toEqual(
         expect.arrayContaining([
@@ -98,7 +98,14 @@ describe('restricted mode', () => {
           'DOMAIN:github.com',
         ]),
       );
-      expect(s.devices).toEqual({ total: 0, enforcing: 0, logOnly: 0, notSetUp: 0, unknown: 0 });
+      expect(s.devices).toEqual({
+        total: 0,
+        enforcing: 0,
+        logOnly: 0,
+        paused: 0,
+        notSetUp: 0,
+        unknown: 0,
+      });
     });
 
     it('adds a normalised domain, refuses duplicates and bad values, and audits', async () => {
@@ -162,13 +169,23 @@ describe('restricted mode', () => {
       );
     });
 
-    it('turns blocking on, and refuses it with an empty list', async () => {
+    it('switches to learn and back on, and refuses On with an empty list', async () => {
+      const learn = await call('PATCH', '/api/v1/restriction', owner, { mode: 'LEARN' });
+      expect(data(learn, RestrictionSettingsSchema).mode).toBe('LEARN');
       const on = await call('PATCH', '/api/v1/restriction', owner, { mode: 'ENFORCE' });
       expect(on.statusCode, on.body).toBe(200);
       expect(data(on, RestrictionSettingsSchema).mode).toBe('ENFORCE');
       expect(
-        await h.db.auditLog.findMany({ where: { action: 'restriction.mode_changed' } }),
-      ).toEqual([expect.objectContaining({ meta: { from: 'LEARN', to: 'ENFORCE' } })]);
+        (
+          await h.db.auditLog.findMany({
+            where: { action: 'restriction.mode_changed' },
+            orderBy: { at: 'asc' },
+          })
+        ).map((a) => a.meta),
+      ).toEqual([
+        { from: 'ENFORCE', to: 'LEARN' },
+        { from: 'LEARN', to: 'ENFORCE' },
+      ]);
 
       await call('PATCH', '/api/v1/restriction', owner, { mode: 'LEARN' });
       await h.db.allowlistEntry.updateMany({ where: { kind: 'DOMAIN' }, data: { enabled: false } });
@@ -200,7 +217,7 @@ describe('restricted mode', () => {
   describe('agent config (CLAUDE.md rule 5)', () => {
     it('a company MacBook employee on macOS gets the enabled rules', async () => {
       const { config } = await employeeWithAgent();
-      expect(config.restriction).toMatchObject({ mode: 'LEARN' });
+      expect(config.restriction).toMatchObject({ mode: 'ENFORCE' });
       expect(config.restriction?.apps).toContain('com.google.Chrome');
       expect(config.restriction?.domains).toContain('github.com');
     });
@@ -240,7 +257,7 @@ describe('restricted mode', () => {
       expect(config.configRev).toBe(afterAdd);
       expect(config.restriction?.domains).toContain('figma.com');
 
-      await call('PATCH', '/api/v1/restriction', owner, { mode: 'ENFORCE' });
+      await call('PATCH', '/api/v1/restriction', owner, { mode: 'LEARN' });
       expect(await beat()).not.toBe(afterAdd);
     });
   });
@@ -265,10 +282,18 @@ describe('restricted mode', () => {
         total: 1,
         enforcing: 1,
         logOnly: 0,
+        paused: 0,
         notSetUp: 0,
         unknown: 0,
       });
       expect(h.events.alertsCreated).toHaveLength(0);
+
+      // Stop pressed (a break): the agent reports PAUSED and the owner sees it.
+      const paused = await report(agent.deviceToken, {
+        status: { ...MAC_STATUS, state: 'PAUSED' },
+      });
+      expect(paused.statusCode, paused.body).toBe(200);
+      expect((await settings()).devices).toMatchObject({ total: 1, enforcing: 0, paused: 1 });
     });
 
     it('a company MacBook account on Windows raises one device-mismatch alert a day', async () => {

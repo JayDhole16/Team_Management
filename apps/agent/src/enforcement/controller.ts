@@ -33,6 +33,8 @@ export interface CacheStore {
 /** Shown to the employee; the controller limits how often. */
 export interface BlockNotices {
   appWillClose(label: string, seconds: number, reason: CloseReason): void;
+  /** Blocking stopped (work session ended, a break, mode changed): no app will be closed. */
+  appCloseCancelled(): void;
   siteBlocked(host: string): void;
 }
 
@@ -100,9 +102,9 @@ export class RestrictionController {
   private readonly siteCountedAt = new Map<string, number>();
   private readonly siteNoticeAt = new Map<string, number>();
   private lastSiteNotice = 0;
-  /** Blocked and would-be-blocked items are counted only while an employee is signed in (and
-   *  has accepted the consent): they are reported under that employee. */
-  private counting = false;
+  /** An employee is signed in (with the current consent) and a work session is running. Only
+   *  then is anything restricted or counted (decided 2026-12-08). */
+  private working = false;
   private stopped = false;
   private wasOnScreen = false;
   private evaluating: Promise<void> | null = null;
@@ -160,9 +162,13 @@ export class RestrictionController {
     await this.stopProxy();
   }
 
-  /** Signed in (true) or signed out (false). */
-  setSignedIn(on: boolean): void {
-    this.counting = on;
+  /** A work session started (true) or ended, paused or was signed out (false). */
+  setWorking(on: boolean): void {
+    if (this.working === on) return;
+    this.working = on;
+    this.updateDecision();
+    // The website filter reads the decision on every connection; apps follow at the next check.
+    if (this.deps.platform === 'macos') void this.evaluate();
   }
 
   /** The Mac woke from sleep: the network (and its proxy settings) come back in a moment. */
@@ -238,12 +244,15 @@ export class RestrictionController {
       markerUser: this.machine.user,
       agentUser: this.deps.agentUser,
       dryRun: this.machine.dryRun,
+      working: this.working,
     });
   }
 
   private updateDecision(): void {
     const before = this.view();
+    const wasBlocking = this.decision.block;
     this.decision = this.decide();
+    if (wasBlocking && !this.decision.block) this.deps.notices.appCloseCancelled();
     if (this.decision.userListed && !this.cache.setupSeen) {
       this.saveCache({ ...this.cache, setupSeen: true });
     }
@@ -340,7 +349,7 @@ export class RestrictionController {
     const now = this.deps.now().getTime();
     const key = `${host}|${String(d.block)}`;
     const last = this.siteCountedAt.get(key);
-    if (this.counting && (last === undefined || now - last >= SITE_COUNT_GAP_MS)) {
+    if (last === undefined || now - last >= SITE_COUNT_GAP_MS) {
       this.siteCountedAt.set(key, now);
       if (this.siteCountedAt.size > 2000) this.siteCountedAt.clear();
       this.deps.outbox.countAttempt({ kind: 'DOMAIN', value: host, blocked: d.block });
@@ -368,20 +377,22 @@ export class RestrictionController {
   async guardTick(): Promise<void> {
     const os = this.deps.os;
     if (!os || this.guarding) return;
-    const d = this.decision;
-    const rules = { log: d.log, block: d.block, apps: this.appSet };
+    const rulesNow = () => {
+      const d = this.decision;
+      return { log: d.log, block: d.block, apps: this.appSet };
+    };
     const now = this.deps.now().getTime();
-    if (!d.log && !d.block) {
-      this.guard.tick([], rules, now);
+    if (!rulesNow().log && !rulesNow().block) {
+      this.guard.tick([], rulesNow(), now);
       return;
     }
     this.guarding = true;
     try {
       const apps = await this.runningApps(os, now);
-      for (const action of this.guard.tick(apps, rules, now)) {
+      // Read the rules again: the work session may have ended while ps was running.
+      for (const action of this.guard.tick(apps, rulesNow(), now)) {
         switch (action.type) {
           case 'attempt':
-            if (!this.counting) break;
             this.deps.outbox.countAttempt({
               kind: 'APP',
               value: action.value,

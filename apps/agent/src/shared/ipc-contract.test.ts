@@ -41,7 +41,7 @@ describe('IPC contract', () => {
   });
 
   it('consent input and payload-free channels', () => {
-    expect(AcceptConsentInputSchema.safeParse({ version: '2026-12-v3' }).success).toBe(true);
+    expect(AcceptConsentInputSchema.safeParse({ version: '2026-12-v4' }).success).toBe(true);
     expect(AcceptConsentInputSchema.safeParse({ version: '' }).success).toBe(false);
     expect(NoInputSchema.safeParse(undefined).success).toBe(true);
     expect(NoInputSchema.safeParse({ any: 1 }).success).toBe(false);

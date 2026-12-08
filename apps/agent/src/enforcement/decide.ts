@@ -16,6 +16,11 @@ export interface RestrictionInputs {
   agentUser: string;
   /** The marker says log-only (the setup script without --enforce). */
   dryRun: boolean;
+  /**
+   * An employee is signed in here and a work session is running. Before Start day, on a break,
+   * after End day and while signed out nothing is restricted or counted (decided 2026-12-08).
+   */
+  working: boolean;
 }
 
 export interface RestrictionDecision {
@@ -43,7 +48,8 @@ const NOTHING: Omit<RestrictionDecision, 'state' | 'userListed'> = {
  * CLAUDE.md rule 5 and the decision of 2026-12-08: blocking happens ONLY when all of these hold:
  * the server sent rules (it does so only for COMPANY_MACBOOK employees on macOS), this is macOS,
  * the admin setup marker is valid, this macOS account is the one in the marker, the owner's mode
- * is On, and the Mac is not set up as log-only. Pure, so every combination has a unit test.
+ * is On, the Mac is not set up as log-only, and a work session is running. Pure, so every
+ * combination has a unit test.
  */
 export function decideRestriction(i: RestrictionInputs): RestrictionDecision {
   const userListed =
@@ -62,8 +68,11 @@ export function decideRestriction(i: RestrictionInputs): RestrictionDecision {
     case 'OFF':
       return { state: 'OFF', userListed, ...pass };
     case 'LEARN':
+      if (!i.working) return { state: 'PAUSED', userListed, ...pass };
       return { state: 'LEARN', userListed, ...pass, log: true, watchTamper: true };
     case 'ENFORCE':
+      // Paused: the filter passes everything through and nothing is counted or watched.
+      if (!i.working) return { state: 'PAUSED', userListed, ...pass };
       return i.dryRun
         ? { state: 'DRY_RUN', userListed, ...pass, log: true, watchTamper: true }
         : { state: 'ENFORCING', userListed, ...pass, log: true, block: true, watchTamper: true };

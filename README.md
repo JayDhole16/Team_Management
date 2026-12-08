@@ -60,9 +60,9 @@ After pulling a change that adds new keys to `.env.example`, run `pnpm env:setup
 
 ## Restricted mode on company MacBooks (Phase 10)
 
-Only for employees the owner set to **Company MacBook**, and only on the Mac an admin prepared with `scripts/mac/restricted-setup.sh`. Personal laptops and Windows computers are never restricted. Read [docs/RESTRICTED_MODE.md](docs/RESTRICTED_MODE.md) before running any script on a Mac, and never set it up on your own daily account.
+Only for employees the owner set to **Company MacBook**, only on the Mac an admin prepared with `scripts/mac/restricted-setup.sh`, and only during a work session (nothing is blocked on a break, before Start day or after End day). Personal laptops and Windows computers are not restricted (a later phase may change this; see docs/BUILD_PLAN.md, Phase 10b). Read [docs/RESTRICTED_MODE.md](docs/RESTRICTED_MODE.md) before running any script on a Mac, and never set it up on your own daily account.
 
-- **Owner:** Access rules (menu, or More on a phone) has the mode (Off / Learn / On), the allowed apps and websites, "Blocked apps and websites" with one-tap Allow, and company MacBook alerts. It starts in Learn: nothing is blocked, only listed.
+- **Owner:** Access rules (menu, or More on a phone) has the mode (Off / Learn / On), the allowed apps and websites, "Blocked apps and websites" with one-tap Allow, and company MacBook alerts. It starts On (blocking during work sessions); Learn lists without blocking.
 - **Emergency:** Access rules > Off, or on the Mac as the admin `sudo /bin/bash scripts/mac-unblock.sh`.
 - **Development** (ignored in a packaged agent): `LK_AGENT_DEV_PRETEND_MAC=1 LK_AGENT_MACHINE_FILE=<test machine.json> pnpm agent:dev` runs only the website filter on Windows, without touching system settings or closing apps; try it with `curl -x http://127.0.0.1:28100 https://example.com`.
 
@@ -97,7 +97,7 @@ curl -s -X POST $API/register/complete -H 'content-type: application/json' -d '{
   "token":"<registrationToken>","name":"Test Employee","email":"test.employee@example.com",
   "password":"Mango-River-Lamp-73","jobRoleId":"<id>","phone":"+91 98765 43210",
   "emergencyContactName":"Someone","emergencyContactPhone":"+91 91234 56789",
-  "consentAccepted":true,"consentVersion":"2026-12-v3"}'
+  "consentAccepted":true,"consentVersion":"2026-12-v4"}'
 ```
 
 ### Sessions and hours (Phase 2)

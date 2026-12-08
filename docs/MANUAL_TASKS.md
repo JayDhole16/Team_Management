@@ -70,7 +70,7 @@ Tags: [DECISION] ask the client · [SETUP] install or configure · [TEST] check 
 - [SETUP][BLOCKER] Use the spare MacBook, with a separate STANDARD (non-admin) macOS user for the test employee and an admin account for you. NEVER your daily account.
 - [SETUP] Run the one-time admin setup script (needs the Mac admin password). Claude explains each command and asks first.
 - [TEST] Verify app bundle IDs on a real Mac, for example `osascript -e 'id of app "Visual Studio Code"'`. Confirm Antigravity's exact app name and domains.
-- [DECISION] Run learn mode for 2 to 3 days with the client, then finalise the allowlist.
+- [DECISION] (answered 2026-12-08: no learn period; the mode starts On and blocks only during work sessions.) Watch "Blocked apps and websites" for the first days and allow what people need.
 - [TEST] Run scripts/mac-unblock.sh and confirm the Mac returns to normal.
 - [PAID][DECISION] Tell the client that without an MDM service the blocking is best-effort. MDM is a paid subscription if they want it stronger.
 

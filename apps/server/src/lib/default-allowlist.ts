@@ -1,7 +1,8 @@
 /**
- * Starting allowlist for company MacBooks (PRD Q4 and BUILD_PLAN Phase 10). Seeded once, when
- * the restricted-mode settings row is created; the owner edits it on the Access rules page and
- * finalises it after a few days of learn mode. Every bundle id must be checked on a real Mac
+ * Starting allowlist for company MacBooks (PRD Q4 and BUILD_PLAN Phase 10, plus Google search,
+ * PowerPoint, Excel and WhatsApp for conversation and daily tasks, decided 2026-12-08). Seeded
+ * once, when the restricted-mode settings row is created; the owner edits it on the Access rules
+ * page (blocked items can be allowed with one tap). Every bundle id must be checked on a real Mac
  * (`osascript -e 'id of app "Visual Studio Code"'`). Antigravity is left out until its app id and
  * domains are confirmed (docs/MANUAL_TASKS.md).
  */
@@ -11,6 +12,8 @@ export const DEFAULT_ALLOWED_APPS: readonly { value: string; label: string }[] =
   { value: 'com.apple.Terminal', label: 'Terminal' },
   { value: 'com.google.Chrome', label: 'Google Chrome' },
   { value: 'com.microsoft.Excel', label: 'Microsoft Excel' },
+  { value: 'com.microsoft.Powerpoint', label: 'Microsoft PowerPoint' },
+  { value: 'net.whatsapp.WhatsApp', label: 'WhatsApp' },
   { value: 'com.mongodb.compass', label: 'MongoDB Compass' },
   { value: 'com.canva.CanvaDesktop', label: 'Canva' },
   { value: 'com.github.GitHubClient', label: 'GitHub Desktop' },
@@ -37,8 +40,25 @@ export const DEFAULT_ALLOWED_DOMAINS: readonly { value: string; label: string }[
   { value: 'anthropic.com', label: 'Anthropic' },
   { value: 'groq.com', label: 'Groq' },
   { value: 'canva.com', label: 'Canva' },
+  // Google search only: www.google.com, not google.com, which would open every Google service
+  // (Drive, Translate, YouTube sign-in ...). The same host also serves Images and Maps.
+  { value: 'www.google.com', label: 'Google search' },
+  { value: 'www.google.co.in', label: 'Google search (India)' },
+  { value: 'gstatic.com', label: 'Google search (images and styles)' },
+  // Excel and PowerPoint: the apps, their sign-in and the web versions.
   { value: 'office.com', label: 'Microsoft Office' },
+  { value: 'microsoft365.com', label: 'Microsoft 365' },
+  { value: 'office.net', label: 'Microsoft Office (files and styles)' },
+  { value: 'officeapps.live.com', label: 'Microsoft Office (web apps)' },
+  { value: 'onedrive.live.com', label: 'Microsoft OneDrive' },
+  { value: 'sharepoint.com', label: 'Microsoft OneDrive (work files)' },
   { value: 'microsoftonline.com', label: 'Microsoft sign-in' },
+  { value: 'login.live.com', label: 'Microsoft sign-in (personal accounts)' },
+  { value: 'msauth.net', label: 'Microsoft sign-in (page styles)' },
+  { value: 'msftauth.net', label: 'Microsoft sign-in (page styles)' },
+  // WhatsApp app and WhatsApp Web (web.whatsapp.com), with its media servers.
+  { value: 'whatsapp.com', label: 'WhatsApp' },
+  { value: 'whatsapp.net', label: 'WhatsApp (messages and media)' },
   { value: 'ocsp.apple.com', label: 'Apple certificate checks' },
   { value: 'ocsp2.apple.com', label: 'Apple certificate checks' },
   { value: 'crl.apple.com', label: 'Apple certificate checks' },

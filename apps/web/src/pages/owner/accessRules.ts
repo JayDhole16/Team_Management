@@ -15,13 +15,13 @@ import type { Tone } from '../../components/ui';
 export const MODE_HELP: Record<RestrictionMode, string> = {
   OFF: 'Nothing is blocked or logged.',
   LEARN:
-    'Nothing is blocked. Apps and websites that are not on the lists are logged below, so you can see what people need before switching On.',
+    'Nothing is blocked. During work sessions, apps and websites that are not on the lists are logged below, so you can see what people need.',
   ENFORCE:
-    'Apps not on the list are closed after a 30-second warning. Websites not on the list do not open.',
+    'During a work session, apps not on the list are closed after a 30-second warning and websites not on the list do not open. On a break, before Start day and after End day nothing is blocked.',
 };
 
 export const ENFORCE_CONFIRM =
-  'Switch restricted mode On? Apps and websites not on the list will be closed or blocked on company MacBooks.';
+  'Switch restricted mode On? During work sessions, apps and websites not on the list will be closed or blocked on company MacBooks.';
 
 /** The labelled order of the mode switch. */
 export const MODE_ORDER: RestrictionMode[] = ['OFF', 'LEARN', 'ENFORCE'];
@@ -39,6 +39,7 @@ export function deviceSummaryText(d: RestrictionDeviceSummary): string {
   const parts = [
     d.enforcing > 0 && `${d.enforcing} blocking`,
     d.logOnly > 0 && `${d.logOnly} log only`,
+    d.paused > 0 && `${d.paused} not in a work session (nothing blocked)`,
     d.notSetUp > 0 && `${d.notSetUp} not set up or used on another computer`,
     d.unknown > 0 && `${d.unknown} not reported yet`,
   ].filter(Boolean);

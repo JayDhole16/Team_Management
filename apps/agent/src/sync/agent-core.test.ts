@@ -194,7 +194,8 @@ class FakeRestriction implements RestrictionHook {
   pending: RestrictionReportInput | null = null;
   sent: RestrictionReportInput[] = [];
   cleared = 0;
-  signedIn: boolean | null = null;
+  /** Every value the core sent, in order. */
+  working: boolean[] = [];
   current: RestrictionView = { state: 'NOT_APPLICABLE', filterOn: false };
   private listeners = new Set<(v: RestrictionView) => void>();
   applyPolicy(policy: AgentRestrictionPolicy | null) {
@@ -211,8 +212,8 @@ class FakeRestriction implements RestrictionHook {
     this.cleared += 1;
     this.pending = null;
   }
-  setSignedIn(on: boolean) {
-    this.signedIn = on;
+  setWorking(on: boolean) {
+    this.working.push(on);
   }
   view() {
     return this.current;
@@ -1067,25 +1068,45 @@ describe('AgentCore', () => {
       expect(r.policies).toHaveLength(rulesBefore);
     });
 
-    it('counts only while an employee is signed in with the current consent', async () => {
+    it('restricts only during a work session: Start, break, Resume, End day, sign-out', async () => {
       const r = new FakeRestriction();
       const core = makeCore(r);
       await core.start(CONSENT); // no consent yet
-      expect(r.signedIn).toBe(false);
       await core.acceptConsent(CONSENT);
       await core.login({ email: 'rahul@example.com', password: 'right' });
-      expect(r.signedIn).toBe(true);
+      expect(r.working).toEqual([]); // signed in, but no Start day yet
+      await core.startSession();
+      expect(r.working).toEqual([true]);
+      await core.stopSession(); // a break
+      expect(r.working).toEqual([true, false]);
+      await core.startSession();
+      await core.endDay();
+      expect(r.working).toEqual([true, false, true, false]);
+      await core.startSession();
       await core.signOut();
-      expect(r.signedIn).toBe(false);
+      expect(r.working).toEqual([true, false, true, false, true, false]);
+    });
 
-      // Restart while signed in: counting resumes; a newer consent stops it until accepted.
-      await core.login({ email: 'rahul@example.com', password: 'right' });
+    it('follows a session started or stopped on the web, and a restart', async () => {
+      const r = new FakeRestriction();
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore(r);
+      await core.start(CONSENT);
+      await signIn(core);
+      expect(r.working).toEqual([true]);
+      server.session = null; // Stop pressed on the web
+      await tick(core);
+      expect(r.working).toEqual([true, false]);
+
+      // Restart with a session open: restricted again after the first sync.
+      await core.startSession();
       const again = new FakeRestriction();
       await makeCore(again).start(CONSENT);
-      expect(again.signedIn).toBe(true);
+      expect(again.working).toEqual([true]);
+      // A newer consent: nothing until it is accepted and the employee signs in again.
       const newer = new FakeRestriction();
       await makeCore(newer).start('2099-01-v9');
-      expect(newer.signedIn).toBe(false);
+      expect(newer.working).toEqual([]);
     });
 
     it('shows restricted mode changes in the window and tray state', () => {

@@ -73,10 +73,14 @@ export async function runSeed(data: DataAccess, input: SeedInput, now: Date): Pr
   return { ...base, owner: 'created' };
 }
 
-/** Learn mode plus the starting allowlist, only when the settings row does not exist yet. */
+/**
+ * Mode On plus the starting allowlist, only when the settings row does not exist yet. On from
+ * the start, no learn period (decided 2026-12-08); a Mac still blocks only once its admin setup
+ * ran with --enforce and only during a work session.
+ */
 async function seedRestriction(data: DataAccess): Promise<boolean> {
   return data.transaction(async (repos) => {
-    if (!(await repos.restriction.createSettingsIfMissing('LEARN'))) return false;
+    if (!(await repos.restriction.createSettingsIfMissing('ENFORCE'))) return false;
     await repos.restriction.createEntries([
       ...DEFAULT_ALLOWED_APPS.map((e) => ({ kind: 'APP' as const, ...e })),
       ...DEFAULT_ALLOWED_DOMAINS.map((e) => ({ kind: 'DOMAIN' as const, ...e })),

@@ -15,6 +15,7 @@ const base: RestrictionInputs = {
   markerUser: 'neha',
   agentUser: 'neha',
   dryRun: false,
+  working: true,
 };
 
 const platforms = ['macos', 'windows', 'other'] as const;
@@ -28,7 +29,16 @@ function* allInputs(): Generator<RestrictionInputs> {
       for (const companySetup of [true, false])
         for (const markerUser of markerUsers)
           for (const dryRun of [true, false])
-            yield { platform, policy: p, companySetup, markerUser, agentUser: 'neha', dryRun };
+            for (const working of [true, false])
+              yield {
+                platform,
+                policy: p,
+                companySetup,
+                markerUser,
+                agentUser: 'neha',
+                dryRun,
+                working,
+              };
 }
 
 describe('decideRestriction', () => {
@@ -54,7 +64,8 @@ describe('decideRestriction', () => {
         i.policy !== null &&
         i.policy !== undefined &&
         i.policy.mode === 'ENFORCE' &&
-        !i.dryRun;
+        !i.dryRun &&
+        i.working;
       expect(d.block, JSON.stringify(i)).toBe(all);
       if (d.block) blocking += 1;
     }
@@ -82,9 +93,38 @@ describe('decideRestriction', () => {
 
   it('in the listed account the filter always runs, else the Mac has no internet', () => {
     for (const p of policies)
+      for (const dryRun of [true, false])
+        for (const working of [true, false]) {
+          expect(decideRestriction({ ...base, policy: p, dryRun, working }).proxy).toBe(true);
+        }
+  });
+
+  it('outside a work session nothing is restricted, counted or watched (only passed through)', () => {
+    for (const mode of ['LEARN', 'ENFORCE'] as const)
       for (const dryRun of [true, false]) {
-        expect(decideRestriction({ ...base, policy: p, dryRun }).proxy).toBe(true);
+        expect(
+          decideRestriction({ ...base, policy: policy(mode), dryRun, working: false }),
+        ).toEqual({
+          state: 'PAUSED',
+          userListed: true,
+          proxy: true,
+          log: false,
+          block: false,
+          watchTamper: false,
+        });
       }
+    // Mode Off stays Off; no rules yet stays waiting.
+    expect(decideRestriction({ ...base, policy: policy('OFF'), working: false }).state).toBe('OFF');
+    expect(decideRestriction({ ...base, policy: undefined, working: false }).state).toBe('WAITING');
+  });
+
+  it('logs or blocks only during a work session', () => {
+    for (const i of allInputs()) {
+      const d = decideRestriction(i);
+      if (!i.working) {
+        expect(d.log || d.block || d.watchTamper, JSON.stringify(i)).toBe(false);
+      }
+    }
   });
 
   it('log only: learn mode, or mode On on a Mac set up as dry-run', () => {

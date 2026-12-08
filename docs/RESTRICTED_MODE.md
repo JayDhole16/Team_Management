@@ -1,6 +1,6 @@
 # Restricted mode (company MacBooks)
 
-Restricted mode lets only approved apps and websites work on company MacBooks (PRD A-6, A-7, O-9). Personal laptops and Windows computers are **never** restricted (CLAUDE.md rule 5).
+Restricted mode lets only approved apps and websites work on company MacBooks **during a work session** (PRD A-6, A-7, O-9). On a break, before Start day and after End day nothing is restricted. Employees' own laptops and Windows computers are not restricted today (CLAUDE.md rule 5). Restricting them during work sessions was approved on 2026-12-08 as its own later phase (docs/BUILD_PLAN.md, Phase 10b), which first needs new consent terms.
 
 Read this whole page before running any script on a Mac. **Never set this up on your own daily account.** Use a spare Mac with a test user first.
 
@@ -24,18 +24,20 @@ Blocking happens only when **all** of these are true:
 2. the agent runs on **macOS**;
 3. the admin setup file `/Library/Application Support/LeadersKey/machine.json` exists and is owned by root;
 4. the logged-in macOS account is the one named in that file;
-5. the owner's mode on the **Access rules** page is **On**;
-6. the Mac was set up with `--enforce` (not log-only).
+5. the owner's mode on the **Access rules** page is **On** (the default);
+6. the Mac was set up with `--enforce` (not log-only);
+7. the employee is in a **work session**: after Start day, not on a break, not after End day, and signed in to the agent (decided 2026-12-08). The tray then says "Restricted mode: on"; outside a session it says "Restricted mode: paused (no work session)".
 
 If the employee signs in on any other computer, nothing is restricted and the owner gets a **device mismatch** alert ("Company MacBook setting does not match this computer"). The same alert comes when someone who is not set to Company MacBook signs in on the restricted account of a set-up Mac (nothing would be blocked for them).
 
 Other details:
 
+- **Only during a work session.** Start day (on the agent or the web) turns blocking on within a few seconds; Stop (a break), End day and sign-out turn it off at once. An app that was about to be closed is left alone, and its warning disappears. Outside a session nothing is counted for the owner either.
 - **Websites.** HTTPS is judged by the host name only. The agent never opens or reads the encrypted traffic: there is no certificate interception. A website entry also allows its sub-sites (`github.com` allows `api.github.com`, not `evilgithub.com`). The Leaders Key server and the Mac itself (localhost) are always allowed. Sites typed as an IP address are refused, except the server's.
 - **Apps.** Allowed: apps on the list, macOS itself (Finder, Dock, menu bar …), System Settings, the agent, and helper programs inside an allowed app. An allowed app must run from `/Applications`: a copy in the home folder does not count. A disallowed app gets a notice ("… will close, save your work") and closes after 30 s (5 s if it is reopened within 10 minutes).
 - **Own proxy settings.** An allowed app started with switches that skip the Mac's proxy (for example `open -a "Google Chrome" --args --no-proxy-server`) is closed the same way and reported as "website blocking settings were changed". In Learn mode it is only reported.
-- **Agent closed → no websites.** The helper keeps the proxy pointing at the agent while the employee's account is on screen. If the agent is quit, websites stop working until it is opened again (decided 2026-12-08). Your admin account and the login window are not affected.
-- **What the owner sees.** The names of apps and websites that are not on the list, with counts per day, never page contents (consent v2026-12-v3). They are counted only while the employee is signed in to the agent, at most 300 different items per Mac per day. Tamper alerts beep, show a toast and push. Blocked attempts are only listed and kept 90 days.
+- **Agent closed → no websites.** The helper keeps the proxy pointing at the agent while the employee's account is on screen. If the agent is quit, websites stop working until it is opened again, also on a break or after End day (decided 2026-12-08). Your admin account and the login window are not affected.
+- **What the owner sees.** The names of apps and websites that are not on the list, with counts per day, never page contents (consent v2026-12-v4). They are counted only during a work session, at most 300 different items per Mac per day. Tamper alerts beep, show a toast and push. Blocked attempts are only listed and kept 90 days.
 
 ## 2. Before you start
 
@@ -55,12 +57,13 @@ All commands run in **Terminal, logged in as the admin**. `sudo` asks for the ad
    /bin/bash scripts/mac/restricted-setup.sh --user <employee short name> --print
    ```
    The short name is the account's folder name under `/Users`.
-3. Run the setup in **log-only** mode first (nothing is blocked):
+3. Run the setup. On the **spare test Mac**, first without `--enforce` (log-only, nothing is blocked) to check it. On **employees' Macs**, add `--enforce` straight away (no learn period, decided 2026-12-08):
    ```
-   sudo /bin/bash scripts/mac/restricted-setup.sh --user <employee short name>
+   sudo /bin/bash scripts/mac/restricted-setup.sh --user <employee short name>            # log-only
+   sudo /bin/bash scripts/mac/restricted-setup.sh --user <employee short name> --enforce  # blocking
    ```
    It refuses an admin account, the admin who runs it, and system accounts. It asks before each step:
-   1. **Writes `/Library/Application Support/LeadersKey/machine.json`** (owned by root): the employee's account, the port (28100) and `dryRun: true`.
+   1. **Writes `/Library/Application Support/LeadersKey/machine.json`** (owned by root): the employee's account, the port (28100) and `dryRun` (true without `--enforce`).
    2. **Installs the helper** `proxy-guard.sh` next to it.
    3. **Installs `/Library/LaunchDaemons/com.leaderskey.proxyguard.plist`.** macOS runs the helper as root (with the port) every 15 seconds and when network settings change.
    4. **Starts the helper** (`launchctl bootstrap`).
@@ -80,8 +83,9 @@ As the employee, in Terminal:
 |---|---|
 | `/usr/sbin/scutil --proxy` | `HTTPEnable : 1`, `HTTPProxy : 127.0.0.1`, `HTTPPort : 28100`, and the same for `HTTPS…` |
 | `/usr/bin/curl -I -x http://127.0.0.1:28100 https://github.com` | `HTTP/1.1 200 Connection Established`, then GitHub's answer |
-| Agent tray | "Restricted mode: log only" |
-| Owner's Employee page, Device info | "Restricted mode: Log only (learn mode)", company MacBook setup done |
+| Agent tray, before Start day | "Restricted mode: paused (no work session)" |
+| Agent tray, after Start day | "Restricted mode: on" (with `--enforce`), or "log only (dry run)" |
+| Owner's Employee page, Device info | "Restricted mode: On (blocking)" or "Paused (not in a work session)", company MacBook setup done |
 
 Then log in as the admin: websites work normally, and `scutil --proxy` shows no proxy within 15 s.
 
@@ -104,6 +108,8 @@ The default list is a starting point (PRD Q4). Check every id on the Mac:
 | Terminal | `com.apple.Terminal` |
 | Google Chrome | `com.google.Chrome` |
 | Microsoft Excel | `com.microsoft.Excel` |
+| Microsoft PowerPoint | `com.microsoft.Powerpoint` |
+| WhatsApp | `net.whatsapp.WhatsApp` |
 | MongoDB Compass | `com.mongodb.compass` |
 | Canva | `com.canva.CanvaDesktop` |
 | GitHub Desktop | `com.github.GitHubClient` |
@@ -112,16 +118,22 @@ The default list is a starting point (PRD Q4). Check every id on the Mac:
 
 Antigravity is not on the list until its bundle id and websites are confirmed.
 
+Default websites (Access rules > Allowed websites): GitHub, Docker, Render, MongoDB, Vercel, Hostinger, Railway, ChatGPT/OpenAI, Claude/Anthropic, Groq, Canva, the Apple certificate checks, and for daily tasks (added 2026-12-08):
+
+- **Google search:** `www.google.com`, `www.google.co.in`, `gstatic.com`. Not `google.com`, which would open every Google service (Drive, Translate …). The same host also serves Google Images and Maps.
+- **Excel and PowerPoint:** `office.com`, `microsoft365.com`, `office.net`, `officeapps.live.com`, `onedrive.live.com`, `sharepoint.com`, and the sign-in sites `microsoftonline.com`, `login.live.com`, `msauth.net`, `msftauth.net`.
+- **WhatsApp:** `whatsapp.com` (WhatsApp Web) and `whatsapp.net` (messages and media).
+
+These were chosen without a Mac to try them on: check on the spare Mac that signing in to Office and WhatsApp works, and **Allow** anything else they need.
+
 ## 5. Rolling it out
 
-1. **Learn mode (2-3 days).** Access rules starts at **Learn (log only)**. Work normally. "Blocked apps and websites" fills with "Would be blocked" items. Tap **Allow** on what people need for work.
-2. **Switch this Mac to blocking.** As the admin:
-   ```
-   sudo /bin/bash scripts/mac/restricted-setup.sh --user <employee short name> --enforce
-   ```
-   This re-runs the same steps with `dryRun: false`.
-3. **Turn it On.** On Access rules, choose **On (block)** and confirm. It cannot be switched On while no app or no website is enabled. Company MacBooks pick up a change within about a minute; the tray then says "Restricted mode: on".
-4. Keep watching "Blocked apps and websites" for the first days.
+Decided 2026-12-08: **On from the start, no learn period.**
+
+1. **Test on the spare Mac first** (section 3, log-only, then `--enforce`), with the checks in docs/PROGRESS.md.
+2. **Set up each employee's Mac with `--enforce`.** A Mac set up log-only can be switched later by re-running the setup with `--enforce` (same steps, `dryRun: false`).
+3. **Access rules starts On.** Company MacBooks pick up a change within about a minute. It cannot be switched On while no app or no website is enabled.
+4. **Watch "Blocked apps and websites" closely for the first days** and tap **Allow** on what people need. Expect background sites too (for example Chrome's and Microsoft's update servers): allow them if they keep appearing. If too much is blocked, switch to **Learn (log only)** for a while: nothing is blocked and everything not on the list is still listed.
 
 ## 6. Emergencies
 
@@ -145,17 +157,18 @@ Antigravity is not on the list until its bundle id and websites are confirmed.
 Without MDM, an employee who knows the tricks below can get around parts of it. Most are reported; none needs the admin password.
 
 - **No MDM, so this is best-effort.** Anyone with the admin password can switch it off (it is detected and reported). MDM is a paid option. A stronger setup (a firewall rule that only lets the filter reach the internet) needs the filter to run as its own system user: possible later, with MDM or a signed installer.
-- **Programs that ignore the system proxy are not website-filtered.** Examples: many Terminal tools (`curl`, `git`, `npm` unless configured), Docker, some VPN apps, and browser extensions that set their own proxy. Terminal is on the default list for developers: with Terminal, a developer can reach any website from the command line.
+- **Outside a work session nothing is blocked.** An employee who does not press Start day can use any app or website (and no work time is counted). After a restart of the agent without a connection to the server, nothing is blocked until the agent reaches the server and learns that a session is open.
+- **Programs that ignore the system proxy are not website-filtered.** Examples: many Terminal tools (`curl`, `git`, `npm` unless configured), Docker, some VPN apps, and browser extensions that set their own proxy. Terminal stays on the default list because developers need it (decided 2026-12-08): with Terminal, a developer can reach any website from the command line.
 - **Docker and `localhost`.** Everything on `localhost` is allowed (developers need it). A program run in Docker and published on `localhost` (for example a browser or proxy in a container) is reachable.
-- **Hosting domains on the list** serve anyone's sites: `vercel.app`, `railway.app` and `githubusercontent.com` can host a web proxy. Allow only your own sub-sites (for example `myapp.vercel.app`) if that matters.
+- **Hosting domains on the list** serve anyone's sites: `vercel.app`, `railway.app` and `githubusercontent.com` can host a web proxy. They stay on the list (decided 2026-12-08); allow only your own sub-sites (for example `myapp.vercel.app`) if that ever matters. `sharepoint.com` and `whatsapp.com` likewise open anyone's shared files and chats.
 - **Port takeover.** While the agent is quit, another program the employee starts on port 28100 gets the website traffic. This is reported when the agent starts again ("another program took the website blocking port"); meanwhile the owner sees "Agent not running".
 - **The agent can be ended with Terminal or Activity Monitor.** The employee then has no websites, and the owner sees "Agent not running".
 - **App names can be faked from Terminal.** The app check reads the program path that macOS reports for each process; a program started from Terminal with a borrowed name (`exec -a`) can look like an allowed app. Checking each program's code signature is planned for the packaged build.
 - **Local network pages** (`printer.local`, router pages) go through the filter and are blocked unless added.
-- **Agent files while signed out.** The agent's own files (saved rules) are in the employee's home folder. While signed out, an employee who edits them could loosen the rules until the next sign-in. When signed in, the server's rules come back within 30 s.
+- **Agent files.** The agent's own files (saved rules) are in the employee's home folder. An employee who edits them could loosen the rules until the agent next hears from the server (within 30 s while online).
 - **Switching accounts.** For up to 15 s after switching between accounts, the proxy can still be set for the previous one.
 - **Apple services.** Software Update, iCloud and the App Store go through the proxy too. Add their domains (for example `apple.com`, `icloud.com`) if they are needed.
-- **Apps without a window** (background helpers installed by the admin) are not closed. **Helper apps outside `/Applications`** (for example Microsoft AutoUpdate for Excel, under `/Library/Application Support`) are closed like any app that is not on the list; check this during Learn mode.
+- **Apps without a window** (background helpers installed by the admin) are not closed. **Helper apps outside `/Applications`** (for example Microsoft AutoUpdate for Excel, under `/Library/Application Support`) are closed like any app that is not on the list during a work session; check this on the spare Mac.
 - **Command-line programs** that are not inside an `.app` are not checked.
 - **An app without an app id, or outside `/Applications`,** cannot be allowed from "Blocked apps and websites": the page says why. Install it in `/Applications` (admin) first.
 

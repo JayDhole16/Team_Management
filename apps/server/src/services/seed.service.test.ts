@@ -33,7 +33,7 @@ describe('runSeed', () => {
     ]);
   });
 
-  it('adds the default allowlist once, in learn mode; a removed default is never added back', async () => {
+  it('adds the default allowlist once, with mode On; a removed default is never added back', async () => {
     const data = createDataAccess(testPrisma());
     await runSeed(data, input, now);
     const db = testPrisma();
@@ -43,7 +43,7 @@ describe('runSeed', () => {
     expect(await db.allowlistEntry.count({ where: { kind: 'DOMAIN' } })).toBe(
       DEFAULT_ALLOWED_DOMAINS.length,
     );
-    expect(await db.restrictionSettings.findFirst()).toMatchObject({ mode: 'LEARN' });
+    expect(await db.restrictionSettings.findFirst()).toMatchObject({ mode: 'ENFORCE' });
     await db.allowlistEntry.deleteMany({ where: { value: 'github.com' } });
     await runSeed(data, input, now);
     expect(await db.allowlistEntry.count({ where: { value: 'github.com' } })).toBe(0);

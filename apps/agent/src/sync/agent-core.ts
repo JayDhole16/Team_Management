@@ -62,8 +62,11 @@ export interface RestrictionHook {
   reportSent(report: RestrictionReportInput): void;
   /** Sign-out: drops the counts that were not sent (tamper events stay). */
   clearLog(): void;
-  /** An employee is signed in here with the current consent: only then is anything counted. */
-  setSignedIn(on: boolean): void;
+  /**
+   * Signed in with the current consent and a work session is running. Only then is anything
+   * restricted or counted: not before Start day, on a break or after End day (2026-12-08).
+   */
+  setWorking(on: boolean): void;
   view(): RestrictionView;
   onChange(listener: (view: RestrictionView) => void): () => void;
 }
@@ -133,6 +136,8 @@ export class AgentCore {
   /** Idle checks (PRD A-4): the next one is due one interval after this (ms). */
   private checkAnchor: number | null = null;
   private promptLocalId: string | null = null;
+  /** What restricted mode was last told (it starts paused). */
+  private restrictionWorking = false;
   private template: StoredTemplate | null = null;
   private readonly cpu = new CpuWindow(BACKGROUND_CPU_WINDOW_SEC);
   private processCache: { at: number; names: string[] } | null = null;
@@ -174,16 +179,13 @@ export class AgentCore {
   start(consentVersion: string): Promise<void> {
     return this.serial(async () => {
       if (this.deps.prefs.get().consentVersion !== consentVersion) {
-        this.deps.restriction?.setSignedIn(false);
         this.set({ screen: 'consent' });
         return;
       }
       if (!this.deps.tokens.get()) {
-        this.deps.restriction?.setSignedIn(false);
         this.set({ screen: 'login' });
         return;
       }
-      this.deps.restriction?.setSignedIn(true);
       this.set({ screen: 'home' });
       this.restoreIdlePrompt();
       this.promptIfNoSession = true;
@@ -216,7 +218,6 @@ export class AgentCore {
         });
         this.deps.tokens.set(res.deviceToken);
         this.deps.queue.clear();
-        this.deps.restriction?.setSignedIn(true);
         this.applyConfig(res.config);
         this.set({ screen: 'home', message: null, startPrompt: false });
         // No work session starts here: the home screen offers Start day.
@@ -841,7 +842,6 @@ export class AgentCore {
     this.deps.tokens.clear();
     this.deps.queue.clear();
     this.deps.events.clear();
-    this.deps.restriction?.setSignedIn(false);
     this.deps.restriction?.clearLog();
     this.saveTemplate(null);
     this.config = null;
@@ -881,7 +881,16 @@ export class AgentCore {
 
   private set(patch: Partial<AgentViewState>): void {
     this.state = { ...this.state, ...patch };
+    this.tellRestrictionWorking();
     for (const listener of this.listeners) listener(this.state);
+  }
+
+  /** Every change of screen or session passes through set(): restricted mode follows it. */
+  private tellRestrictionWorking(): void {
+    const working = this.state.screen === 'home' && this.state.session !== null;
+    if (working === this.restrictionWorking) return;
+    this.restrictionWorking = working;
+    this.deps.restriction?.setWorking(working);
   }
 
   private log(message: string, meta?: Record<string, unknown>): void {

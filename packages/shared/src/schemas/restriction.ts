@@ -194,6 +194,11 @@ export const RestrictionStateSchema = z.enum([
   /** The owner's mode is On, but this Mac was set up as log-only. */
   'DRY_RUN',
   'ENFORCING',
+  /**
+   * Learn or On, but no work session is running (before Start day, on a break, after End day,
+   * or signed out): nothing is restricted or counted (decided 2026-12-08).
+   */
+  'PAUSED',
 ]);
 export type RestrictionState = z.infer<typeof RestrictionStateSchema>;
 
@@ -204,6 +209,7 @@ export const RESTRICTION_STATE_LABELS: Record<RestrictionState, string> = {
   LEARN: 'Log only (learn mode)',
   DRY_RUN: 'Log only (this Mac is set up as dry-run)',
   ENFORCING: 'On (blocking)',
+  PAUSED: 'Paused (not in a work session)',
 };
 
 export const RestrictionDeviceSummarySchema = z.object({
@@ -212,6 +218,8 @@ export const RestrictionDeviceSummarySchema = z.object({
   enforcing: z.number().int().min(0),
   /** LEARN, DRY_RUN, OFF or WAITING. */
   logOnly: z.number().int().min(0),
+  /** PAUSED: set up, but the employee is not in a work session right now. */
+  paused: z.number().int().min(0),
   /** NOT_APPLICABLE: not set up, another computer or another account (device mismatch). */
   notSetUp: z.number().int().min(0),
   /** The agent has not reported yet (an older agent, or it has not started since). */

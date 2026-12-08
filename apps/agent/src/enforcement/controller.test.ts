@@ -64,8 +64,8 @@ function setup(
     machine?: MachineSetup;
     cache?: unknown;
     platform?: ControllerDeps['platform'];
-    /** An employee signed in (the default); only then are attempts counted. */
-    signedIn?: boolean;
+    /** A work session is running (the default); only then is anything restricted or counted. */
+    working?: boolean;
   } = {},
 ) {
   let now = new Date('2026-12-08T05:00:00.000Z');
@@ -91,6 +91,7 @@ function setup(
     cache: { load: () => cacheData, save: (c) => (cacheData = structuredClone(c)) },
     notices: {
       appWillClose: (label, seconds) => notices.push(`app ${label} ${seconds}`),
+      appCloseCancelled: () => notices.push('app close cancelled'),
       siteBlocked: (host) => notices.push(`site ${host}`),
     },
     createProxy: (port, judge) => {
@@ -103,7 +104,7 @@ function setup(
     scheduler: { every: () => () => undefined },
     log: (message, meta) => logs.push({ message, meta }),
   });
-  controller.setSignedIn(options.signedIn ?? true);
+  controller.setWorking(options.working ?? true);
   return {
     controller,
     os,
@@ -394,20 +395,48 @@ describe('RestrictionController', () => {
     expect(t.os.signals).toEqual([{ pid: 300, signal: 'SIGTERM' }]);
   });
 
-  it('counts nothing while nobody is signed in, but still blocks', async () => {
-    const t = setup({ signedIn: false });
+  it('outside a work session nothing is blocked, closed or counted', async () => {
+    const t = setup({ working: false });
     t.controller.applyPolicy(policy('ENFORCE'));
     await t.controller.evaluate();
-    expect(t.proxy()?.judge.allow('youtube.com')).toBe(false);
+    expect(t.controller.view()).toEqual({ state: 'PAUSED', filterOn: true });
+    // The filter still runs (the Mac's proxy points at it) but lets everything through.
+    expect(t.proxy()?.listening).toBe(true);
+    expect(t.proxy()?.judge.allow('youtube.com')).toBe(true);
     t.os.processes = [{ pid: 200, bundlePath: '/Applications/Spotify.app' }];
     t.os.info = { '/Applications/Spotify.app': { bundleId: 'com.spotify.client' } };
     await t.controller.guardTick();
-    expect(t.notices).toEqual(['site youtube.com', 'app Spotify 30']);
-    expect(t.report().attempts ?? []).toEqual([]);
-    t.controller.setSignedIn(true);
     t.advance(60_000);
-    t.proxy()?.judge.allow('youtube.com');
+    await t.controller.guardTick();
+    expect(t.notices).toEqual([]);
+    expect(t.os.signals).toEqual([]);
+    expect(t.report().status.state).toBe('PAUSED');
+    expect(t.report().attempts ?? []).toEqual([]);
+    // Start day: restricted again at once.
+    t.controller.setWorking(true);
+    expect(t.controller.view().state).toBe('ENFORCING');
+    expect(t.proxy()?.judge.allow('youtube.com')).toBe(false);
     expect(t.report().attempts).toEqual([expect.objectContaining({ value: 'youtube.com' })]);
+  });
+
+  it('a break cancels an app that was about to close; after it the full warning again', async () => {
+    const t = setup();
+    t.controller.applyPolicy(policy('ENFORCE'));
+    await t.controller.evaluate();
+    t.os.processes = [{ pid: 200, bundlePath: '/Applications/Spotify.app' }];
+    t.os.info = { '/Applications/Spotify.app': { bundleId: 'com.spotify.client' } };
+    await t.controller.guardTick();
+    expect(t.notices).toEqual(['app Spotify 30']);
+    t.advance(10_000);
+    t.controller.setWorking(false);
+    await t.controller.guardTick();
+    t.advance(60_000);
+    await t.controller.guardTick();
+    expect(t.notices).toEqual(['app Spotify 30', 'app close cancelled']);
+    expect(t.os.signals).toEqual([]);
+    t.controller.setWorking(true);
+    await t.controller.guardTick();
+    expect(t.notices).toEqual(['app Spotify 30', 'app close cancelled', 'app Spotify 30']);
   });
 
   it('the same refused website shows a notice at most once in 10 minutes', async () => {

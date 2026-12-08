@@ -42,7 +42,7 @@ Deep docs (read only the one you need; do not load all of them):
 2. Face templates are encrypted at rest (AES-256-GCM, key from env). Never log them.
 3. The LLM is local Ollama only. No external AI APIs. LLM output is untrusted: validate against a schema and render as plain text, never as HTML.
 4. If the LLM is down the app still works (tasks can be written manually) and shows a clear message.
-5. App/website blocking applies ONLY to devices with device_type = company_macbook. Personal devices are never restricted.
+5. App/website blocking applies ONLY during a running work session (never before Start day, on a break or after End day). Today it runs ONLY on devices with device_type = company_macbook. Restricting employees' own laptops (Windows and macOS) during work sessions was approved on 2026-12-08 as its own later phase; until that phase is built and the client has approved new consent terms, personal devices are never restricted.
 6. Enforcement code must have a dry-run mode and an emergency-disable script. Never test enforcement on the developer's own daily account.
 7. Secrets live only in .env (gitignored). Never print or commit them.
 8. Owner-only endpoints are enforced on the server, not just hidden in the UI.

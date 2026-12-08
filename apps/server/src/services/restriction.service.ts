@@ -101,6 +101,7 @@ function summarizeDevices(ctx: ServiceContext, devices: Device[]): RestrictionDe
     total: 0,
     enforcing: 0,
     logOnly: 0,
+    paused: 0,
     notSetUp: 0,
     unknown: 0,
   };
@@ -111,6 +112,7 @@ function summarizeDevices(ctx: ServiceContext, devices: Device[]): RestrictionDe
     if (!state.success) summary.unknown++;
     else if (state.data === 'ENFORCING') summary.enforcing++;
     else if (state.data === 'NOT_APPLICABLE') summary.notSetUp++;
+    else if (state.data === 'PAUSED') summary.paused++;
     else summary.logOnly++;
   }
   return summary;

@@ -124,12 +124,12 @@ Unknown `roleKey` -> null with `needsReview: true` set by the service.
 
 ## 9. Restricted mode (company MacBooks only)
 - **Who decides:** the OWNER, when generating the invite code (device mode is a required field). The employee never chooses. The registration screen shows it read-only ("Device type: Company MacBook, set by the owner") with a confirm tick; the server ignores anything the employee sends for it.
-- **When it turns on:** only when ALL are true: the server says COMPANY_MACBOOK for this employee, the agent runs on macOS, and dry-run is off. A Windows agent on a company-MacBook account raises a device-mismatch alert to the owner instead. Personal devices are never restricted.
+- **When it turns on:** only when ALL are true: the server says COMPANY_MACBOOK for this employee, the agent runs on macOS, and dry-run is off. A Windows agent on a company-MacBook account raises a device-mismatch alert to the owner instead. Blocking applies only during a work session (decided 2026-12-08): on a break, before Start day and after End day nothing is restricted. Personal devices are not restricted today; restricting them during work sessions is planned as its own phase (BUILD_PLAN Phase 10b, CLAUDE.md rule 5).
 - **Best hardening without MDM:** give company MacBook users a standard (non-admin) macOS account and keep the admin account with the owner. A standard user cannot change network/proxy settings or remove the agent without the admin password. Developers who need admin rights weaken this.
 - **App guard**: every ~3 s list running GUI apps by bundle ID, compare with the allowlist plus system essentials (Finder, Dock, SystemUIServer, loginwindow, the agent). A disallowed app gets a warning and is quit after a grace period; logged.
 - **Web guard**: local filtering proxy on 127.0.0.1 allows only allowlisted domains (suffix match). HTTPS is filtered by the CONNECT hostname, with no certificate interception. The macOS system web and secure-web proxy are pointed at it via `networksetup`. The server's own domain is always allowed.
 - **Tamper detection**: re-check proxy settings and agent process every 30 s; re-apply and send a tamper event if changed.
-- **Learn mode** (log-only, first days): records what would have been blocked so the owner can complete the allowlist.
+- **Learn mode** (log-only): records what would have been blocked so the owner can complete the allowlist. Optional: the mode starts On (decided 2026-12-08, no learn period).
 - **Safety**: dry-run flag, `scripts/mac-unblock.sh` to remove proxy settings, and enforcement never runs unless the server says COMPANY_MACBOOK.
 - **Setup needs admin once** (proxy settings). Provide a documented setup script.
 - Bundle IDs must be verified on a real Mac: `osascript -e 'id of app "Visual Studio Code"'`.

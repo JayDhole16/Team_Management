@@ -170,16 +170,18 @@ export class AppGuard {
     for (const [path, at] of this.closedAt) {
       if (now - at > this.timing.reopenWindowMs) this.closedAt.delete(path);
     }
+    // Nothing checked (mode Off, or no work session): forget what was under way. Not recorded
+    // as closed, so after a break an app gets the full warning time again.
+    if (!rules.log && !rules.block) {
+      this.tracked.clear();
+      return actions;
+    }
     const running = new Map(apps.map((a) => [a.bundlePath, a]));
     // Closed (by the guard or the employee): remember it for the shorter grace on reopen.
     for (const [path, t] of this.tracked) {
       if (running.has(path)) continue;
       if (t.phase !== 'logged') this.closedAt.set(path, now);
       this.tracked.delete(path);
-    }
-    if (!rules.log && !rules.block) {
-      this.tracked.clear();
-      return actions;
     }
 
     for (const app of apps) {

@@ -7,6 +7,7 @@ export const RESTRICTION_LINE: Record<RestrictionState, string> = {
   DRY_RUN: 'Restricted mode: log only (dry run)',
   OFF: 'Restricted mode: off',
   WAITING: 'Restricted mode: waiting for the rules',
+  PAUSED: 'Restricted mode: paused (no work session)',
   NOT_APPLICABLE: 'Restricted mode: not used on this computer',
 };
 
