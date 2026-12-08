@@ -19,6 +19,8 @@ const open = (startedSecAgo: number, lastHbSecAgo: number | null = null): MergeS
   endedAt: null,
   endReason: null,
   lastHeartbeatAt: lastHbSecAgo === null ? null : ago(lastHbSecAgo),
+  // With heartbeats the agent ran from the start; without, nothing counts yet.
+  countedFrom: lastHbSecAgo === null ? null : ago(startedSecAgo),
 });
 
 const closed = (
@@ -32,6 +34,7 @@ const closed = (
   endedAt: ago(endedSecAgo),
   endReason,
   lastHeartbeatAt: endReason === 'AUTO_CLOSED' ? ago(endedSecAgo) : null,
+  countedFrom: endReason === 'AUTO_CLOSED' ? ago(startedSecAgo) : null,
 });
 
 describe('planHeartbeatMerge', () => {
@@ -39,7 +42,7 @@ describe('planHeartbeatMerge', () => {
     const p = plan([open(3600, 30)], [0]);
     expect(p.attach).toEqual([{ sessionId: 'open', at: NOW, state: 'ACTIVE' }]);
     expect(p.ignored).toBe(0);
-    expect(p.sessionUpdates.get('open')).toEqual({
+    expect(p.sessionUpdates.get('open')).toMatchObject({
       endedAt: null,
       endReason: null,
       lastHeartbeatAt: NOW,
@@ -81,7 +84,7 @@ describe('planHeartbeatMerge', () => {
     const p = plan([s], queue);
     expect(p.ignored).toBe(0);
     expect(p.attach).toHaveLength(queue.length);
-    expect(p.sessionUpdates.get('a')).toEqual({
+    expect(p.sessionUpdates.get('a')).toMatchObject({
       endedAt: null,
       endReason: null,
       lastHeartbeatAt: NOW,
@@ -107,7 +110,7 @@ describe('planHeartbeatMerge', () => {
     const earlier = closed('a', 3600, 900, 'AUTO_CLOSED');
     const later: MergeSession = { ...open(300, 0), id: 'b' };
     const p = plan([later, earlier], [870, 840, 810]);
-    expect(p.sessionUpdates.get('a')).toEqual({
+    expect(p.sessionUpdates.get('a')).toMatchObject({
       endedAt: ago(810),
       endReason: 'AUTO_CLOSED',
       lastHeartbeatAt: ago(810),
@@ -118,7 +121,7 @@ describe('planHeartbeatMerge', () => {
 
   it('closes a reopened session again when its newest replayed heartbeat is already stale', () => {
     const p = plan([closed('a', 7200, 1200, 'AUTO_CLOSED')], [1170, 1140, 1110]);
-    expect(p.sessionUpdates.get('a')).toEqual({
+    expect(p.sessionUpdates.get('a')).toMatchObject({
       endedAt: ago(1110),
       endReason: 'AUTO_CLOSED',
       lastHeartbeatAt: ago(1110),
@@ -131,7 +134,7 @@ describe('planHeartbeatMerge', () => {
     const p = plan([open(3600, 200)], [0]);
     expect(p.attach).toEqual([]);
     expect(p.ignored).toBe(1);
-    expect(p.sessionUpdates.get('open')).toEqual({
+    expect(p.sessionUpdates.get('open')).toMatchObject({
       endedAt: ago(200),
       endReason: 'AUTO_CLOSED',
       lastHeartbeatAt: ago(200),
@@ -153,5 +156,36 @@ describe('planHeartbeatMerge', () => {
   it('keeps the heartbeat state', () => {
     const p = plan([open(3600, 30)], [0], 'IDLE');
     expect(p.attach[0]?.state).toBe('IDLE');
+  });
+
+  describe('time counts only while the desktop agent runs (2026-12-08)', () => {
+    it('started on the web, agent opened 40 minutes later: counts from its first heartbeat', () => {
+      const p = plan([open(2400)], [0]);
+      expect(p.sessionUpdates.get('open')).toMatchObject({ countedFrom: NOW });
+      expect(p.countingStarted).toEqual(['open']);
+    });
+
+    it('agent joined within the auto-close time (180 s): counts from the start', () => {
+      const p = plan([open(170)], [0]);
+      expect(p.sessionUpdates.get('open')?.countedFrom).toEqual(ago(170));
+    });
+
+    it('a later heartbeat never moves the counting start', () => {
+      const p = plan([open(3600, 30)], [0]);
+      expect(p.sessionUpdates.get('open')?.countedFrom).toEqual(ago(3600));
+      expect(p.countingStarted).toEqual([]);
+    });
+
+    it('a replayed older heartbeat moves the counting start back to it', () => {
+      const session = { ...open(3600), lastHeartbeatAt: ago(30), countedFrom: ago(30) };
+      const p = plan([session], [1200, 1170]);
+      expect(p.sessionUpdates.get('open')?.countedFrom).toEqual(ago(1200));
+    });
+
+    it('a session without heartbeats is not touched', () => {
+      const p = plan([open(600)], []);
+      expect(p.sessionUpdates.size).toBe(0);
+      expect(p.countingStarted).toEqual([]);
+    });
   });
 });

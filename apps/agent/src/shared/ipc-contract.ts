@@ -35,8 +35,12 @@ export interface AgentViewState {
   serverUrl: string;
   connection: Connection;
   employeeName: string | null;
-  /** The open work session, or null (on break / not started). */
-  session: { startedAt: string } | null;
+  /**
+   * The open work session, or null (on break / not started). `countedFrom`: when its time
+   * started counting (null until this agent's first heartbeat reaches the server; decided
+   * 2026-12-08 that time counts only while the agent runs).
+   */
+  session: { startedAt: string; countedFrom: string | null } | null;
   /** Start day / End day state of today, from the server (null before sign-in). */
   day: DayInfo | null;
   /** Server clock minus this computer's clock, so the timer matches the web dashboard. */

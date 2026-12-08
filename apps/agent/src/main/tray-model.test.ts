@@ -11,7 +11,7 @@ const base: AgentViewState = {
   serverUrl: 'http://localhost:4000',
   connection: 'online',
   employeeName: 'Rahul Sharma',
-  session: { startedAt: '2026-10-20T04:00:00.000Z' },
+  session: { startedAt: '2026-10-20T04:00:00.000Z', countedFrom: '2026-10-20T04:00:00.000Z' },
   day: { status: 'WORKING', endedAt: null, todaySec: 0 },
   serverOffsetMs: 0,
   queued: 0,
@@ -45,6 +45,15 @@ describe('timer helpers', () => {
     // This laptop is 60 s behind the server.
     expect(sessionSeconds({ ...base, serverOffsetMs: 60_000 }, NOW)).toBe(8160);
     expect(sessionSeconds({ ...base, session: null }, NOW)).toBeNull();
+  });
+
+  it('counts only from when the time started counting (the agent was running)', () => {
+    const startedAt = '2026-10-20T04:00:00.000Z';
+    // Started on the web; the server has no heartbeat from this agent yet.
+    expect(sessionSeconds({ ...base, session: { startedAt, countedFrom: null } }, NOW)).toBe(0);
+    // The agent was opened 40 minutes after Start day.
+    const late = { startedAt, countedFrom: '2026-10-20T04:40:00.000Z' };
+    expect(sessionSeconds({ ...base, session: late }, NOW)).toBe(8100 - 40 * 60);
   });
 });
 

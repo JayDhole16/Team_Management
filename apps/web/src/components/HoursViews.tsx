@@ -1,4 +1,4 @@
-import type { MonthHours } from '@lk/shared';
+import type { MonthHours, ReportSession } from '@lk/shared';
 import { DAY_FLAG_TEXT, END_REASON_LABEL } from '../lib/labels';
 import {
   formatDateTime,
@@ -80,6 +80,15 @@ export function MonthHoursView({ data }: { data: MonthHours }) {
   );
 }
 
+/** Time counts only while the desktop agent runs (decided 2026-12-08). */
+export function sessionCountNote(s: Pick<ReportSession, 'startedAt' | 'countedFrom'>): string {
+  if (s.countedFrom === null) return ' · not counted (desktop agent not running)';
+  if (Date.parse(s.countedFrom) > Date.parse(s.startedAt)) {
+    return ` · counted from ${formatTime(s.countedFrom)} (desktop agent started)`;
+  }
+  return '';
+}
+
 /** Sessions of the month, newest first; the gaps between them are the breaks. */
 export function SessionList({ data }: { data: MonthHours }) {
   if (data.sessions.length === 0) return null;
@@ -94,6 +103,7 @@ export function SessionList({ data }: { data: MonthHours }) {
           <span className="text-gray-600">
             {formatHours(s.workedSec)}
             {s.endReason && ` · ${END_REASON_LABEL[s.endReason]}`}
+            {sessionCountNote(s)}
           </span>
         </li>
       ))}

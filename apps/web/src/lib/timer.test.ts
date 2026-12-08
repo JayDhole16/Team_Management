@@ -54,6 +54,7 @@ describe('liveTotals', () => {
       sessionSec: null,
       todaySec: 7200,
       monthSec: 36000,
+      waitingForAgent: false,
     });
   });
 
@@ -66,13 +67,50 @@ describe('liveTotals', () => {
         endedAt: null,
         endReason: null,
         lastHeartbeatAt: null,
+        countedFrom: '2026-10-18T09:30:00.000Z',
       },
     };
     expect(liveTotals(report, receivedAt, receivedAt + 90_000)).toEqual({
       sessionSec: 30 * 60 + 90,
       todaySec: 7290,
       monthSec: 36090,
+      waitingForAgent: false,
     });
+  });
+
+  it('started without the desktop agent: nothing grows until the agent runs', () => {
+    const report: TodayHours = {
+      ...base,
+      openSession: {
+        id: '6f1c2c55-6a55-4c1b-9d55-0d6b0c0a0a09',
+        startedAt: '2026-10-18T09:30:00.000Z',
+        endedAt: null,
+        endReason: null,
+        lastHeartbeatAt: null,
+        countedFrom: null,
+      },
+    };
+    expect(liveTotals(report, receivedAt, receivedAt + 90_000)).toEqual({
+      sessionSec: 0,
+      todaySec: 7200,
+      monthSec: 36000,
+      waitingForAgent: true,
+    });
+  });
+
+  it('the agent joined late: the session timer counts from then', () => {
+    const report: TodayHours = {
+      ...base,
+      openSession: {
+        id: '6f1c2c55-6a55-4c1b-9d55-0d6b0c0a0a09',
+        startedAt: '2026-10-18T09:00:00.000Z',
+        endedAt: null,
+        endReason: null,
+        lastHeartbeatAt: '2026-10-18T10:00:00.000Z',
+        countedFrom: '2026-10-18T09:50:00.000Z',
+      },
+    };
+    expect(liveTotals(report, receivedAt, receivedAt + 60_000).sessionSec).toBe(11 * 60);
   });
 });
 
@@ -94,6 +132,7 @@ describe('liveTotals across India midnight', () => {
         endedAt: null,
         endReason: null,
         lastHeartbeatAt: null,
+        countedFrom: '2026-10-31T17:29:00.000Z',
       },
       serverTime: '2026-10-31T18:29:00.000Z',
     };

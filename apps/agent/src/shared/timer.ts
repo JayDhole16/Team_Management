@@ -8,13 +8,18 @@ export function viewDayStatus(state: Pick<AgentViewState, 'session' | 'day'>): D
   return status === 'WORKING' ? 'PAUSED' : status;
 }
 
-/** Seconds the open session has run, on the server's clock (same as the web timer). */
+/**
+ * Counted seconds of the open session, on the server's clock (same as the web timer). Zero until
+ * the server has this agent's first heartbeat: time counts only while the agent runs.
+ */
 export function sessionSeconds(
   state: Pick<AgentViewState, 'session' | 'serverOffsetMs'>,
   nowMs: number,
 ): number | null {
   if (!state.session) return null;
-  return Math.max(0, (nowMs + state.serverOffsetMs - Date.parse(state.session.startedAt)) / 1000);
+  if (!state.session.countedFrom) return 0;
+  const from = Date.parse(state.session.countedFrom);
+  return Math.max(0, (nowMs + state.serverOffsetMs - from) / 1000);
 }
 
 /** "2h 05m", or "14m" under an hour (tray). */

@@ -16,10 +16,15 @@ export function elapsedSec(startedAt: string, serverNowMs: number): number {
 }
 
 export interface LiveTotals {
-  /** Running session, or null when on a break. */
+  /** Counted time of the running session, or null when on a break. */
   sessionSec: number | null;
   todaySec: number;
   monthSec: number;
+  /**
+   * A session is open but the desktop agent has not run in it yet: nothing counts until it does
+   * (decided 2026-12-08).
+   */
+  waitingForAgent: boolean;
 }
 
 /** Today/month totals from the report, plus the time the open session has run since then. */
@@ -28,8 +33,22 @@ export function liveTotals(
   receivedAtLocal: number,
   nowLocal: number,
 ): LiveTotals {
-  if (!report.openSession) {
-    return { sessionSec: null, todaySec: report.todaySec, monthSec: report.monthSec };
+  const open = report.openSession;
+  if (!open) {
+    return {
+      sessionSec: null,
+      todaySec: report.todaySec,
+      monthSec: report.monthSec,
+      waitingForAgent: false,
+    };
+  }
+  if (!open.countedFrom) {
+    return {
+      sessionSec: 0,
+      todaySec: report.todaySec,
+      monthSec: report.monthSec,
+      waitingForAgent: true,
+    };
   }
   const now = serverNowFrom(report.serverTime, receivedAtLocal, nowLocal);
   const from = Date.parse(report.serverTime);
@@ -39,9 +58,10 @@ export function liveTotals(
   const monthEnd = Date.parse(`${shiftMonth(report.month, 1)}-01T00:00:00+05:30`);
   const grown = (until: number) => Math.floor(Math.max(0, Math.min(now, until) - from) / 1000);
   return {
-    sessionSec: elapsedSec(report.openSession.startedAt, now),
+    sessionSec: elapsedSec(open.countedFrom, now),
     todaySec: report.todaySec + grown(dayEnd),
     monthSec: report.monthSec + grown(monthEnd),
+    waitingForAgent: false,
   };
 }
 

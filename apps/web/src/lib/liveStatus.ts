@@ -54,9 +54,13 @@ export function lastSeenText(iso: string | null, nowMs: number): string {
   return formatDateTime(iso);
 }
 
-/** Team hours today: the totals from the server plus what open sessions ran since. */
+/** Whether an open session's time is counting: only once the desktop agent has run in it. */
+export const counting = (e: Pick<LiveEmployee, 'session'>): boolean =>
+  e.session !== null && e.session.countedFrom !== null;
+
+/** Team hours today: the totals from the server plus what counting sessions ran since. */
 export function teamTodaySec(employees: readonly LiveEmployee[], grownSec: number): number {
-  return employees.reduce((sum, e) => sum + e.todaySec + (e.session ? grownSec : 0), 0);
+  return employees.reduce((sum, e) => sum + e.todaySec + (counting(e) ? grownSec : 0), 0);
 }
 
 /**

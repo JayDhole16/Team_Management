@@ -21,6 +21,13 @@ describe('hours reports', () => {
     h.clock.advanceMs(new Date('2026-10-18T18:00:00Z').getTime() - h.clock.now().getTime());
     const token = await h.login(rahul.email, EMPLOYEE_PASSWORD);
     await h.app.inject({ method: 'POST', url: '/api/v1/sessions/start', headers: bearer(token) });
+    // The desktop agent is running: only then does the time count (decided 2026-12-08).
+    await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/agent/heartbeat',
+      headers: bearer(token),
+      payload: { heartbeats: [{ at: h.clock.now().toISOString(), state: 'ACTIVE' }] },
+    });
     h.clock.advanceMinutes(120);
     return h.login(rahul.email, EMPLOYEE_PASSWORD);
   }

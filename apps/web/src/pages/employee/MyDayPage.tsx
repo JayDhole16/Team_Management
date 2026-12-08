@@ -36,7 +36,8 @@ const DAY_BADGE: Record<DayStatus, { label: string; tone: Tone }> = {
 /**
  * Large session timer with Start day, Stop (break), Resume and End day (decided with the user
  * 2026-10-21: nothing starts by itself at login). The timer is derived from the server's
- * `startedAt` and `serverTime`; a page reload shows the same time.
+ * `countedFrom` and `serverTime`; a page reload shows the same time. Time counts only while the
+ * desktop agent runs (decided 2026-12-08): until it joins, the timer stays at zero.
  */
 export function MyDayPage() {
   const user = useUser();
@@ -185,10 +186,18 @@ export function MyDayPage() {
             </Button>
           )}
         </div>
-        {working && !agentOk && (
+        {working && totals.waitingForAgent && (
+          <div className="mt-3" data-testid="waiting-for-agent">
+            <Notice tone="amber">
+              Your time is not counted yet. Open Leaders Key Agent on your computer: your time
+              counts only while it is running.
+            </Notice>
+          </div>
+        )}
+        {working && !totals.waitingForAgent && !agentOk && (
           <p className="mt-3 text-xs text-gray-600">
-            The desktop agent is not running on your computer. Start Leaders Key Agent so your time
-            is tracked.
+            The desktop agent is not running on your computer. Start Leaders Key Agent: time without
+            it is not counted.
           </p>
         )}
       </Card>

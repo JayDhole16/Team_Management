@@ -12,6 +12,8 @@ export interface MergeSession {
   endedAt: Date | null;
   endReason: SessionEndReason | null;
   lastHeartbeatAt: Date | null;
+  /** Work time counts from here; null until the agent's first heartbeat (see below). */
+  countedFrom: Date | null;
 }
 
 export interface IncomingHeartbeat {
@@ -33,8 +35,15 @@ export interface MergePlan {
   /** Final state of every session the batch changed. */
   sessionUpdates: Map<
     string,
-    { endedAt: Date | null; endReason: SessionEndReason | null; lastHeartbeatAt: Date }
+    {
+      endedAt: Date | null;
+      endReason: SessionEndReason | null;
+      lastHeartbeatAt: Date;
+      countedFrom: Date | null;
+    }
   >;
+  /** Sessions whose time started counting with this batch (the agent's first heartbeat). */
+  countingStarted: string[];
   /** Stretches known only from replayed heartbeats (reported as offline gaps). */
   gaps: { sessionId: string; fromAt: Date; toAt: Date }[];
 }
@@ -49,6 +58,9 @@ export interface MergePlan {
  * - A session left open with a stale last heartbeat is closed again at that heartbeat.
  * - An open session whose last heartbeat is older than `autocloseSec` (the job has not closed it
  *   yet) is closed at that heartbeat before a later heartbeat is placed: a sleep never counts.
+ * - Work time counts only while the desktop agent runs (decided 2026-12-08): a session started
+ *   on the web counts from its start if the agent's first heartbeat came within `autocloseSec`
+ *   (the same silence the auto-close allows later), otherwise from that first heartbeat.
  */
 export function planHeartbeatMerge(input: MergeInput): MergePlan {
   const { now, autocloseSec } = input;
@@ -58,13 +70,22 @@ export function planHeartbeatMerge(input: MergeInput): MergePlan {
     .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
   const heartbeats = [...input.heartbeats].sort((a, b) => a.at.getTime() - b.at.getTime());
 
-  const plan: MergePlan = { attach: [], ignored: 0, sessionUpdates: new Map(), gaps: [] };
+  const plan: MergePlan = {
+    attach: [],
+    ignored: 0,
+    sessionUpdates: new Map(),
+    gaps: [],
+    countingStarted: [],
+  };
   const touched = new Set<(typeof sessions)[number]>();
   const gapBySession = new Map<string, MergePlan['gaps'][number]>();
 
   const attach = (session: (typeof sessions)[number], at: Date, state: HeartbeatState) => {
     plan.attach.push({ sessionId: session.id, at, state });
     if (!session.lastHeartbeatAt || session.lastHeartbeatAt < at) session.lastHeartbeatAt = at;
+    const from = at.getTime() - session.startedAt.getTime() <= autocloseMs ? session.startedAt : at;
+    if (!session.countedFrom) plan.countingStarted.push(session.id);
+    if (!session.countedFrom || from < session.countedFrom) session.countedFrom = from;
     const gap = gapBySession.get(session.id);
     if (gap && gap.toAt < at) gap.toAt = at;
     touched.add(session);
@@ -128,7 +149,7 @@ export function planHeartbeatMerge(input: MergeInput): MergePlan {
   }
 
   for (const session of touched) {
-    // `attach` always sets lastHeartbeatAt.
+    // `attach` always sets lastHeartbeatAt (a stale session closed above already had one).
     const last = session.lastHeartbeatAt as Date;
     if (session.endedAt === null && now.getTime() - last.getTime() > autocloseMs) {
       session.endedAt = last;
@@ -138,6 +159,7 @@ export function planHeartbeatMerge(input: MergeInput): MergePlan {
       endedAt: session.endedAt,
       endReason: session.endReason,
       lastHeartbeatAt: last,
+      countedFrom: session.countedFrom,
     });
   }
   return plan;

@@ -49,7 +49,7 @@ describe('live status helpers', () => {
   });
 
   it('flags "agent not running" only while a session is open', () => {
-    const session = { startedAt: '2026-10-20T09:00:00.000Z' };
+    const session = { startedAt: '2026-10-20T09:00:00.000Z', countedFrom: null };
     expect(agentMissing({ session, agentRunning: false })).toBe(true);
     expect(agentMissing({ session, agentRunning: true })).toBe(false);
     expect(agentMissing({ session: null, agentRunning: false })).toBe(false);
@@ -64,15 +64,18 @@ describe('live status helpers', () => {
     expect(lastSeenText(ago(60 * 30), NOW)).toBe('19 Oct 2026, 09:30');
   });
 
-  it('adds the running time of open sessions to team hours', () => {
+  it('adds the running time of counting sessions to team hours', () => {
+    const at = '2026-10-20T09:00:00.000Z';
     const total = teamTodaySec(
       [
-        emp({ todaySec: 3600, session: { startedAt: '2026-10-20T09:00:00.000Z' } }),
+        emp({ todaySec: 3600, session: { startedAt: at, countedFrom: at } }),
         emp({ todaySec: 1800 }),
+        // Started on the web, the desktop agent not running yet: nothing grows.
+        emp({ todaySec: 600, session: { startedAt: at, countedFrom: null } }),
       ],
       60,
     );
-    expect(total).toBe(3600 + 60 + 1800);
+    expect(total).toBe(3600 + 60 + 1800 + 600);
   });
 
   it('grows open sessions since the board loaded, but not past India midnight', () => {

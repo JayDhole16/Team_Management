@@ -9,6 +9,8 @@ interface EmployeeStatus extends LiveStatusResult {
   name: string;
   jobRole: string | null;
   openStartedAt: Date | null;
+  /** Null: the desktop agent has not run in the open session yet (its time does not count). */
+  openCountedFrom: Date | null;
   lastIdle: { reason: IdleReason; at: Date } | null;
 }
 
@@ -65,6 +67,7 @@ async function loadStatuses(ctx: ServiceContext, userIds?: string[]): Promise<Em
       name: e.name,
       jobRole: e.jobRole?.label ?? null,
       openStartedAt: session?.startedAt ?? null,
+      openCountedFrom: session?.countedFrom ?? null,
       lastIdle: idle ? { reason: idle.idleReason, at: idle.at } : null,
     };
   });
@@ -97,7 +100,12 @@ export async function listLive(ctx: ServiceContext): Promise<LiveList> {
       jobRole: s.jobRole,
       status: s.status,
       agentRunning: s.agentRunning,
-      session: s.openStartedAt ? { startedAt: s.openStartedAt.toISOString() } : null,
+      session: s.openStartedAt
+        ? {
+            startedAt: s.openStartedAt.toISOString(),
+            countedFrom: s.openCountedFrom?.toISOString() ?? null,
+          }
+        : null,
       lastSeenAt: s.lastSeenAt?.toISOString() ?? null,
       lastIdle: s.lastIdle ? { reason: s.lastIdle.reason, at: s.lastIdle.at.toISOString() } : null,
       todaySec: totals.todaySec,

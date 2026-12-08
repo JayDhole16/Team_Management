@@ -33,6 +33,8 @@ export const DAY_FLAG_TEXT: Record<DayFlag, string> = {
   OFFLINE_GAP: 'Part of this day was sent late by the desktop agent (it was offline).',
   MAX_DURATION_CLOSE:
     'A session had no desktop agent and was closed automatically after 12 hours. Check this day.',
+  AGENT_NOT_RUNNING:
+    'Work was started without the desktop agent running. That time is not counted.',
 };
 
 export const END_REASON_LABEL: Record<SessionEndReason, string> = {

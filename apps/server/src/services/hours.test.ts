@@ -16,17 +16,20 @@ import {
 const H = 3600;
 const d = (iso: string) => new Date(iso);
 
+/** A session the desktop agent ran in from its start, unless `countedFrom` says otherwise. */
 function session(
   id: string,
   from: string,
   to: string | null,
   endReason = 'MANUAL_STOP',
+  countedFrom: string | null = from,
 ): SessionSpan {
   return {
     id,
     startedAt: d(from),
     endedAt: to ? d(to) : null,
     endReason: to ? (endReason as SessionSpan['endReason']) : null,
+    countedFrom: countedFrom ? d(countedFrom) : null,
   };
 }
 
@@ -200,5 +203,65 @@ describe('flags', () => {
       ['2026-10-21', ['MAX_DURATION_CLOSE']],
     ]);
     expect(m.sessions[0]?.gaps).toHaveLength(1);
+  });
+});
+
+describe('time counts only while the desktop agent runs (2026-12-08)', () => {
+  const day = (date: string, i: HoursInput) =>
+    dailyTotals('2026-10', i).find((t) => t.date === date);
+
+  it('a session started on the web counts from the first heartbeat of the agent', () => {
+    const i = input({
+      sessions: [
+        session(
+          'a',
+          '2026-10-20T04:00:00Z',
+          '2026-10-20T06:00:00Z',
+          'MANUAL_STOP',
+          '2026-10-20T04:40:00Z',
+        ),
+      ],
+    });
+    expect(day('2026-10-20', i)).toMatchObject({
+      workedSec: 80 * 60,
+      sessionCount: 1,
+      flags: ['AGENT_NOT_RUNNING'],
+    });
+  });
+
+  it('a session the agent never joined counts nothing, but the owner sees it', () => {
+    const i = input({
+      sessions: [session('a', '2026-10-20T04:00:00Z', '2026-10-20T06:00:00Z', 'MANUAL_STOP', null)],
+    });
+    expect(day('2026-10-20', i)).toMatchObject({
+      workedSec: 0,
+      sessionCount: 0,
+      flags: ['AGENT_NOT_RUNNING'],
+    });
+    const month = monthTotals('2026-10', i);
+    expect(month.totalSec).toBe(0);
+    expect(month.workDays).toBe(0);
+    expect(month.days.map((d) => d.date)).toEqual(['2026-10-20']);
+    expect(month.sessions).toEqual([expect.objectContaining({ workedSec: 0 })]);
+    expect(todayTotals(i).todaySec).toBe(0);
+  });
+
+  it('an open session waiting for the agent: nothing counted, flagged only after the grace', () => {
+    const now = d('2026-10-20T12:00:00Z');
+    const fresh = input({
+      now,
+      sessions: [session('a', '2026-10-20T11:59:00Z', null, 'MANUAL_STOP', null)],
+    });
+    expect(day('2026-10-20', fresh)).toMatchObject({ workedSec: 0, flags: [] });
+    const late = input({
+      now,
+      sessions: [session('a', '2026-10-20T11:30:00Z', null, 'MANUAL_STOP', null)],
+    });
+    expect(day('2026-10-20', late)).toMatchObject({ workedSec: 0, flags: ['AGENT_NOT_RUNNING'] });
+  });
+
+  it('a session the agent ran from the start has no flag', () => {
+    const i = input({ sessions: [session('a', '2026-10-20T04:00:00Z', '2026-10-20T06:00:00Z')] });
+    expect(day('2026-10-20', i)).toMatchObject({ workedSec: 2 * H, flags: [] });
   });
 });

@@ -119,6 +119,10 @@ class FakeServer implements AgentApi {
       throw new AgentApiError('rejected', 'bad batch', 400, 'VALIDATION_ERROR');
     }
     this.received.push(...beats);
+    // Like the server: the agent's first heartbeat starts the counting (from the start here).
+    if (this.session && beats.length > 0 && !this.session.countedFrom) {
+      this.session = { ...this.session, countedFrom: this.session.startedAt };
+    }
     return {
       accepted: this.session ? beats.length : 0,
       ignored: this.session ? 0 : beats.length,
@@ -143,6 +147,7 @@ class FakeServer implements AgentApi {
       endedAt: null,
       endReason: null,
       lastHeartbeatAt: null,
+      countedFrom: null,
     };
     return this.session;
   }

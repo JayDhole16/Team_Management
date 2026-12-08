@@ -96,6 +96,7 @@ export function toWorkSession(session: WorkSessionRow): WorkSession {
     endedAt: session.endedAt?.toISOString() ?? null,
     endReason: session.endReason,
     lastHeartbeatAt: session.lastHeartbeatAt?.toISOString() ?? null,
+    countedFrom: session.countedFrom?.toISOString() ?? null,
   };
 }
 

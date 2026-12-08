@@ -133,7 +133,7 @@ export async function recordHeartbeats(
   // Same inputs as GET /agent/config, so the fingerprint matches what the agent holds.
   const restriction = await restrictionPolicyFor(ctx.data.repos, user, device);
   const autocloseSec = ctx.env.SESSION_AUTOCLOSE_AFTER_SEC;
-  const { result, openBefore } = await ctx.data.transaction(async (repos) => {
+  const { result, openBefore, countingStarted } = await ctx.data.transaction(async (repos) => {
     await repos.sessions.lockUser(userId);
     const openBefore = (await repos.sessions.findOpen(userId))?.id ?? null;
     const since = new Date(now.getTime() - HEARTBEAT_MAX_AGE_MS - autocloseSec * 1000);
@@ -156,6 +156,7 @@ export async function recordHeartbeats(
     const open = await repos.sessions.findOpen(userId);
     return {
       openBefore,
+      countingStarted: plan.countingStarted.length > 0,
       result: {
         accepted: plan.attach.length,
         ignored: plan.ignored,
@@ -165,8 +166,9 @@ export async function recordHeartbeats(
     };
   });
   ctx.bus.emit('presence:changed', { userId });
-  // Replayed heartbeats can reopen an auto-closed session.
-  if ((result.session?.id ?? null) !== openBefore) {
+  // Replayed heartbeats can reopen an auto-closed session. The agent's first heartbeat starts
+  // the counting of a session begun on the web: its timers there refresh.
+  if ((result.session?.id ?? null) !== openBefore || countingStarted) {
     ctx.bus.emit('session:changed', { userId, at: now.toISOString() });
   }
   return result;

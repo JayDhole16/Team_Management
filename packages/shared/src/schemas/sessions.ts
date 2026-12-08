@@ -20,6 +20,12 @@ export const WorkSessionSchema = z.object({
   endedAt: z.iso.datetime().nullable(),
   endReason: SessionEndReasonSchema.nullable(),
   lastHeartbeatAt: z.iso.datetime().nullable(),
+  /**
+   * Work time counts only while the desktop agent runs (decided 2026-12-08): from the start when
+   * the agent was running then, otherwise from its first heartbeat. Null: the agent has not run
+   * in this session yet, so none of it counts. Defaults to null for an older server's answer.
+   */
+  countedFrom: z.iso.datetime().nullable().default(null),
 });
 export type WorkSession = z.infer<typeof WorkSessionSchema>;
 

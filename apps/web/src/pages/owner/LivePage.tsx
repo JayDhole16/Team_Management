@@ -16,6 +16,7 @@ import { useNow } from '../../hooks/useNow';
 import {
   agentMissing,
   countByStatus,
+  counting,
   grownSinceLoad,
   LIVE_STATUS,
   LIVE_STATUS_ORDER,
@@ -140,14 +141,22 @@ function LiveCard({
         </div>
         <Badge tone={status.tone}>{status.label}</Badge>
       </div>
-      {missing && <p className="mt-2 text-sm font-medium text-red-800">Agent not running</p>}
+      {missing && (
+        <p className="mt-2 text-sm font-medium text-red-800">
+          Agent not running{e.session?.countedFrom === null && ': time not counted'}
+        </p>
+      )}
       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
         <dt className="text-gray-600">Session</dt>
         <dd className="font-mono text-gray-900">
-          {e.session ? formatClock(elapsedSec(e.session.startedAt, serverNow)) : '—'}
+          {e.session?.countedFrom
+            ? formatClock(elapsedSec(e.session.countedFrom, serverNow))
+            : e.session
+              ? 'Not counted'
+              : '—'}
         </dd>
         <dt className="text-gray-600">Today</dt>
-        <dd className="text-gray-900">{formatHours(e.todaySec + (e.session ? grown : 0))}</dd>
+        <dd className="text-gray-900">{formatHours(e.todaySec + (counting(e) ? grown : 0))}</dd>
         <dt className="text-gray-600">Last seen</dt>
         <dd className="text-gray-900">{lastSeenText(e.lastSeenAt, now)}</dd>
         {e.lastIdle && (

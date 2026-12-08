@@ -230,18 +230,21 @@ describe('work sessions and heartbeats', () => {
     expect(row).toMatchObject({ endReason: 'DEACTIVATED', endedAt: h.clock.now() });
   });
 
-  it('session:changed is announced exactly when the open session starts or ends', async () => {
+  it('session:changed is announced when the session starts, starts counting, or ends', async () => {
     const count = () => h.events.sessionChanged.filter((e) => e.userId === userId).length;
     await start();
     expect(count()).toBe(1);
     await start(); // idempotent: nothing new
     h.clock.advanceMs(30_000);
-    await heartbeat([h.clock.now()]); // a heartbeat on the open session
-    expect(count()).toBe(1);
+    await heartbeat([h.clock.now()]); // the agent's first heartbeat: the time starts counting
+    expect(count()).toBe(2);
+    h.clock.advanceMs(30_000);
+    await heartbeat([h.clock.now()]); // a later heartbeat on the open session
+    expect(count()).toBe(2);
 
     await post('/api/v1/sessions/stop');
     await post('/api/v1/sessions/stop'); // nothing open
-    expect(count()).toBe(2);
+    expect(count()).toBe(3);
 
     await start();
     h.clock.advanceMs(30_000);
@@ -249,11 +252,11 @@ describe('work sessions and heartbeats', () => {
     const lastLive = h.clock.now();
     h.clock.advanceMinutes(4);
     await autoClose();
-    expect(count()).toBe(4);
+    expect(count()).toBe(6);
 
     // Replayed heartbeats reopen it.
     await heartbeat([secondsAfter(lastLive, 30), secondsAfter(lastLive, 60)]);
-    expect(count()).toBe(5);
+    expect(count()).toBe(7);
     expect(h.events.sessionChanged.at(-1)).toEqual({
       userId,
       at: h.clock.now().toISOString(),
@@ -262,6 +265,12 @@ describe('work sessions and heartbeats', () => {
 
   describe('Start day / End day', () => {
     const endDay = () => post('/api/v1/sessions/end-day');
+    /** Start day with the desktop agent running (only then does the time count). */
+    const startWork = async () => {
+      const session = await start();
+      await heartbeat([h.clock.now()]);
+      return session;
+    };
     /** Moves the clock; access tokens last 15 min, so both sign in again. */
     const advance = async (minutes: number) => {
       h.clock.advanceMinutes(minutes);
@@ -297,7 +306,7 @@ describe('work sessions and heartbeats', () => {
     });
 
     it('End day stops work, marks the day finished and shows Day ended to the owner', async () => {
-      await start();
+      await startWork();
       await advance(90);
       const res = await endDay();
       expect(res.statusCode).toBe(200);
@@ -319,11 +328,11 @@ describe('work sessions and heartbeats', () => {
     });
 
     it('after ending the employee may start again; ending on a break keeps the break', async () => {
-      await start();
+      await startWork();
       await advance(60);
       await endDay();
       await advance(30);
-      await start(); // "Start work again"
+      await startWork(); // "Start work again"
       expect((await today()).day.status).toBe('WORKING');
       expect(await liveStatus()).toBe('WORKING');
       await advance(20);
@@ -337,7 +346,8 @@ describe('work sessions and heartbeats', () => {
       const sessions = await rows();
       expect(sessions.map((s) => s.endReason)).toEqual(['END_OF_DAY', 'MANUAL_STOP']);
       expect(await liveStatus()).toBe('DAY_ENDED');
-      expect(h.events.sessionChanged.filter((e) => e.userId === userId).length).toBe(5);
+      // Two starts, two first heartbeats (counting starts), End day, Stop, End day.
+      expect(h.events.sessionChanged.filter((e) => e.userId === userId).length).toBe(7);
     });
 
     it('the next India day starts as Not started again', async () => {

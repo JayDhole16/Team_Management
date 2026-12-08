@@ -1,5 +1,5 @@
 import { INVALID_CODE_MESSAGE } from '@lk/shared';
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
   E2E_OWNER,
   EMPLOYEE_PASSWORD,
@@ -15,6 +15,7 @@ import {
 test('owner invites, employee registers, and the work timer runs', async ({
   page,
   browser,
+  request,
 }, testInfo) => {
   const note = `E2E ${testInfo.project.name} ${Date.now()}`;
   const employeeName = `Test ${testInfo.project.name === 'phone' ? 'Phone' : 'Desktop'} Employee`;
@@ -107,8 +108,14 @@ test('owner invites, employee registers, and the work timer runs', async ({
   await expect(emp.getByText('Not started', { exact: true })).toBeVisible();
   await expect(timer).toHaveText('--:--:--');
   await emp.getByRole('button', { name: 'Start day' }).click();
-  await expect(timer).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
   await expect(emp.getByText('Working', { exact: true })).toBeVisible();
+  // Started on the web without the desktop agent: nothing counts yet (decided 2026-12-08).
+  await expect(emp.getByTestId('waiting-for-agent')).toBeVisible();
+  await expect(timer).toHaveText('00:00:00');
+  // The desktop agent starts (played through the API): the timer runs.
+  await agentHeartbeat(request, employeeEmail);
+  await expect(emp.getByTestId('waiting-for-agent')).toHaveCount(0);
+  await expect(timer).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
   const t1 = clockToSec(await timer.innerText());
   await expect.poll(async () => clockToSec(await timer.innerText())).toBeGreaterThanOrEqual(t1 + 2);
 
@@ -131,6 +138,7 @@ test('owner invites, employee registers, and the work timer runs', async ({
   await expect(timer).toHaveText('--:--:--');
   await emp.getByRole('button', { name: 'Resume' }).click();
   await expect(emp.getByText('Working', { exact: true })).toBeVisible();
+  await agentHeartbeat(request, employeeEmail);
   await expect(timer).toHaveText(/^00:00:\d{2}$/); // a new session starts from zero
 
   // End day (with a confirm): the day summary, and the owner sees "Day ended".
@@ -159,3 +167,17 @@ test('owner invites, employee registers, and the work timer runs', async ({
 
   await empContext.close();
 });
+
+/** One heartbeat from the employee's desktop agent, played through the API. */
+async function agentHeartbeat(api: APIRequestContext, email: string) {
+  const login = await api.post('/api/v1/auth/login', {
+    data: { email, password: EMPLOYEE_PASSWORD },
+  });
+  expect(login.ok()).toBeTruthy();
+  const token = ((await login.json()) as { data: { accessToken: string } }).data.accessToken;
+  const res = await api.post('/api/v1/agent/heartbeat', {
+    headers: { authorization: `Bearer ${token}` },
+    data: { heartbeats: [{ at: new Date().toISOString(), state: 'ACTIVE' }] },
+  });
+  expect(res.ok(), `heartbeat: ${res.status()}`).toBeTruthy();
+}

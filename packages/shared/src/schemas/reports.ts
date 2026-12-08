@@ -17,8 +17,9 @@ export type TodayHoursQuery = z.infer<typeof TodayHoursQuerySchema>;
 /**
  * OFFLINE_GAP: part of the day is known only from heartbeats the agent sent late.
  * MAX_DURATION_CLOSE: a session without any agent heartbeat was closed automatically.
+ * AGENT_NOT_RUNNING: part of a session ran without the desktop agent and is not counted.
  */
-export const DayFlagSchema = z.enum(['OFFLINE_GAP', 'MAX_DURATION_CLOSE']);
+export const DayFlagSchema = z.enum(['OFFLINE_GAP', 'MAX_DURATION_CLOSE', 'AGENT_NOT_RUNNING']);
 export type DayFlag = z.infer<typeof DayFlagSchema>;
 
 export const HoursDaySchema = z.object({

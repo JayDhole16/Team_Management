@@ -22,8 +22,11 @@ export const LiveEmployeeSchema = z.object({
   status: LiveStatusSchema,
   /** False while a session is open but no agent heartbeat arrives ("Agent not running"). */
   agentRunning: z.boolean(),
-  /** The open session, for the timer. */
-  session: z.object({ startedAt: z.iso.datetime() }).nullable(),
+  /** The open session, for the timer. `countedFrom` null: the desktop agent has not run in it
+   *  yet, so its time does not count (decided 2026-12-08). */
+  session: z
+    .object({ startedAt: z.iso.datetime(), countedFrom: z.iso.datetime().nullable() })
+    .nullable(),
   lastSeenAt: z.iso.datetime().nullable(),
   lastIdle: z.object({ reason: IdleReasonSchema, at: z.iso.datetime() }).nullable(),
   /** Worked time today and this month (Asia/Kolkata), idle time not deducted. */

@@ -26,6 +26,7 @@ const session = {
   endedAt: null,
   endReason: null,
   lastHeartbeatAt: null,
+  countedFrom: null,
 };
 
 function client(respond: (url: string) => Response | Error, token: string | null = 'lkd_abc') {

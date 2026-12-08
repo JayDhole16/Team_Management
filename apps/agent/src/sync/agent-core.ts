@@ -9,6 +9,7 @@ import {
   type FaceTemplate,
   type HeartbeatResult,
   type RestrictionReportInput,
+  type WorkSession,
 } from '@lk/shared';
 import { CpuWindow, hasBackgroundProcess } from '../idle/background';
 import { decideIdleCheck } from '../idle/decide';
@@ -99,6 +100,11 @@ export interface CoreDeps {
 
 /** The face template as kept on this computer, with the server's revision of it. */
 type StoredTemplate = FaceTemplate & { templateRev: string | null };
+
+/** The session as the window and tray show it. */
+function toViewSession(s: WorkSession): NonNullable<AgentViewState['session']> {
+  return { startedAt: s.startedAt, countedFrom: s.countedFrom };
+}
 
 /** Until the first config arrives (the server's HEARTBEAT_INTERVAL_SEC replaces it). */
 const DEFAULT_INTERVAL_SEC = 30;
@@ -447,7 +453,7 @@ export class AgentCore {
       this.deps.queue.removeFirst(batch.length);
       this.set({
         queued: this.deps.queue.size,
-        session: result.session ? { startedAt: result.session.startedAt } : null,
+        session: result.session ? toViewSession(result.session) : null,
         connection: 'online',
       });
       // New settings, or the session ended elsewhere (Stop or End day on the web): fetch the
@@ -735,7 +741,7 @@ export class AgentCore {
     this.checkAnchor = null;
     const day = this.state.day;
     this.set({
-      session: { startedAt: session.startedAt },
+      session: toViewSession(session),
       day: { status: 'WORKING', endedAt: null, todaySec: day?.todaySec ?? 0 },
       startPrompt: false,
       message: null,
@@ -752,7 +758,7 @@ export class AgentCore {
     this.deps.restriction?.applyPolicy(config.restriction);
     this.set({
       employeeName: config.employee.name,
-      session: config.session ? { startedAt: config.session.startedAt } : null,
+      session: config.session ? toViewSession(config.session) : null,
       day: config.day,
       serverOffsetMs: Date.parse(config.serverTime) - this.deps.now().getTime(),
       connection: 'online',

@@ -320,6 +320,10 @@ model WorkSession {
   endReason       SessionEndReason? @map("end_reason")
   /// Newest heartbeat attached to this session (denormalised for the auto-close job).
   lastHeartbeatAt DateTime?         @map("last_heartbeat_at")
+  /// Work time counts from here (decided 2026-12-08): the start when the desktop agent's first
+  /// heartbeat came within SESSION_AUTOCLOSE_AFTER_SEC of it, otherwise that first heartbeat.
+  /// Null: the agent has not run in this session yet, so nothing is counted.
+  countedFrom     DateTime?         @map("counted_from")
   createdAt       DateTime          @default(now()) @map("created_at")
 
   user       User             @relation(fields: [userId], references: [id])

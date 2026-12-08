@@ -3,6 +3,8 @@
 // - Timestamps are UTC; "today" and "month" are Asia/Kolkata (fixed +05:30, no DST).
 // - Idle time is NOT deducted from worked time (PRD Q1); it is reported separately.
 // - An open session counts up to `now`.
+// - Only time while the desktop agent runs counts (decided 2026-12-08): a session counts from
+//   `countedFrom`, set by heartbeat-merge.ts at the agent's first heartbeat; null counts nothing.
 import type { DayFlag, HeartbeatState, SessionEndReason } from '@lk/shared';
 import { istDateString } from '../lib/clock';
 
@@ -20,6 +22,8 @@ export interface SessionSpan {
   startedAt: Date;
   endedAt: Date | null;
   endReason: SessionEndReason | null;
+  /** Null: the desktop agent has not run in this session (yet), so none of it counts. */
+  countedFrom: Date | null;
 }
 
 export interface HeartbeatPoint {
@@ -63,8 +67,30 @@ function sessionEndMs(session: SessionSpan, now: Date): number {
   return (session.endedAt ?? now).getTime();
 }
 
+/** The counted part of the session inside `range`. */
 function sessionOverlapMs(session: SessionSpan, range: Range, now: Date): number {
+  if (!session.countedFrom) return 0;
+  const from = Math.max(session.startedAt.getTime(), session.countedFrom.getTime());
+  return overlapMs(from, sessionEndMs(session, now), range);
+}
+
+/** The whole session inside `range`, counted or not. */
+function spanOverlapMs(session: SessionSpan, range: Range, now: Date): number {
   return overlapMs(session.startedAt.getTime(), sessionEndMs(session, now), range);
+}
+
+/**
+ * The part that ran without the desktop agent, inside `range`. An open session the agent has
+ * not joined yet may still count from its start if the agent's first heartbeat comes within
+ * `graceSec`, so only its time before `now - graceSec` is certainly not counted.
+ */
+function uncountedMs(session: SessionSpan, range: Range, now: Date, graceSec: number): number {
+  const start = session.startedAt.getTime();
+  let to: number;
+  if (session.countedFrom) to = session.countedFrom.getTime();
+  else if (session.endedAt) to = session.endedAt.getTime();
+  else to = now.getTime() - graceSec * 1000;
+  return overlapMs(start, Math.min(to, sessionEndMs(session, now)), range);
 }
 
 /** Worked milliseconds of the sessions inside `range`. */
@@ -130,7 +156,10 @@ export interface HoursInput {
   heartbeats: readonly HeartbeatPoint[];
   gaps: readonly GapSpan[];
   now: Date;
-  /** Caps how long one idle heartbeat counts (SESSION_AUTOCLOSE_AFTER_SEC). */
+  /**
+   * SESSION_AUTOCLOSE_AFTER_SEC: caps how long one idle heartbeat counts, and is the time the
+   * agent has to join a session started on the web for it to count from its start.
+   */
   idleCapSec: number;
 }
 
@@ -143,13 +172,17 @@ export function dailyTotals(month: string, input: HoursInput): DayTotal[] {
   for (let t = monthRange.start.getTime(); t < monthRange.end.getTime(); t += DAY_MS) {
     const range = { start: new Date(t), end: new Date(t + DAY_MS) };
     const inDay = sessions.filter((s) => sessionOverlapMs(s, range, now) > 0);
+    const touching = sessions.filter((s) => spanOverlapMs(s, range, now) > 0);
     const ids = new Set(inDay.map((s) => s.id));
     const flags: DayFlag[] = [];
     const hasGap = gaps.some(
       (g) => ids.has(g.sessionId) && overlapMs(g.fromAt.getTime(), g.toAt.getTime(), range) > 0,
     );
     if (hasGap) flags.push('OFFLINE_GAP');
-    if (inDay.some((s) => s.endReason === 'MAX_DURATION')) flags.push('MAX_DURATION_CLOSE');
+    if (touching.some((s) => s.endReason === 'MAX_DURATION')) flags.push('MAX_DURATION_CLOSE');
+    if (touching.some((s) => uncountedMs(s, range, now, idleCapSec) > 0)) {
+      flags.push('AGENT_NOT_RUNNING');
+    }
     days.push({
       date: istDateString(range.start),
       workedSec: toSec(sessionMs(inDay, range, now)),
@@ -174,18 +207,19 @@ export interface MonthTotals {
   totalSec: number;
   idleSec: number;
   workDays: number;
-  /** Only days with logged time. */
+  /** Days with logged time, or with a warning (e.g. time not counted without the agent). */
   days: DayTotal[];
-  /** Sessions overlapping the month, oldest first, with their time inside the month. */
+  /** Sessions overlapping the month, oldest first, with their counted time inside the month
+   *  (0 for one that ran without the desktop agent). */
   sessions: MonthSessionTotal[];
 }
 
 export function monthTotals(month: string, input: HoursInput): MonthTotals {
-  const days = dailyTotals(month, input).filter((d) => d.workedSec > 0);
+  const days = dailyTotals(month, input).filter((d) => d.workedSec > 0 || d.flags.length > 0);
   const range = istMonthRange(month);
   const idle = idleIntervals(input.heartbeats, input.sessions, input.idleCapSec, input.now);
   const sessions = input.sessions
-    .filter((s) => sessionOverlapMs(s, range, input.now) > 0)
+    .filter((s) => spanOverlapMs(s, range, input.now) > 0)
     .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())
     .map((session) => ({
       session,
@@ -202,7 +236,7 @@ export function monthTotals(month: string, input: HoursInput): MonthTotals {
     month,
     totalSec: days.reduce((sum, d) => sum + d.workedSec, 0),
     idleSec: days.reduce((sum, d) => sum + d.idleSec, 0),
-    workDays: days.length,
+    workDays: days.filter((d) => d.workedSec > 0).length,
     days,
     sessions,
   };

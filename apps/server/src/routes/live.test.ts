@@ -141,16 +141,38 @@ describe('live status', () => {
     await h.registerEmployee({ email: 'priya@example.com', body: { name: 'Priya Nair' } });
     await post('/api/v1/sessions/start');
     const startedAt = h.clock.now().toISOString();
+    await heartbeat();
     h.clock.advanceMinutes(90);
 
     const list = await live();
     expect(list.employees.map((e) => e.name)).toEqual(['Priya Nair', 'Rahul Sharma']);
     expect(list.serverTime).toBe(h.clock.now().toISOString());
     expect(await me()).toMatchObject({
-      session: { startedAt },
+      session: { startedAt, countedFrom: startedAt },
       todaySec: 90 * 60,
       monthSec: 90 * 60,
       jobRole: 'Frontend Developer',
+    });
+  });
+
+  it('started on the web without the agent: nothing counts until the agent runs', async () => {
+    await post('/api/v1/sessions/start');
+    const startedAt = h.clock.now().toISOString();
+    h.clock.advanceMinutes(10); // past the 3 minutes the agent has to join
+    expect(await me()).toMatchObject({
+      session: { startedAt, countedFrom: null },
+      agentRunning: false,
+      todaySec: 0,
+    });
+
+    // The agent starts 10 minutes late: the time counts from then on.
+    expect((await heartbeat()).statusCode).toBe(200);
+    const countedFrom = h.clock.now().toISOString();
+    h.clock.advanceMinutes(1);
+    expect(await me()).toMatchObject({
+      session: { startedAt, countedFrom },
+      agentRunning: true,
+      todaySec: 60,
     });
   });
 });
