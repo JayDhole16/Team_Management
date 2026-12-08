@@ -7,6 +7,8 @@ export interface BlockedAttemptInput {
   kind: AllowlistKind;
   value: string;
   label: string | null;
+  /** WIN_APP: who signed the program. */
+  publisher: string | null;
   /** Asia/Kolkata day, as a DATE value (midnight UTC). */
   day: Date;
   blocked: boolean;
@@ -23,15 +25,18 @@ export function createBlockedAttemptRepository(db: Db) {
      */
     upsertTotal: (a: BlockedAttemptInput) => db.$executeRaw`
       INSERT INTO blocked_attempts
-        (id, user_id, device_id, kind, value, label, day, blocked, count, first_at, last_at)
+        (id, user_id, device_id, kind, value, label, publisher, day, blocked, count, first_at,
+         last_at)
       VALUES
         (gen_random_uuid(), ${a.userId}::uuid, ${a.deviceId}::uuid, ${a.kind}::"AllowlistKind",
-         ${a.value}, ${a.label}, ${a.day}::date, ${a.blocked}, ${a.count}, ${a.firstAt}, ${a.lastAt})
+         ${a.value}, ${a.label}, ${a.publisher}, ${a.day}::date, ${a.blocked}, ${a.count},
+         ${a.firstAt}, ${a.lastAt})
       ON CONFLICT (device_id, kind, value, day, blocked) DO UPDATE SET
         count = GREATEST(blocked_attempts.count, EXCLUDED.count),
         first_at = LEAST(blocked_attempts.first_at, EXCLUDED.first_at),
         last_at = GREATEST(blocked_attempts.last_at, EXCLUDED.last_at),
-        label = COALESCE(EXCLUDED.label, blocked_attempts.label)`,
+        label = COALESCE(EXCLUDED.label, blocked_attempts.label),
+        publisher = COALESCE(EXCLUDED.publisher, blocked_attempts.publisher)`,
 
     /** The items already stored for one computer and day ("KIND|value|blocked"). */
     async keysForDeviceDay(deviceId: string, day: Date): Promise<Set<string>> {

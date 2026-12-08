@@ -6,7 +6,7 @@ import {
   type AllowlistKind,
   type BlockedAttemptGroup,
   type PatchAllowlistEntryBody,
-  type RestrictionMode,
+  type RestrictionPatchBody,
   type RestrictionSettings,
 } from '@lk/shared';
 import { z } from 'zod';
@@ -20,13 +20,16 @@ export const BLOCKED_ATTEMPTS_KEY = ['blocked-attempts'] as const;
 export const getRestriction = (): Promise<RestrictionSettings> =>
   apiGet('/restriction', RestrictionSettingsSchema);
 
-export const setRestrictionMode = (mode: RestrictionMode): Promise<RestrictionSettings> =>
-  apiPatch('/restriction', RestrictionSettingsSchema, { mode });
+/** The main switch (`mode`) or the own-laptop switch (`ownMode`, Phase 10b). */
+export const setRestrictionMode = (body: RestrictionPatchBody): Promise<RestrictionSettings> =>
+  apiPatch('/restriction', RestrictionSettingsSchema, body);
 
 export interface NewAllowlistEntry {
   kind: AllowlistKind;
   value: string;
   label: string;
+  /** WIN_APP only: who must have signed the program. */
+  publisher?: string;
 }
 
 export const createAllowlistEntry = (body: NewAllowlistEntry): Promise<AllowlistEntry> =>

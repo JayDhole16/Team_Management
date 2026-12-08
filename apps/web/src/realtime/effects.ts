@@ -65,7 +65,7 @@ export function ownerEffects(e: OwnerEvent): RealtimeEffects {
       return {
         invalidate: ['alerts', 'alerts-open', 'restriction', 'employee-devices'],
         toast: {
-          title: 'Company MacBook alert',
+          title: 'Restricted mode alert',
           body: `${e.payload.name}: ${TAMPER_KIND_LABELS[e.payload.tamperKind]}`,
           tone: 'alert',
           link: { to: '/owner/access-rules', label: 'Open Access rules' },

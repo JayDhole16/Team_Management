@@ -93,6 +93,8 @@ enum AllowlistKind {
   APP
   /// Domain; also allows its subdomains.
   DOMAIN
+  /// Windows program file name, lowercase, e.g. code.exe (Phase 10b), with an optional publisher.
+  WIN_APP
 }
 
 enum IdleReason {
@@ -219,8 +221,10 @@ model Device {
   /// Restricted mode as the agent last reported it (Phase 10). Shown to the owner only; the
   /// server never trusts it for access decisions.
   companySetup          Boolean?   @map("company_setup")
-  /// NOT_APPLICABLE | WAITING | OFF | LEARN | DRY_RUN | ENFORCING (checked with Zod).
+  /// NOT_APPLICABLE | WAITING | OFF | LEARN | DRY_RUN | ENFORCING | PAUSED (checked with Zod).
   restrictionState      String?    @map("restriction_state")
+  /// COMPANY | OWN: which restriction the agent runs there (Phase 10b; checked with Zod).
+  restrictionScope      String?    @map("restriction_scope")
   restrictionReportedAt DateTime?  @map("restriction_reported_at")
 
   user            User             @relation(fields: [userId], references: [id])
@@ -538,26 +542,34 @@ model PushSubscription {
   @@map("push_subscriptions")
 }
 
-/// Restricted-mode settings for all company MacBooks: one row (id = 1, checked in SQL).
-/// Created by the seed together with the default allowlist.
+/// Restricted-mode settings: one row (id = 1, checked in SQL). Created by the seed together with
+/// the default allowlist.
 model RestrictionSettings {
-  id          Int             @id @default(1)
-  mode        RestrictionMode @default(LEARN)
-  updatedAt   DateTime        @updatedAt @map("updated_at")
-  updatedById String?         @map("updated_by") @db.Uuid
+  id                   Int             @id @default(1)
+  /// Company MacBooks, and the ceiling for own laptops.
+  mode                 RestrictionMode @default(LEARN)
+  /// Employees' own laptops (Phase 10b). Starts Off; what applies is the stricter of both.
+  ownMode              RestrictionMode @default(OFF) @map("own_mode")
+  /// The default Windows apps were added once (never again, so a removed one stays removed).
+  windowsDefaultsAdded Boolean         @default(false) @map("windows_defaults_added")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
+  updatedById          String?         @map("updated_by") @db.Uuid
 
   updatedBy User? @relation(fields: [updatedById], references: [id])
 
   @@map("restriction_settings")
 }
 
-/// Apps (bundle ids) and websites (domains) allowed on company MacBooks.
+/// Apps (bundle ids, Windows programs) and websites (domains) allowed during work sessions.
 model AllowlistEntry {
   id        String        @id @default(uuid()) @db.Uuid
   kind      AllowlistKind
-  /// APP: bundle id as typed. DOMAIN: lowercase ASCII (punycode) domain.
+  /// APP: bundle id as typed. DOMAIN: lowercase ASCII (punycode) domain. WIN_APP: lowercase
+  /// program file name.
   value     String
   label     String
+  /// WIN_APP only: the program must be signed by this publisher (null: any).
+  publisher String?
   enabled   Boolean       @default(true)
   createdAt DateTime      @default(now()) @map("created_at")
   updatedAt DateTime      @updatedAt @map("updated_at")
@@ -570,18 +582,20 @@ model AllowlistEntry {
 /// per device, item and Asia/Kolkata day. The agent sends totals, the server keeps the larger,
 /// so a retried report never double counts. Kept 90 days. Host names only, never pages.
 model BlockedAttempt {
-  id       String        @id @default(uuid()) @db.Uuid
-  userId   String        @map("user_id") @db.Uuid
-  deviceId String        @map("device_id") @db.Uuid
-  kind     AllowlistKind
-  value    String
-  /// App name as macOS shows it (apps only).
-  label    String?
-  day      DateTime      @db.Date
-  blocked  Boolean
-  count    Int
-  firstAt  DateTime      @map("first_at")
-  lastAt   DateTime      @map("last_at")
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  deviceId  String        @map("device_id") @db.Uuid
+  kind      AllowlistKind
+  value     String
+  /// App name as macOS or Windows shows it (apps only).
+  label     String?
+  /// WIN_APP: who signed the program, as the laptop reported it.
+  publisher String?
+  day       DateTime      @db.Date
+  blocked   Boolean
+  count     Int
+  firstAt   DateTime      @map("first_at")
+  lastAt    DateTime      @map("last_at")
 
   user   User   @relation(fields: [userId], references: [id])
   device Device @relation(fields: [deviceId], references: [id])

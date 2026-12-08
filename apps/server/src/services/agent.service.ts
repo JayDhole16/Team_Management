@@ -2,6 +2,7 @@ import {
   compareVersions,
   CONSENT_VERSION,
   DEVICE_TOKEN_PREFIX,
+  RestrictionScopeSchema,
   RestrictionStateSchema,
   SemverSchema,
   type AgentConfig,
@@ -213,6 +214,7 @@ export async function listEmployeeDevices(
     createdAt: d.createdAt.toISOString(),
     signedIn: deviceTokenAlive(ctx, d, now),
     companySetup: d.companySetup,
+    restrictionScope: RestrictionScopeSchema.safeParse(d.restrictionScope).data ?? null,
     restrictionState: RestrictionStateSchema.safeParse(d.restrictionState).data ?? null,
     restrictionReportedAt: d.restrictionReportedAt?.toISOString() ?? null,
   }));

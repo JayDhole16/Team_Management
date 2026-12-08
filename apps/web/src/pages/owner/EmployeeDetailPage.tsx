@@ -1,6 +1,7 @@
 import {
   IDLE_INTERVAL_MAX,
   IDLE_INTERVAL_MIN,
+  RESTRICTION_SCOPE_LABELS,
   RESTRICTION_STATE_LABELS,
   type CodeCreated,
   type DeviceView,
@@ -75,7 +76,7 @@ export function EmployeeDetailPage() {
       <Updates userId={emp.id} />
       <IdleEvents userId={emp.id} />
       <Devices userId={emp.id} companyMac={emp.deviceMode === 'COMPANY_MACBOOK'} />
-      {emp.deviceMode === 'COMPANY_MACBOOK' && <TamperEvents userId={emp.id} />}
+      <TamperEvents userId={emp.id} />
       {emp.status === 'ACTIVE' && <Settings key={emp.id} emp={emp} roles={roles.data ?? []} />}
       <Actions emp={emp} />
     </div>
@@ -266,24 +267,25 @@ function Devices({ userId, companyMac }: { userId: string; companyMac: boolean }
 }
 
 /**
- * Shown once the agent has reported on restricted mode: for company MacBook employees, and for
- * anyone else signed in on a company MacBook's restricted account (never "not used" noise on
- * personal laptops).
+ * Shown once the agent has reported on restricted mode, labelled company MacBook or own laptop
+ * (Phase 10b). "Not used" is shown only for company MacBook employees (a Mac not set up).
  */
 function RestrictedLine({ device, companyMac }: { device: DeviceView; companyMac: boolean }) {
   if (device.restrictionState === null) return null;
   if (!companyMac && device.restrictionState === 'NOT_APPLICABLE' && !device.companySetup) {
     return null;
   }
+  const scope = device.restrictionScope;
   const setup =
-    device.companySetup === null
+    scope === 'OWN' || device.companySetup === null
       ? null
       : device.companySetup
         ? 'company MacBook setup done'
         : 'no company MacBook setup';
   return (
     <p className="text-gray-700" data-testid="restricted-line">
-      Restricted mode: {RESTRICTION_STATE_LABELS[device.restrictionState]}
+      Restricted mode{scope ? ` (${RESTRICTION_SCOPE_LABELS[scope]})` : ''}:{' '}
+      {RESTRICTION_STATE_LABELS[device.restrictionState]}
       {setup ? ` · ${setup}` : ''}
       {device.restrictionReportedAt
         ? ` · reported ${formatDateTime(device.restrictionReportedAt)}`
@@ -300,7 +302,7 @@ function TamperEvents({ userId }: { userId: string }) {
   });
   return (
     <Card className="space-y-2">
-      <h2 className="font-semibold">Company MacBook alerts</h2>
+      <h2 className="font-semibold">Restricted mode alerts</h2>
       <ErrorBox error={events.error} />
       {events.data?.items.length === 0 && (
         <p className="text-sm text-gray-600">No restricted-mode problems.</p>
@@ -441,7 +443,7 @@ function Settings({ emp, roles }: { emp: Employee; roles: JobRole[] }) {
           label="Device type"
           value={deviceMode}
           onChange={(e) => edited(setDeviceMode)(e.target.value as DeviceMode)}
-          hint="Only a Company MacBook is ever restricted."
+          hint="A Company MacBook is restricted once an admin has set it up. Own laptops follow the Own laptops switch on Access rules (Off unless you turn it on)."
         >
           {(Object.keys(DEVICE_MODE_LABEL) as DeviceMode[]).map((mode) => (
             <option key={mode} value={mode}>

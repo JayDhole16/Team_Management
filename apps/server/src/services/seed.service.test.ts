@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_ALLOWED_APPS, DEFAULT_ALLOWED_DOMAINS } from '../lib/default-allowlist';
+import {
+  DEFAULT_ALLOWED_APPS,
+  DEFAULT_ALLOWED_DOMAINS,
+  DEFAULT_ALLOWED_WINDOWS_APPS,
+} from '../lib/default-allowlist';
 import { createDataAccess } from '../repositories';
 import { resetDb, testPrisma } from '../test/helpers';
 import { runSeed } from './seed.service';
@@ -46,6 +50,38 @@ describe('runSeed', () => {
     expect(await db.restrictionSettings.findFirst()).toMatchObject({ mode: 'ENFORCE' });
     await db.allowlistEntry.deleteMany({ where: { value: 'github.com' } });
     await runSeed(data, input, now);
+    expect(await db.allowlistEntry.count({ where: { value: 'github.com' } })).toBe(0);
+  });
+
+  it('adds the default Windows apps once, also on an install seeded before Phase 10b', async () => {
+    const data = createDataAccess(testPrisma());
+    await runSeed(data, input, now);
+    const db = testPrisma();
+    expect(await db.allowlistEntry.count({ where: { kind: 'WIN_APP' } })).toBe(
+      DEFAULT_ALLOWED_WINDOWS_APPS.length,
+    );
+    expect(await db.restrictionSettings.findFirst()).toMatchObject({
+      ownMode: 'OFF',
+      windowsDefaultsAdded: true,
+    });
+    // A removed one is never added back.
+    await db.allowlistEntry.deleteMany({ where: { value: 'chrome.exe' } });
+    await runSeed(data, input, now);
+    expect(await db.allowlistEntry.count({ where: { value: 'chrome.exe' } })).toBe(0);
+
+    // An install from Phase 10 (settings row, no Windows apps yet): they are added, and a Mac
+    // default the owner removed stays removed.
+    await db.allowlistEntry.deleteMany({ where: { kind: 'WIN_APP' } });
+    await db.allowlistEntry.deleteMany({ where: { value: 'github.com' } });
+    await db.restrictionSettings.update({
+      where: { id: 1 },
+      data: { windowsDefaultsAdded: false },
+    });
+    const again = await runSeed(data, input, now);
+    expect(again.allowlist).toBe('exists');
+    expect(await db.allowlistEntry.count({ where: { kind: 'WIN_APP' } })).toBe(
+      DEFAULT_ALLOWED_WINDOWS_APPS.length,
+    );
     expect(await db.allowlistEntry.count({ where: { value: 'github.com' } })).toBe(0);
   });
 

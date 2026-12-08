@@ -97,7 +97,7 @@ const alertTime = (iso: string) =>
   }).format(new Date(iso));
 
 /**
- * Idle and tamper (company MacBook): the employee's name and a short reason (never the agent's
+ * Idle and tamper (restricted mode): the employee's name and a short reason (never the agent's
  * detail text). Security: a generic line only (no names or addresses on a lock screen); the
  * details are on the Alerts page. All carry the alert's time, because a phone that was off can
  * get it up to 24 hours later.
@@ -111,7 +111,7 @@ export function alertPushPayload(alert: Alert): PushPayload {
   const titles = {
     IDLE: 'Idle alert',
     SECURITY: 'Security alert',
-    TAMPER: 'Company MacBook alert',
+    TAMPER: 'Restricted mode alert',
   };
   return {
     title: titles[alert.kind],

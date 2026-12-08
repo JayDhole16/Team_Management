@@ -1,8 +1,11 @@
-# Restricted mode (company MacBooks)
+# Restricted mode (company MacBooks and own laptops)
 
-Restricted mode lets only approved apps and websites work on company MacBooks **during a work session** (PRD A-6, A-7, O-9). On a break, before Start day and after End day nothing is restricted. Employees' own laptops and Windows computers are not restricted today (CLAUDE.md rule 5). Restricting them during work sessions was approved on 2026-12-08 as its own later phase (docs/BUILD_PLAN.md, Phase 10b), which first needs new consent terms.
+Restricted mode lets only approved apps and websites work **during a work session** (PRD A-6, A-7, O-9). On a break, before Start day and after End day nothing is restricted. It works in two ways:
 
-Read this whole page before running any script on a Mac. **Never set this up on your own daily account.** Use a spare Mac with a test user first.
+- **Company MacBooks** (sections 1 to 8): set up once by an admin; websites stop while the agent is closed (fail-closed).
+- **Employees' own laptops, Windows and Mac** (section 9, Phase 10b, approved 2026-12-08, CLAUDE.md rule 5): no setup; the agent changes the laptop's proxy settings only during a session and always puts them back, so the laptop is never left without internet. Controlled by the **Own laptops** switch on Access rules, which starts **Off**.
+
+Read this whole page before running any script. **Never try either on your own daily account** (CLAUDE.md rule 6). Use a spare Mac with a test user, or a separate Windows test account, first.
 
 ## 1. How it works
 
@@ -28,7 +31,7 @@ Blocking happens only when **all** of these are true:
 6. the Mac was set up with `--enforce` (not log-only);
 7. the employee is in a **work session**: after Start day, not on a break, not after End day, and signed in to the agent (decided 2026-12-08). The tray then says "Restricted mode: on"; outside a session it says "Restricted mode: paused (no work session)".
 
-If the employee signs in on any other computer, nothing is restricted and the owner gets a **device mismatch** alert ("Company MacBook setting does not match this computer"). The same alert comes when someone who is not set to Company MacBook signs in on the restricted account of a set-up Mac (nothing would be blocked for them).
+If a Company MacBook employee signs in on any other computer, the owner gets a **device mismatch** alert ("Company MacBook setting does not match this computer"), and that computer follows the **Own laptops** switch (section 9). Someone who is not set to Company MacBook and signs in on the restricted account of a set-up Mac is restricted like the Mac's own employee (since Phase 10b everybody is restricted during a work session); the owner still gets the mismatch alert.
 
 Other details:
 
@@ -151,6 +154,7 @@ Decided 2026-12-08: **On from the start, no learn period.**
   It works with the agent broken or uninstalled. The agent stops all blocking within about 5 s and the owner gets a "setup removed" alert; that alert is expected. Add `--print` to only see the steps. It does not bring back a PAC file, auto-discovery or SOCKS proxy the Mac used before the setup; set those again by hand if needed.
 - **Never delete only the helper script** and leave the LaunchDaemon: nothing would turn the proxy off. Always use the unblock script.
 - **Agent quit and websites stopped:** open the agent again from `/Applications`, or run the unblock script.
+- **Own laptops:** see section 9, "Emergencies on an own laptop".
 
 ## 7. Known limitations (tell the client)
 
@@ -187,3 +191,85 @@ Without MDM, an employee who knows the tricks below can get around parts of it. 
 
 - `LK_AGENT_MACHINE_FILE=<path>` points the agent at a test setup file without the root-ownership check.
 - `LK_AGENT_DEV_PRETEND_MAC=1` runs only the website filter on a non-Mac. It changes no system setting and closes no app; try it with `curl -x http://127.0.0.1:28100 …`.
+- Own laptops: a development agent (`pnpm agent:dev`) never changes the proxy settings and never closes apps. With Own laptops On it runs only the filter and shows "log only (dry run)". `LK_AGENT_DEV_OWN_SYSTEM=1` lifts this, **on a separate test account only**.
+
+## 9. Own laptops (Windows and personal Macs)
+
+### How it works
+
+```
+Employee's own laptop, during a work session only
+  Browsers ──per-user proxy setting──> 127.0.0.1:28100   the agent's website filter (same as on the Mac)
+  Agent app check, every 3 s: running programs with a window → warn → close
+  Agent tamper check, every 5 s: proxy setting still ours, port held
+On Stop (break), End day, sign-out, Quit, Own laptops Off → the old proxy settings are put back
+```
+
+- **Who:** every employee, on any Windows or Mac computer that is not a set-up company MacBook (decided 2026-12-08: no per-employee setting).
+- **Which rules:** the same lists as the company MacBooks: websites, Mac apps (bundle ids), and **Allowed Windows apps** (program file, for example `code.exe`, and optionally the publisher that signed it).
+- **When it blocks:** during a work session, when the **Own laptops** switch is **On**, the main switch is On, and the employee has accepted consent **v2026-12-v5** in the agent (after the agent update it shows the consent again and asks them to sign in again). Until then that laptop is Off. What applies is the stricter of the two switches: main **Off** turns own laptops off too, main **Learn** makes them log only.
+- **Log only:** the proxy is pointed at the filter during the session, nothing is blocked, and what is not on the lists is listed under "Blocked apps and websites" as "Would be blocked".
+- **Windows:** the proxy is the per-user Windows setting (the one under Settings > Network & internet > Proxy). No admin rights are needed. Browsers that follow it (Chrome, Edge, and Firefox with its default "Use system proxy settings") are filtered. Local addresses (`localhost`, `127.0.0.1`, names without a dot) are not sent to the filter.
+- **Windows apps:** allowed are programs on the list (and signed by the listed publisher, when one is given), everything under `C:\Windows` (Explorer, Settings, Task Manager, Store apps' window host; not the folders there that any user can write to, such as `C:\Windows\Temp`) and the agent. Others get the same notice and are asked to close after 30 s (5 s if reopened within 10 minutes), then ended 5 s later if they are still running, also when they only hid in the tray.
+- **Personal Mac:** the same app check as on a company MacBook (bundle ids). The agent sets the web and secure web proxy with `networksetup` as the employee. These settings are the whole Mac's, so while another macOS account is on screen (fast user switching) they are put back and nothing is checked or counted. macOS may refuse this for a standard account: then the owner gets "the website filter could not be turned on" once per session, and app checks still run.
+- **Agent quit, crash or restart during a session:** the laptop gets its normal internet back and the owner gets "the desktop agent was closed during a work session" (decided 2026-12-08). On Windows a small guard process (one hidden Windows PowerShell, only while the proxy is set) puts the settings back within about 2 s after the agent ends, even if it crashed; if the computer restarts or the employee signs out during a session, a one-time sign-in entry ("RunOnce") does it at the next sign-in. The agent never sets the proxy unless both are in place. On a Mac a small background watcher does it. When the agent starts again it checks once more, puts them back if needed and reports the closing (with the time it was last seen).
+- **Only our settings are touched.** Settings are put back only if they still point at `127.0.0.1:28100`; if someone changed them during the session, they are left alone (and the owner got a "settings were changed" alert).
+- **Tamper:** if the proxy setting is changed during a session, the owner gets "website blocking settings were changed" and the agent sets it again (every 5 s until it works). An allowed browser started with its own proxy switches (for example `chrome.exe --no-proxy-server`) is closed and reported. If the filter itself stops (another program takes its port), the settings are put back at once and the owner is told.
+- **Never without internet:** if putting the settings back fails (the helper does not answer), the filter keeps running and lets everything through until it works.
+
+### Rolling it out on own laptops
+
+1. **Test first** on a separate Windows test account and a spare Mac test user (section 9 checks in docs/PROGRESS.md), with a packaged agent. Never on your daily account.
+2. Get **consent v2026-12-v5** approved by the client. Each employee accepts it in the agent.
+3. Check the **Allowed Windows apps** list with the employees: the program file names and publishers (see below). Add the missing ones.
+4. Switch **Own laptops** to **Log only** for a few days. Read "Blocked apps and websites" and tap **Allow** on what people need.
+5. Switch **Own laptops** to **On**. It cannot be switched On while no Windows app, Mac app or website is enabled.
+
+### Finding a Windows program's file and publisher
+
+In **Task Manager > Details**, right-click the program > **Properties**. The name at the top (for example `Code.exe`) is the program file. The **Digital Signatures** tab shows who signed it (for example `Microsoft Corporation`). Or, in PowerShell:
+
+```
+Get-Process code | Select-Object -First 1 Path
+(Get-AuthenticodeSignature "<that path>").SignerCertificate.GetNameInfo('SimpleName', $false)
+```
+
+With a publisher, a renamed copy of another program is not allowed. Without one (Store apps such as WhatsApp carry no signature on the program file), any program with that file name passes.
+
+### Emergencies on an own laptop
+
+- **Fastest, from anywhere:** Access rules > Own laptops > **Off** (or the main switch Off). Each laptop puts its settings back within about a minute, as long as the agent is running and online.
+- **On the laptop, Windows** (no admin needed), in PowerShell as that employee, from the repo or from the agent's data folder:
+  ```
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\win-unblock.ps1 -Print   # only shows what it would do
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\win-unblock.ps1
+  ```
+  It puts back the proxy settings from the agent's backup (or turns the proxy off if it still points at `127.0.0.1:28100` and there is no backup) and removes the RunOnce entry. A copy is at `%APPDATA%\Leaders Key Agent\win-unblock.ps1`. By hand: Settings > Network & internet > Proxy > Manual proxy setup > **Off**.
+- **On the laptop, Mac** (no admin needed), in Terminal as the employee:
+  ```
+  /bin/bash scripts/mac-unblock.sh --own --print   # only shows what it would do
+  /bin/bash scripts/mac-unblock.sh --own
+  ```
+  It turns off the web and secure web proxy on every network service where they point at `127.0.0.1:28100`. It does not turn an automatic proxy setup script or auto-discovery back on; the agent does that at its next start (from its saved copy). By hand: System Settings > Network > the connection > Details > Proxies > turn off Web proxy and Secure web proxy.
+
+### Known limitations on own laptops (tell the client)
+
+- **The employee owns the laptop and can switch it off.** Quitting the agent, changing the proxy setting or ending the agent from Task Manager is reported, not prevented. On their own laptop this is best-effort by design.
+- **Programs that ignore the system proxy are not website-filtered** (many command-line tools, Docker, VPN apps, browsers set to their own proxy). The same as on a company MacBook.
+- **Store apps on Windows** run inside a Windows window host, so they count as part of Windows and are not closed. Their websites still go through the filter.
+- **Windows publishers** are read from the program's digital signature. The first check of a new program takes a few seconds.
+- **Personal Mac:** the proxy is set as the employee, which macOS can refuse for a standard account; then only apps are checked (and the owner is told once per session).
+- **Agent closed during a session:** time stops counting as before (the session closes after 3 minutes without the agent). Shutting down, restarting or signing out of Windows during a session also counts as the agent closing: the owner gets the alert when the agent starts again.
+- **No server, no Stop:** Stop and End day need the server. If it cannot be reached, the laptop stays in the session (restricted) until it can; signing out of the agent always ends it on the laptop.
+- **One filter port per computer:** two people signed in to Windows at once (fast user switching) with the agent running in a session share port 28100: the second one gets "another program took the website blocking port" and is not website-filtered. Remember this when you test with a second Windows account on your own laptop: quit your own development agent first.
+- **A development build** of the agent (run from the source code, not installed) only logs on an own laptop and shows "log only (dry run)". Employees get the installed agent.
+- **Antivirus:** the Windows helper is a hidden Windows PowerShell that reads the proxy settings and running programs. Check on the test account that Windows Defender (or another antivirus) does not block it.
+
+### Files (own laptops)
+
+| What | Where |
+|---|---|
+| Backup of the old proxy settings (only during a session) | `%APPDATA%\Leaders Key Agent\own-proxy.json` or `~/Library/Application Support/Leaders Key Agent/own-proxy.json` |
+| Windows restore script (copy written by the agent) | `%APPDATA%\Leaders Key Agent\win-unblock.ps1` |
+| Windows one-time restore at sign-in (only during a session) | `HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce`, value `LeadersKeyRestoreProxy` |
+| Emergency scripts | `scripts\win-unblock.ps1`, `scripts/mac-unblock.sh --own` |

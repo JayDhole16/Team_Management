@@ -131,4 +131,42 @@ describe('RestrictionOutbox', () => {
     expect(cleanLabel('​', 100)).toBeUndefined();
     expect(cleanLabel('x'.repeat(300), 100)).toHaveLength(100);
   });
+
+  it('Windows programs carry their publisher; other kinds never do (Phase 10b)', () => {
+    const { box } = setup();
+    box.countAttempt({ kind: 'WIN_APP', value: 'spotify.exe', label: 'Spotify', blocked: true });
+    box.countAttempt({
+      kind: 'WIN_APP',
+      value: 'spotify.exe',
+      label: 'Spotify',
+      publisher: 'Spotify AB',
+      blocked: true,
+    });
+    box.countAttempt({ kind: 'DOMAIN', value: 'youtube.com', publisher: 'x', blocked: true });
+    const report = box.pending(STATUS) as RestrictionReportInput;
+    expect(report.attempts).toEqual([
+      expect.objectContaining({
+        kind: 'WIN_APP',
+        value: 'spotify.exe',
+        publisher: 'Spotify AB',
+        count: 2,
+      }),
+      expect.not.objectContaining({ publisher: expect.anything() }),
+    ]);
+    expect(RestrictionReportBodySchema.safeParse(report).success).toBe(true);
+  });
+
+  it('a tamper event can be dated back, but stays inside the window it is kept for', () => {
+    const { box } = setup();
+    box.addTamper('AGENT_CLOSED', 'x', new Date('2026-12-08T04:30:00.000Z'));
+    box.addTamper('AGENT_CLOSED', 'y', new Date('2026-12-01T00:00:00.000Z')); // a week ago
+    box.addTamper('AGENT_CLOSED', 'z', new Date('2026-12-09T00:00:00.000Z')); // in the future
+    const report = box.pending(STATUS) as RestrictionReportInput;
+    expect(report.tamper?.map((t) => t.at)).toEqual([
+      '2026-12-08T04:30:00.000Z',
+      '2026-12-07T17:35:00.000Z', // 12 h - 5 min queue window, plus a 30 min margin
+      '2026-12-08T05:00:00.000Z',
+    ]);
+    expect(RestrictionReportBodySchema.safeParse(report).success).toBe(true);
+  });
 });

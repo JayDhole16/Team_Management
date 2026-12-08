@@ -36,7 +36,7 @@ describe('owner realtime effects', () => {
     });
     expect(fx.beep).toBe(true);
     expect(fx.toast).toMatchObject({
-      title: 'Company MacBook alert',
+      title: 'Restricted mode alert',
       body: 'Neha: website blocking settings were changed',
       sticky: true,
       link: { to: '/owner/access-rules' },

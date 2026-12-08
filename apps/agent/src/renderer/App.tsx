@@ -1,7 +1,7 @@
 import { CONSENT_TEXT, CONSENT_VERSION, type IdleReason } from '@lk/shared';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { AgentViewState } from '../shared/ipc-contract';
-import { QUIT_WITH_FILTER, RESTRICTION_LINE } from '../shared/restriction-text';
+import { QUIT_WITH_FILTER, quitStopsWebsites, RESTRICTION_LINE } from '../shared/restriction-text';
 import { formatClock, formatDuration, sessionSeconds, viewDayStatus } from '../shared/timer';
 
 /** The agent's state from the main process; null until the first answer. */
@@ -348,8 +348,11 @@ function HomeScreen({ state }: { state: AgentViewState }) {
       </div>
       <p className="text-xs text-gray-500" data-testid="restricted-line">
         Closing this window keeps the agent running in the tray.{' '}
-        {RESTRICTION_LINE[state.restricted.state]}.
-        {state.restricted.filterOn && ` Keep the agent open: ${QUIT_WITH_FILTER}`}
+        {RESTRICTION_LINE[state.restricted.state]}
+        {state.restricted.scope === 'OWN' && state.restricted.state !== 'NOT_APPLICABLE'
+          ? ' on this laptop'
+          : ''}
+        .{quitStopsWebsites(state.restricted) && ` Keep the agent open: ${QUIT_WITH_FILTER}`}
       </p>
     </div>
   );

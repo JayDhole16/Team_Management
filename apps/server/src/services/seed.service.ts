@@ -2,7 +2,11 @@ import { checkPassword, EmailSchema, PASSWORD_PROBLEM_MESSAGES } from '@lk/share
 import { dateOnlyToDb, istDateString } from '../lib/clock';
 import { hashPassword } from '../lib/passwords';
 import type { DataAccess } from '../repositories';
-import { DEFAULT_ALLOWED_APPS, DEFAULT_ALLOWED_DOMAINS } from '../lib/default-allowlist';
+import {
+  DEFAULT_ALLOWED_APPS,
+  DEFAULT_ALLOWED_DOMAINS,
+  DEFAULT_ALLOWED_WINDOWS_APPS,
+} from '../lib/default-allowlist';
 import { DEFAULT_JOB_ROLES } from './job-role.service';
 
 export interface SeedInput {
@@ -76,15 +80,25 @@ export async function runSeed(data: DataAccess, input: SeedInput, now: Date): Pr
 /**
  * Mode On plus the starting allowlist, only when the settings row does not exist yet. On from
  * the start, no learn period (decided 2026-12-08); a Mac still blocks only once its admin setup
- * ran with --enforce and only during a work session.
+ * ran with --enforce and only during a work session. Own laptops start Off (Phase 10b).
+ *
+ * The default Windows apps are added once per install, also on an install seeded before Phase
+ * 10b; a default the owner removes is never added back.
  */
 async function seedRestriction(data: DataAccess): Promise<boolean> {
   return data.transaction(async (repos) => {
-    if (!(await repos.restriction.createSettingsIfMissing('ENFORCE'))) return false;
-    await repos.restriction.createEntries([
-      ...DEFAULT_ALLOWED_APPS.map((e) => ({ kind: 'APP' as const, ...e })),
-      ...DEFAULT_ALLOWED_DOMAINS.map((e) => ({ kind: 'DOMAIN' as const, ...e })),
-    ]);
-    return true;
+    const created = await repos.restriction.createSettingsIfMissing('ENFORCE');
+    if (created) {
+      await repos.restriction.createEntries([
+        ...DEFAULT_ALLOWED_APPS.map((e) => ({ kind: 'APP' as const, ...e })),
+        ...DEFAULT_ALLOWED_DOMAINS.map((e) => ({ kind: 'DOMAIN' as const, ...e })),
+      ]);
+    }
+    if (await repos.restriction.claimWindowsDefaults()) {
+      await repos.restriction.createEntries(
+        DEFAULT_ALLOWED_WINDOWS_APPS.map((e) => ({ kind: 'WIN_APP' as const, ...e })),
+      );
+    }
+    return created;
   });
 }

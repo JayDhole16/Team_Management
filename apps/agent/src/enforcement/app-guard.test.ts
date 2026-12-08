@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { AppGuard, appName, appVerdict, type GuardApp, type GuardRules } from './app-guard';
+import {
+  AppGuard,
+  appName,
+  appVerdict,
+  attemptExeName,
+  macJudge,
+  winAppVerdict,
+  winJudge,
+  type GuardApp,
+  type GuardRules,
+} from './app-guard';
 
 const AGENT = '/Applications/Leaders Key Agent.app';
 const LIST = new Set(['com.microsoft.VSCode', 'com.google.Chrome']);
@@ -19,9 +29,9 @@ const app = (
 const SPOTIFY = app('/Applications/Spotify.app', 'com.spotify.client', { pids: [200, 201] });
 const CODE = app('/Applications/Visual Studio Code.app', 'com.microsoft.VSCode');
 
-const block: GuardRules = { log: true, block: true, apps: LIST };
-const learn: GuardRules = { log: true, block: false, apps: LIST };
-const off: GuardRules = { log: false, block: false, apps: LIST };
+const block: GuardRules = { log: true, block: true, apps: LIST, windowsApps: [] };
+const learn: GuardRules = { log: true, block: false, apps: LIST, windowsApps: [] };
+const off: GuardRules = { log: false, block: false, apps: LIST, windowsApps: [] };
 
 describe('appVerdict', () => {
   it('always allows macOS itself, System Settings and the agent', () => {
@@ -82,7 +92,7 @@ describe('appVerdict', () => {
 
 describe('AppGuard', () => {
   it('warns, waits 30 s, then SIGTERM, then SIGKILL, then reports it still running', () => {
-    const g = new AppGuard(AGENT);
+    const g = new AppGuard(macJudge(AGENT));
     expect(g.tick([SPOTIFY, CODE], block, 0)).toEqual([
       { type: 'attempt', value: 'com.spotify.client', label: 'Spotify', blocked: true },
       { type: 'warn', label: 'Spotify', seconds: 30, reason: 'not-listed' },
@@ -104,7 +114,7 @@ describe('AppGuard', () => {
   });
 
   it('an app closed after SIGTERM is done; reopened within 10 minutes it gets 5 s', () => {
-    const g = new AppGuard(AGENT);
+    const g = new AppGuard(macJudge(AGENT));
     g.tick([SPOTIFY], block, 0);
     g.tick([SPOTIFY], block, 30_000);
     expect(g.tick([], block, 33_000)).toEqual([]);
@@ -116,7 +126,7 @@ describe('AppGuard', () => {
   });
 
   it('closed by the employee during the warning counts as closed too; after 10 minutes 30 s again', () => {
-    const g = new AppGuard(AGENT);
+    const g = new AppGuard(macJudge(AGENT));
     g.tick([SPOTIFY], block, 0);
     g.tick([], block, 10_000);
     expect(g.tick([SPOTIFY], block, 20_000)[1]).toEqual({
@@ -130,7 +140,7 @@ describe('AppGuard', () => {
   });
 
   it('learn mode only counts each launch, never warns or closes', () => {
-    const g = new AppGuard(AGENT);
+    const g = new AppGuard(macJudge(AGENT));
     expect(g.tick([SPOTIFY, CODE], learn, 0)).toEqual([
       { type: 'attempt', value: 'com.spotify.client', label: 'Spotify', blocked: false },
     ]);
@@ -142,7 +152,7 @@ describe('AppGuard', () => {
   });
 
   it('an app added to the list during the warning is left alone', () => {
-    const g = new AppGuard(AGENT);
+    const g = new AppGuard(macJudge(AGENT));
     g.tick([SPOTIFY], block, 0);
     const listed = { ...block, apps: new Set([...LIST, 'com.spotify.client']) };
     expect(g.tick([SPOTIFY], listed, 30_000)).toEqual([]);
@@ -150,17 +160,17 @@ describe('AppGuard', () => {
   });
 
   it('switching to log-only or Off during the warning stops the countdown', () => {
-    const g = new AppGuard(AGENT);
+    const g = new AppGuard(macJudge(AGENT));
     g.tick([SPOTIFY], block, 0);
     expect(g.tick([SPOTIFY], learn, 30_000)).toEqual([]);
     expect(g.tick([SPOTIFY], learn, 40_000)).toEqual([]);
-    const g2 = new AppGuard(AGENT);
+    const g2 = new AppGuard(macJudge(AGENT));
     g2.tick([SPOTIFY], block, 0);
     expect(g2.tick([SPOTIFY], off, 30_000)).toEqual([]);
   });
 
   it('log-only becoming On warns about apps already open, counting them as blocked once', () => {
-    const g = new AppGuard(AGENT);
+    const g = new AppGuard(macJudge(AGENT));
     g.tick([SPOTIFY], learn, 0);
     expect(g.tick([SPOTIFY], block, 10_000)).toEqual([
       { type: 'attempt', value: 'com.spotify.client', label: 'Spotify', blocked: true },
@@ -170,7 +180,7 @@ describe('AppGuard', () => {
   });
 
   it('never touches essential, listed or ignored apps', () => {
-    const g = new AppGuard(AGENT);
+    const g = new AppGuard(macJudge(AGENT));
     const apps = [
       CODE,
       app(AGENT, 'com.leaderskey.agent'),
@@ -210,13 +220,13 @@ describe('Phase 10 review fixes', () => {
     });
     expect(appVerdict(chrome, LIST, AGENT)).toEqual({ kind: 'own-proxy', label: 'Google Chrome' });
 
-    const logOnly = new AppGuard(AGENT);
+    const logOnly = new AppGuard(macJudge(AGENT));
     expect(logOnly.tick([chrome], learn, 0)).toEqual([
       { type: 'own-proxy', label: 'Google Chrome' },
     ]);
     expect(logOnly.tick([chrome], learn, 3_000)).toEqual([]); // once per launch
 
-    const g = new AppGuard(AGENT);
+    const g = new AppGuard(macJudge(AGENT));
     expect(g.tick([chrome], block, 0)).toEqual([
       { type: 'own-proxy', label: 'Google Chrome' },
       { type: 'warn', label: 'Google Chrome', seconds: 30, reason: 'own-proxy' },
@@ -230,7 +240,7 @@ describe('Phase 10 review fixes', () => {
   });
 
   it('an app whose Info.plist could not be read is left as it was until it can be', () => {
-    const g = new AppGuard(AGENT);
+    const g = new AppGuard(macJudge(AGENT));
     g.tick([SPOTIFY], block, 0); // warning started
     const unknown = { ...SPOTIFY, bundleId: null, infoUnknown: true };
     expect(g.tick([unknown], block, 31_000)).toEqual([]);
@@ -241,5 +251,137 @@ describe('Phase 10 review fixes', () => {
     });
     // An allowed app with an unreadable Info.plist is never warned.
     expect(g.tick([{ ...CODE, bundleId: null, infoUnknown: true }], block, 40_000)).toEqual([]);
+  });
+});
+
+describe('winAppVerdict (Phase 10b)', () => {
+  const ROOT = 'C:\\Windows';
+  const AGENT_EXE =
+    'C:\\Users\\a\\AppData\\Local\\Programs\\Leaders Key Agent\\Leaders Key Agent.exe';
+  const RULES = [
+    { name: 'code.exe', publisher: 'Microsoft Corporation' },
+    { name: 'canva.exe', publisher: null },
+  ];
+  const win = (path: string, publisher: string | null, over: Partial<GuardApp> = {}): GuardApp => ({
+    bundlePath: path,
+    pids: [10],
+    bundleId: path.slice(path.lastIndexOf('\\') + 1).toLowerCase(),
+    publisher,
+    backgroundOnly: false,
+    ...over,
+  });
+  const CODE_EXE = 'C:\\Users\\a\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe';
+
+  it('always allows Windows itself and the agent', () => {
+    for (const path of [
+      'C:\\Windows\\explorer.exe',
+      'c:\\windows\\System32\\Taskmgr.exe',
+      'C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe',
+    ]) {
+      expect(winAppVerdict(win(path, null), RULES, AGENT_EXE, ROOT)).toEqual({
+        kind: 'essential',
+      });
+    }
+    expect(winAppVerdict(win(AGENT_EXE.toUpperCase(), null), RULES, AGENT_EXE, ROOT)).toEqual({
+      kind: 'essential',
+    });
+    // A folder that only starts like the Windows folder is not it.
+    expect(winAppVerdict(win('C:\\WindowsApps2\\x.exe', null), RULES, AGENT_EXE, ROOT).kind).toBe(
+      'not-listed',
+    );
+    // The trailing separator in %SystemRoot% does not matter.
+    expect(
+      winAppVerdict(win('C:\\Windows\\notepad.exe', null), RULES, null, 'C:\\Windows\\'),
+    ).toEqual({ kind: 'essential' });
+    // No known Windows folder: nothing is essential by location.
+    expect(winAppVerdict(win('C:\\Windows\\notepad.exe', null), RULES, null, '').kind).toBe(
+      'not-listed',
+    );
+  });
+
+  it('a program copied into a Windows folder a standard user can write to is not Windows', () => {
+    for (const path of [
+      'C:\\Windows\\Temp\\game.exe',
+      'C:\\Windows\\Tasks\\game.exe',
+      'C:\\Windows\\tracing\\game.exe',
+      'C:\\Windows\\System32\\spool\\drivers\\color\\game.exe',
+      'C:\\Windows\\System32\\Tasks\\Microsoft\\Windows\\SyncCenter\\game.exe',
+      'C:\\Windows\\SysWOW64\\com\\dmp\\game.exe',
+      'C:\\Windows\\System32\\Microsoft\\Crypto\\RSA\\MachineKeys\\game.exe',
+    ]) {
+      expect(winAppVerdict(win(path, null), RULES, AGENT_EXE, ROOT).kind, path).toBe('not-listed');
+    }
+    // Real Windows programs with similar names stay allowed.
+    for (const path of [
+      'C:\\Windows\\System32\\taskhostw.exe',
+      'C:\\Windows\\System32\\TaskMgr.exe',
+      'C:\\Windows\\System32\\comp.exe',
+    ]) {
+      expect(winAppVerdict(win(path, null), RULES, AGENT_EXE, ROOT).kind, path).toBe('essential');
+    }
+  });
+
+  it('allows a listed program only with the publisher the entry names', () => {
+    expect(winAppVerdict(win(CODE_EXE, 'Microsoft Corporation'), RULES, AGENT_EXE, ROOT)).toEqual({
+      kind: 'listed',
+    });
+    expect(
+      winAppVerdict(win(CODE_EXE, ' microsoft  corporation '), RULES, AGENT_EXE, ROOT),
+    ).toEqual({ kind: 'listed' });
+    // A renamed copy of another program: wrong signer or none.
+    expect(winAppVerdict(win(CODE_EXE, 'Spotify AB'), RULES, AGENT_EXE, ROOT)).toEqual({
+      kind: 'not-listed',
+      value: 'code.exe',
+      label: 'Code',
+      publisher: 'Spotify AB',
+    });
+    expect(winAppVerdict(win(CODE_EXE, null), RULES, AGENT_EXE, ROOT)).toEqual({
+      kind: 'not-listed',
+      value: 'code.exe',
+      label: 'Code',
+    });
+    // An entry without a publisher allows the file name with any signer or none.
+    expect(winAppVerdict(win('D:\\Apps\\Canva.exe', null), RULES, AGENT_EXE, ROOT)).toEqual({
+      kind: 'listed',
+    });
+  });
+
+  it('reports unlisted programs with a value the server accepts', () => {
+    const v = winAppVerdict(win('C:\\Games\\Spotify.exe', 'Spotify AB'), RULES, AGENT_EXE, ROOT);
+    expect(v).toEqual({
+      kind: 'not-listed',
+      value: 'spotify.exe',
+      label: 'Spotify',
+      publisher: 'Spotify AB',
+    });
+    expect(attemptExeName('my<app>.exe')).toBe('my-app-.exe');
+    expect(attemptExeName('__.exe')).toBe('program.exe');
+    expect(attemptExeName(`${'a'.repeat(300)}.exe`)).toHaveLength(104);
+  });
+
+  it('an allowed program with proxy switches is closed as own-proxy', () => {
+    expect(
+      winAppVerdict(
+        win(CODE_EXE, 'Microsoft Corporation', { proxyFlags: true }),
+        RULES,
+        null,
+        ROOT,
+      ),
+    ).toEqual({ kind: 'own-proxy', label: 'Code' });
+  });
+
+  it('the guard runs the Windows check and passes the publisher on', () => {
+    const g = new AppGuard(winJudge(AGENT_EXE, ROOT));
+    const rules: GuardRules = { log: true, block: false, apps: new Set(), windowsApps: RULES };
+    expect(g.tick([win('C:\\Games\\Spotify.exe', 'Spotify AB')], rules, 0)).toEqual([
+      {
+        type: 'attempt',
+        value: 'spotify.exe',
+        label: 'Spotify',
+        publisher: 'Spotify AB',
+        blocked: false,
+      },
+    ]);
+    expect(g.tick([win(CODE_EXE, 'Microsoft Corporation')], rules, 1)).toEqual([]);
   });
 });

@@ -24,7 +24,7 @@ try {
   console.log(`Job roles: ${result.jobRoles} ensured.`);
   console.log(
     result.allowlist === 'created'
-      ? 'Restricted mode: learn mode and the starting allowlist created.'
+      ? 'Restricted mode: settings and the starting allowlist created (own laptops Off).'
       : 'Restricted mode: settings already exist (allowlist unchanged).',
   );
   console.log(

@@ -1,4 +1,4 @@
-import type { DayInfo, IdleReason, RestrictionState } from '@lk/shared';
+import type { DayInfo, IdleReason, RestrictionScope, RestrictionState } from '@lk/shared';
 import { z } from 'zod';
 
 export { IPC } from './ipc-channels';
@@ -70,11 +70,18 @@ export interface AgentViewState {
 /** What the window and tray show about restricted mode. */
 export interface RestrictionView {
   state: RestrictionState;
-  /** The website filter runs: quitting the agent leaves this account without internet. */
+  /** The website filter runs. On a company MacBook quitting then leaves the account without
+   *  internet; on an own laptop the agent puts the proxy settings back first. */
   filterOn: boolean;
+  /** Company MacBook or own laptop (Phase 10b); null where restricted mode is not used. */
+  scope: RestrictionScope | null;
 }
 
-export const NOT_RESTRICTED: RestrictionView = { state: 'NOT_APPLICABLE', filterOn: false };
+export const NOT_RESTRICTED: RestrictionView = {
+  state: 'NOT_APPLICABLE',
+  filterOn: false,
+  scope: null,
+};
 
 /**
  * needed: never reached the camera on this computer; running; ok: camera works and a face was

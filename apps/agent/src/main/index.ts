@@ -1,18 +1,30 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { cpus, hostname, release, userInfo } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { CONSENT_VERSION } from '@lk/shared';
 import { app, dialog, powerMonitor, safeStorage, shell, type BrowserWindow } from 'electron';
+import winUnblockScript from '../../../../scripts/win-unblock.ps1?raw';
+import { macJudge, winAppVerdict, winJudge, type AppJudge } from '../enforcement/app-guard';
+import { MacAppSource, type AppSource } from '../enforcement/app-source';
 import { RestrictionController } from '../enforcement/controller';
+import { MacSystemProxy } from '../enforcement/mac-own-proxy';
 import { outerBundle } from '../enforcement/mac-parse';
-import { readMachineSetup, type MachineFs } from '../enforcement/machine';
+import { notSetUp, readMachineSetup, type MachineFs } from '../enforcement/machine';
 import { createMacEnforcementOs } from '../enforcement/os';
 import { RestrictionOutbox } from '../enforcement/outbox';
+import { OwnProxy } from '../enforcement/own-proxy';
 import { createFilterProxy } from '../enforcement/proxy';
+import { WinHelper, type GuardSpec } from '../enforcement/win-helper';
+import { runOnceCommand, WinAppSource, WinSystemProxy } from '../enforcement/win-os';
 import { createFakeOs, createMacOs, createWindowsOs } from '../os/adapters';
 import type { OsAdapter } from '../os/types';
 import { IPC } from '../shared/ipc-contract';
-import { QUIT_WITH_FILTER } from '../shared/restriction-text';
+import {
+  ownRestrictionActive,
+  QUIT_OWN,
+  QUIT_WITH_FILTER,
+  quitStopsWebsites,
+} from '../shared/restriction-text';
 import { AgentCore, type DeviceFacts, type Scheduler } from '../sync/agent-core';
 import { createAgentApi } from '../sync/api-client';
 import { IdleEventQueue } from '../sync/event-queue';
@@ -23,6 +35,7 @@ import { loadBuildConfig } from './build-config';
 import { createCameraCheck } from './camera-check';
 import { registerIpc } from './ipc';
 import { nodeFileIo, runCommand } from './node-io';
+import { spawnMacWatchdog, spawnWinHelper } from './own-system';
 import { createAgentTray } from './tray';
 import type { TrayAction } from './tray-model';
 import { createAgentWindow, hardenApp, showWindow } from './window';
@@ -120,16 +133,17 @@ const machineFs: MachineFs = {
 };
 
 /**
- * Restricted mode (PRD A-6, A-7; company MacBooks only). Off macOS, or on a Mac without the
- * admin setup, it does nothing but report "not used on this computer".
+ * Restricted mode (PRD A-6, A-7): company MacBooks set up by an admin, and from Phase 10b
+ * employees' own Windows and Mac laptops during work sessions.
  */
 function createRestriction(
   build: ReturnType<typeof loadBuildConfig>,
+  userData: string,
   jsonFile: JsonFile,
   saveFailed: (what: string) => (err: unknown) => void,
   now: () => Date,
   scheduler: Scheduler,
-): RestrictionController {
+): { controller: RestrictionController; helper: WinHelper | null } {
   // A test marker anywhere, without the root-ownership check: development only.
   const devMachineFile = app.isPackaged ? null : (process.env.LK_AGENT_MACHINE_FILE ?? null);
   const hostOf = (url: string) => {
@@ -145,16 +159,104 @@ function createRestriction(
   } catch {
     // Unknown account: never matches the marker, so nothing is restricted.
   }
-  // Apps and proxy settings are read only on a real Mac set up by an admin: never with
-  // LK_AGENT_DEV_PRETEND_MAC, and never with a dev test marker, so a developer's own account
-  // never has apps closed (CLAUDE.md rule 6). Then only the filter on 127.0.0.1 runs.
+  // Apps and proxy settings are read only on a real Mac: never with LK_AGENT_DEV_PRETEND_MAC,
+  // and never with a dev test marker, so a developer's own account never has apps closed
+  // (CLAUDE.md rule 6). Then only the filter on 127.0.0.1 runs.
   const realMac = process.platform === 'darwin' && devMachineFile === null;
-  return new RestrictionController({
+  const realWindows = process.platform === 'win32' && !pretendMac;
+  // Own laptops (Phase 10b): a development build never changes the system proxy or closes apps
+  // unless LK_AGENT_DEV_OWN_SYSTEM=1 is set, and that is for a test account only (rule 6).
+  const ownSystemLocked = !app.isPackaged && process.env.LK_AGENT_DEV_OWN_SYSTEM !== '1';
+  const ownStatePath = join(userData, 'own-proxy.json');
+  const ownState = {
+    load: (): unknown => {
+      const data = nodeFileIo.read(ownStatePath);
+      if (data === null) return null;
+      try {
+        return JSON.parse(data.toString('utf8')) as unknown;
+      } catch {
+        // Cut short (power loss): passed on as damaged, so the proxy is turned off if it still
+        // points at the filter.
+        return { damaged: true };
+      }
+    },
+    save: (value: unknown) => nodeFileIo.write(ownStatePath, JSON.stringify(value)),
+    remove: () => nodeFileIo.remove(ownStatePath),
+  };
+  let apps: AppSource | null = null;
+  let judge: AppJudge = macJudge(null);
+  let ownProxy: OwnProxy | null = null;
+  let helper: WinHelper | null = null;
+  const macOs = realMac ? createMacEnforcementOs(runCommand) : null;
+  if (macOs) {
+    const agentBundle = outerBundle(process.execPath);
+    apps = new MacAppSource(macOs, agentBundle);
+    judge = macJudge(agentBundle);
+    if (!ownSystemLocked) {
+      const system = new MacSystemProxy({ run: runCommand, spawnWatchdog: spawnMacWatchdog });
+      ownProxy = new OwnProxy({ system, store: ownState, now, log });
+    }
+  } else if (realWindows) {
+    const systemRoot = process.env.SystemRoot ?? win32.join('C:', 'Windows');
+    const system32 = win32.join(systemRoot, 'System32');
+    const agentExe = process.execPath;
+    const winHelper = new WinHelper({ spawn: () => spawnWinHelper(system32) });
+    helper = winHelper;
+    judge = winJudge(agentExe, systemRoot);
+    apps = new WinAppSource({
+      helper: winHelper,
+      run: runCommand,
+      system32,
+      essential: (path) =>
+        winAppVerdict(
+          { bundlePath: path, pids: [], bundleId: null, backgroundOnly: false },
+          [],
+          agentExe,
+          systemRoot,
+        ).kind === 'essential',
+    });
+    if (!ownSystemLocked) {
+      // RunOnce runs this copy at the next sign-in if the computer restarts during a session.
+      // The guard runs it too, right after the agent ends during a session.
+      const scriptPath = join(userData, 'win-unblock.ps1');
+      let runOnce: string | null = null;
+      let guard: GuardSpec | null = null;
+      try {
+        nodeFileIo.write(scriptPath, Buffer.from(winUnblockScript, 'utf8'));
+        runOnce = runOnceCommand(system32, scriptPath);
+        guard = {
+          agentPid: process.pid,
+          script: scriptPath,
+          stateFile: join(userData, 'own-proxy.json'),
+        };
+      } catch (err) {
+        log('could not save the unblock script', {
+          code: (err as NodeJS.ErrnoException | undefined)?.code,
+        });
+      }
+      const system = new WinSystemProxy({
+        helper: winHelper,
+        runOnceCommand: runOnce,
+        guard,
+        log,
+      });
+      ownProxy = new OwnProxy({ system, store: ownState, now, log });
+    }
+  }
+  const controller = new RestrictionController({
     platform: isMac ? 'macos' : process.platform === 'win32' ? 'windows' : 'other',
     agentUser,
-    readMachine: () => readMachineSetup(machineFs, devMachineFile),
-    os: realMac ? createMacEnforcementOs(runCommand) : null,
-    agentBundle: realMac ? outerBundle(process.execPath) : null,
+    // Only a Mac can have the admin setup: on Windows every file looks root-owned to Node, so a
+    // marker made by the employee would pass (and could move the filter's port).
+    readMachine: () =>
+      process.platform === 'darwin' || devMachineFile !== null
+        ? readMachineSetup(machineFs, devMachineFile)
+        : notSetUp(),
+    os: macOs,
+    apps,
+    judge,
+    ownProxy,
+    ownSystemLocked,
     alwaysHosts: [hostOf(build.serverUrl), hostOf(build.webUrl)].filter(
       (h): h is string => h !== null,
     ),
@@ -170,6 +272,7 @@ function createRestriction(
     scheduler,
     log,
   });
+  return { controller, helper };
 }
 
 async function main(): Promise<void> {
@@ -202,7 +305,14 @@ async function main(): Promise<void> {
       return () => clearInterval(id);
     },
   };
-  const restriction = createRestriction(build, jsonFile, saveFailed, now, scheduler);
+  const { controller: restriction, helper } = createRestriction(
+    build,
+    userData,
+    jsonFile,
+    saveFailed,
+    now,
+    scheduler,
+  );
   const core = new AgentCore({
     api: createAgentApi({
       baseUrl: build.serverUrl,
@@ -254,7 +364,9 @@ async function main(): Promise<void> {
     const state = core.getState();
     const working = state.screen === 'home' && state.session !== null;
     // On a company MacBook the Mac's proxy points at the agent: no agent, no websites.
-    const filter = state.restricted.filterOn;
+    const filter = quitStopsWebsites(state.restricted);
+    // On an own laptop during a session the owner is told (the proxy settings come back).
+    const own = working && ownRestrictionActive(state.restricted);
     if (working || filter) {
       const { response } = await dialog.showMessageBox(win, {
         type: 'warning',
@@ -268,6 +380,7 @@ async function main(): Promise<void> {
             ? 'Your work session ends about 3 minutes after you quit. Use "Stop session (break)" for a break instead.'
             : null,
           filter ? QUIT_WITH_FILTER : null,
+          own ? QUIT_OWN : null,
         ]
           .filter(Boolean)
           .join(' '),
@@ -358,11 +471,41 @@ async function main(): Promise<void> {
     void core.resume();
   });
   app.on('second-instance', () => showWindow(win));
-  app.on('before-quit', () => {
+  // Quitting waits (a few seconds at most) for restricted mode to finish: on an own laptop the
+  // owner's AGENT_CLOSED report goes first, then the proxy settings are put back.
+  let shutdown: 'no' | 'running' | 'done' = 'no';
+  app.on('before-quit', (event) => {
     quitting = true;
-    core.stop();
-    void restriction.stop();
-    tray.destroy();
+    if (shutdown === 'done') return;
+    if (shutdown === 'no' && !restriction.quitting() && !restriction.ownSettingsInUse()) {
+      // Nothing to wait for: quit at once, so a macOS logout or restart is never held up.
+      shutdown = 'done';
+      core.stop();
+      void restriction.stop();
+      helper?.close();
+      tray.destroy();
+      return;
+    }
+    event.preventDefault();
+    if (shutdown === 'running') return;
+    shutdown = 'running';
+    void (async () => {
+      try {
+        await core.sendRestrictionReportNow(3_000);
+        core.stop();
+        await Promise.race([
+          restriction.stop(),
+          new Promise((resolve) => setTimeout(resolve, 8_000)),
+        ]);
+      } catch (err) {
+        log('shutdown step failed', { name: (err as Error | undefined)?.name });
+      }
+      // Its stdin closes: if the settings were not put back above, it does it now.
+      helper?.close();
+      tray.destroy();
+      shutdown = 'done';
+      app.quit();
+    })();
   });
   // Tray app: closing the window never quits.
   app.on('window-all-closed', () => undefined);

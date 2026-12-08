@@ -134,3 +134,41 @@ export async function createEmployeeViaApi(
   await request.post('/api/v1/auth/logout');
   return { email, password: EMPLOYEE_PASSWORD };
 }
+
+/** Signs in as the owner through the API, runs `fn` with the token, then signs out again. */
+async function asOwner<T>(request: APIRequestContext, fn: (token: string) => Promise<T>) {
+  const login = await request.post('/api/v1/auth/login', { data: E2E_OWNER });
+  expect(login.ok(), `owner login: ${login.status()}`).toBeTruthy();
+  const token = ((await login.json()) as { data: { accessToken: string } }).data.accessToken;
+  try {
+    return await fn(token);
+  } finally {
+    await request.post('/api/v1/auth/logout');
+  }
+}
+
+/** Sets the owner's "Own laptops" switch (Phase 10b). Tests leave it Off, the default. */
+export async function setOwnModeViaApi(
+  request: APIRequestContext,
+  ownMode: 'OFF' | 'LEARN' | 'ENFORCE',
+) {
+  await asOwner(request, async (token) => {
+    const res = await request.patch('/api/v1/restriction', {
+      headers: { authorization: `Bearer ${token}` },
+      data: { ownMode },
+    });
+    expect(res.ok(), `own mode ${ownMode}: ${res.status()}`).toBeTruthy();
+  });
+}
+
+/** What the owner's "Blocked apps and websites" list holds for the last day. */
+export async function blockedAttemptsViaApi(request: APIRequestContext) {
+  return asOwner(request, async (token) => {
+    const res = await request.get('/api/v1/blocked-attempts?days=1', {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.ok(), `blocked attempts: ${res.status()}`).toBeTruthy();
+    return ((await res.json()) as { data: { kind: string; value: string; blocked: boolean }[] })
+      .data;
+  });
+}

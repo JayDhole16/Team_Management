@@ -3,18 +3,24 @@ import { AgentConfigSchema } from './agent';
 import { describeAlert } from './alerts';
 import { OwnerSocketEvents } from './realtime';
 import {
+  attemptAllowable,
   BlockedAttemptItemSchema,
   BlockedAttemptQuerySchema,
   CreateAllowlistEntryBodySchema,
+  effectiveOwnMode,
   hostMatchesDomain,
   isBundleId,
+  isExeName,
   isIpLiteral,
   istDate,
   normalizeDomain,
+  normalizeExeName,
   normalizeHost,
   PatchAllowlistEntryBodySchema,
+  RestrictionModeSchema,
   RestrictionPatchBodySchema,
   RestrictionReportBodySchema,
+  samePublisher,
   TamperEventItemSchema,
 } from './restriction';
 
@@ -251,5 +257,157 @@ describe('alerts and config', () => {
       shape.safeParse({ mode: 'LEARN', apps: ['com.google.Chrome'], domains: ['github.com'] })
         .success,
     ).toBe(true);
+  });
+});
+
+describe('own laptops (Phase 10b)', () => {
+  it('the stricter of the main mode and the own-laptop switch applies', () => {
+    const modes = RestrictionModeSchema.options;
+    const rank = { OFF: 0, LEARN: 1, ENFORCE: 2 } as const;
+    for (const main of modes) {
+      for (const own of modes) {
+        const got = effectiveOwnMode(main, own);
+        expect(rank[got]).toBe(Math.min(rank[main], rank[own]));
+      }
+    }
+    // The main Off switches own laptops off too; Learn keeps them log-only.
+    expect(effectiveOwnMode('OFF', 'ENFORCE')).toBe('OFF');
+    expect(effectiveOwnMode('LEARN', 'ENFORCE')).toBe('LEARN');
+    expect(effectiveOwnMode('ENFORCE', 'OFF')).toBe('OFF');
+  });
+
+  it.each([
+    ['Code.exe', 'code.exe'],
+    ['C:\\Program Files\\Docker\\Docker Desktop.exe', 'docker desktop.exe'],
+    ['"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"', 'chrome.exe'],
+    ['  EXCEL.EXE ', 'excel.exe'],
+    ['C:/Users/x/AppData/Local/Programs/Microsoft VS Code/Code.exe', 'code.exe'],
+  ])('normalizes the program name %s', (input, out) => {
+    expect(normalizeExeName(input)).toBe(out);
+  });
+
+  it.each(['code', 'code.exe.lnk', '.exe', 'a<b.exe', 'x'.repeat(120) + '.exe', '', 'a&b.exe'])(
+    'refuses %j as a program name',
+    (input) => {
+      expect(normalizeExeName(input)).toBeNull();
+    },
+  );
+
+  it('isExeName wants the lowercase form', () => {
+    expect(isExeName('code.exe')).toBe(true);
+    expect(isExeName('Code.exe')).toBe(false);
+  });
+
+  it('a Windows app entry has a program name and an optional publisher', () => {
+    expect(
+      CreateAllowlistEntryBodySchema.parse({
+        kind: 'WIN_APP',
+        value: 'C:\\Program Files\\Microsoft VS Code\\Code.exe',
+        label: 'VS Code',
+        publisher: '  Microsoft   Corporation ',
+      }),
+    ).toEqual({
+      kind: 'WIN_APP',
+      value: 'code.exe',
+      label: 'VS Code',
+      publisher: 'Microsoft Corporation',
+    });
+    expect(
+      CreateAllowlistEntryBodySchema.safeParse({ kind: 'WIN_APP', value: 'Code', label: 'x' })
+        .success,
+    ).toBe(false);
+    // Only Windows apps have a publisher.
+    expect(
+      CreateAllowlistEntryBodySchema.safeParse({
+        kind: 'DOMAIN',
+        value: 'github.com',
+        label: 'GitHub',
+        publisher: 'GitHub',
+      }).success,
+    ).toBe(false);
+    expect(PatchAllowlistEntryBodySchema.safeParse({ publisher: null }).success).toBe(true);
+  });
+
+  it('publishers compare without case or extra spaces', () => {
+    expect(samePublisher('Microsoft  Corporation', 'microsoft corporation ')).toBe(true);
+    expect(samePublisher('Microsoft Corporation', 'Microsoft Corp')).toBe(false);
+  });
+
+  it('the mode patch takes the own-laptop switch too, and needs something', () => {
+    expect(RestrictionPatchBodySchema.safeParse({ ownMode: 'LEARN' }).success).toBe(true);
+    expect(RestrictionPatchBodySchema.safeParse({ mode: 'ENFORCE', ownMode: 'OFF' }).success).toBe(
+      true,
+    );
+    expect(RestrictionPatchBodySchema.safeParse({}).success).toBe(false);
+    expect(RestrictionPatchBodySchema.safeParse({ ownMode: 'ON' }).success).toBe(false);
+  });
+
+  it('a Windows attempt carries a program name and the publisher', () => {
+    const win = {
+      day: '2026-12-08',
+      kind: 'WIN_APP',
+      value: 'spotify.exe',
+      label: 'Spotify',
+      publisher: 'Spotify AB',
+      blocked: false,
+      count: 1,
+      firstAt: NOW,
+      lastAt: NOW,
+    } as const;
+    expect(BlockedAttemptItemSchema.safeParse(win).success).toBe(true);
+    expect(BlockedAttemptItemSchema.safeParse({ ...win, value: 'Spotify.exe' }).success).toBe(
+      false,
+    );
+    expect(BlockedAttemptItemSchema.safeParse({ ...win, value: 'spotify' }).success).toBe(false);
+    // A website or Mac app has no publisher.
+    expect(
+      BlockedAttemptItemSchema.safeParse({ ...win, kind: 'DOMAIN', value: 'example.org' }).success,
+    ).toBe(false);
+    expect(attemptAllowable({ kind: 'WIN_APP', value: 'spotify.exe', label: 'Spotify' })).toBe(
+      true,
+    );
+  });
+
+  it('own-laptop tamper kinds come from the agent; the status may say which kind runs', () => {
+    for (const kind of ['AGENT_CLOSED', 'PROXY_NOT_SET'] as const) {
+      expect(TamperEventItemSchema.safeParse({ localId: ID, kind, at: NOW }).success).toBe(true);
+    }
+    const status = {
+      platform: 'windows',
+      scope: 'OWN',
+      companySetup: false,
+      userListed: false,
+      dryRun: false,
+      state: 'ENFORCING',
+      proxyOk: true,
+    } as const;
+    expect(RestrictionReportBodySchema.safeParse({ status }).success).toBe(true);
+    expect(
+      RestrictionReportBodySchema.safeParse({ status: { ...status, scope: 'HOME' } }).success,
+    ).toBe(false);
+    expect(
+      describeAlert({
+        kind: 'TAMPER',
+        employeeName: 'Rahul',
+        idleReason: null,
+        message: null,
+        tamperKind: 'AGENT_CLOSED',
+      }),
+    ).toBe('Rahul: the desktop agent was closed during a work session');
+  });
+
+  it('an older server or agent policy reads as own laptops off, no Windows apps', () => {
+    const parsed = AgentConfigSchema.shape.restriction.parse({
+      mode: 'ENFORCE',
+      apps: [],
+      domains: ['github.com'],
+    });
+    expect(parsed).toEqual({
+      mode: 'ENFORCE',
+      ownMode: 'OFF',
+      apps: [],
+      windowsApps: [],
+      domains: ['github.com'],
+    });
   });
 });

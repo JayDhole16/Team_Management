@@ -52,6 +52,9 @@ const NOT_SET_UP = (problem: string | null): MachineSetup => ({
   problem,
 });
 
+/** Another OS: there is no admin setup (Windows has no root-owned files to trust). */
+export const notSetUp = (): MachineSetup => NOT_SET_UP(null);
+
 /** Owned by root and not writable by anyone else: a standard user cannot have made it. */
 function rootOnly(f: FileFacts | null, kind: 'file' | 'dir'): boolean {
   if (!f || f.isSymbolicLink) return false;

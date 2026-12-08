@@ -1,18 +1,24 @@
 import {
   ALERT_RETENTION_MONTHS,
   BLOCKED_ATTEMPT_RETENTION_DAYS,
+  CONSENT_VERSION,
+  effectiveOwnMode,
   hostMatchesDomain,
   IDLE_ALERT_LATE_AFTER_MS,
   istDate,
+  RestrictionScopeSchema,
   RestrictionStateSchema,
+  samePublisher,
   type AgentRestrictionPolicy,
   type AllowlistEntry,
   type BlockedAttemptGroup,
   type BlockedAttemptQuery,
   type CreateAllowlistEntryBody,
+  type OwnLaptopSummary,
   type PatchAllowlistEntryBody,
   type RestrictionDeviceSummary,
   type RestrictionMode,
+  type RestrictionPatchBody,
   type RestrictionReportBody,
   type RestrictionReportResult,
   type RestrictionSettings,
@@ -26,21 +32,23 @@ import type {
   User,
 } from '../generated/prisma/client';
 import { dateOnlyToDb } from '../lib/clock';
-import { conflict, notFound, rateLimited } from '../lib/errors';
+import { badRequest, conflict, notFound, rateLimited } from '../lib/errors';
 import { isUniqueViolation, type Repos } from '../repositories';
 import { deviceTokenAlive } from './agent.service';
 import type { ServiceContext } from './context';
 import { toAlert } from './mappers';
 
 /**
- * Restricted mode on company MacBooks (PRD A-6, A-7, O-9; ARCHITECTURE section 9; Phase 10).
- * The server holds the owner's mode and allowlist, hands them only to COMPANY_MACBOOK agents on
- * macOS, and stores what agents report (status, tamper events, blocked attempts). It never
- * trusts an agent's report for access decisions.
+ * Restricted mode (PRD A-6, A-7, O-9; ARCHITECTURE section 9; Phases 10 and 10b). The server
+ * holds the owner's two switches (company MacBooks, own laptops) and the shared list, hands them
+ * to every employee's agent on macOS or Windows, and stores what agents report (status, tamper
+ * events, blocked attempts). It never trusts an agent's report for access decisions.
  */
 
 /** Without a settings row (before the seed) the mode is Learn: nothing is ever blocked. */
 const DEFAULT_MODE: RestrictionMode = 'LEARN';
+/** Own laptops start Off (Phase 10b: built Off, switched on by the owner when ready). */
+const DEFAULT_OWN_MODE: RestrictionMode = 'OFF';
 const DAY_MS = 24 * 60 * 60_000;
 /** A repeat of an open tamper alert of the same kind on the same computer within this window
  *  adds no new alert, beep or push (the raw event is still stored). */
@@ -59,6 +67,11 @@ const listEmpty = () =>
     'Blocking needs at least one enabled app and one enabled website. Add them first, or keep learn mode.',
     'ALLOWLIST_EMPTY',
   );
+const ownListEmpty = () =>
+  conflict(
+    'Blocking own laptops needs at least one enabled Mac app, one enabled Windows app and one enabled website. Add them first, or keep "Log only".',
+    'ALLOWLIST_EMPTY',
+  );
 
 function toAllowlistEntry(row: AllowlistRow): AllowlistEntry {
   return {
@@ -66,6 +79,7 @@ function toAllowlistEntry(row: AllowlistRow): AllowlistEntry {
     kind: row.kind,
     value: row.value,
     label: row.label,
+    publisher: row.kind === 'WIN_APP' ? row.publisher : null,
     enabled: row.enabled,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -75,29 +89,62 @@ function toAllowlistEntry(row: AllowlistRow): AllowlistEntry {
 // --- Agent config ---
 
 /**
- * CLAUDE.md rule 5 on the server side: the rules go only to an employee the owner set to
- * COMPANY_MACBOOK, and only to their agent on macOS. Everyone else gets null. (The agent also
- * requires the admin setup marker on the Mac before it blocks anything.)
+ * What applies on this employee's own laptops (Phase 10b): the stricter of the two switches,
+ * and Off until the employee accepted the current consent (CLAUDE.md rule 5).
+ */
+export async function ownModeFor(repos: Repos, userId: string): Promise<RestrictionMode> {
+  const [settings, consented] = await Promise.all([
+    repos.restriction.getSettings(),
+    repos.consent.hasVersion(userId, CONSENT_VERSION),
+  ]);
+  if (!consented) return 'OFF';
+  return effectiveOwnMode(settings?.mode ?? DEFAULT_MODE, settings?.ownMode ?? DEFAULT_OWN_MODE);
+}
+
+/**
+ * CLAUDE.md rule 5 on the server side. Every employee's agent on macOS or Windows gets the list
+ * (decided 2026-12-08: own laptops too) with two modes: `mode` for a company MacBook (the agent
+ * follows it only on a Mac with the admin setup for its account) and `ownMode` for any other
+ * computer. A web token (no device) or another OS gets null. Nothing is ever restricted outside
+ * a work session; the agent enforces that.
  */
 export async function restrictionPolicyFor(
   repos: Repos,
-  user: Pick<User, 'deviceMode'>,
+  user: Pick<User, 'id'>,
   device: Pick<Device, 'os'> | null,
 ): Promise<AgentRestrictionPolicy | null> {
-  if (user.deviceMode !== 'COMPANY_MACBOOK' || !device || device.os !== 'macos') return null;
-  const [settings, apps, domains] = await Promise.all([
+  if (!device || (device.os !== 'macos' && device.os !== 'windows')) return null;
+  const [settings, apps, windowsApps, domains, ownMode] = await Promise.all([
     repos.restriction.getSettings(),
     repos.restriction.listEnabledValues('APP'),
+    repos.restriction.listEnabledWindowsApps(),
     repos.restriction.listEnabledValues('DOMAIN'),
+    ownModeFor(repos, user.id),
   ]);
-  return { mode: settings?.mode ?? DEFAULT_MODE, apps, domains };
+  return {
+    mode: settings?.mode ?? DEFAULT_MODE,
+    ownMode,
+    apps,
+    windowsApps: windowsApps.map((w) => ({ name: w.value, publisher: w.publisher })),
+    domains,
+  };
 }
 
 // --- Owner: settings and allowlist ---
 
-function summarizeDevices(ctx: ServiceContext, devices: Device[]): RestrictionDeviceSummary {
+type AgentDevice = Device & { user: { deviceMode: User['deviceMode'] } };
+
+/**
+ * Signed-in agents, split in two (Phase 10b): company MacBook employees' agents (an own laptop
+ * of theirs counts as "not set up" there), and every agent that last reported the own-laptop
+ * rules, plus never-reported agents of other employees (unknown).
+ */
+function summarizeDevices(
+  ctx: ServiceContext,
+  devices: AgentDevice[],
+): { company: RestrictionDeviceSummary; own: OwnLaptopSummary } {
   const now = ctx.clock();
-  const summary: RestrictionDeviceSummary = {
+  const company: RestrictionDeviceSummary = {
     total: 0,
     enforcing: 0,
     logOnly: 0,
@@ -105,17 +152,40 @@ function summarizeDevices(ctx: ServiceContext, devices: Device[]): RestrictionDe
     notSetUp: 0,
     unknown: 0,
   };
+  const own: OwnLaptopSummary = {
+    total: 0,
+    enforcing: 0,
+    logOnly: 0,
+    paused: 0,
+    off: 0,
+    unknown: 0,
+  };
   for (const device of devices) {
     if (!deviceTokenAlive(ctx, device, now)) continue;
-    summary.total++;
-    const state = RestrictionStateSchema.safeParse(device.restrictionState);
-    if (!state.success) summary.unknown++;
-    else if (state.data === 'ENFORCING') summary.enforcing++;
-    else if (state.data === 'NOT_APPLICABLE') summary.notSetUp++;
-    else if (state.data === 'PAUSED') summary.paused++;
-    else summary.logOnly++;
+    const parsed = RestrictionStateSchema.safeParse(device.restrictionState);
+    const state = parsed.success ? parsed.data : null;
+    const scope = RestrictionScopeSchema.safeParse(device.restrictionScope).data ?? null;
+    const reportedOwn = state !== null && scope === 'OWN';
+    if (device.user.deviceMode === 'COMPANY_MACBOOK') {
+      company.total++;
+      if (state === null) company.unknown++;
+      else if (reportedOwn || state === 'NOT_APPLICABLE') company.notSetUp++;
+      else if (state === 'ENFORCING') company.enforcing++;
+      else if (state === 'PAUSED') company.paused++;
+      else company.logOnly++;
+    }
+    if (reportedOwn) {
+      own.total++;
+      if (state === 'ENFORCING') own.enforcing++;
+      else if (state === 'LEARN' || state === 'DRY_RUN') own.logOnly++;
+      else if (state === 'PAUSED') own.paused++;
+      else own.off++;
+    } else if (device.user.deviceMode !== 'COMPANY_MACBOOK' && state === null) {
+      own.total++;
+      own.unknown++;
+    }
   }
-  return summary;
+  return { company, own };
 }
 
 export async function getRestrictionSettings(ctx: ServiceContext): Promise<RestrictionSettings> {
@@ -123,18 +193,27 @@ export async function getRestrictionSettings(ctx: ServiceContext): Promise<Restr
   const [settings, entries, devices] = await Promise.all([
     repos.restriction.getSettings(),
     repos.restriction.listEntries(),
-    repos.devices.listCompanyMacbookAgents(),
+    repos.devices.listEmployeeAgents(),
   ]);
+  const summary = summarizeDevices(ctx, devices);
   return {
     mode: settings?.mode ?? DEFAULT_MODE,
+    ownMode: settings?.ownMode ?? DEFAULT_OWN_MODE,
     updatedAt: (settings?.updatedAt ?? new Date(0)).toISOString(),
     entries: entries.map(toAllowlistEntry),
-    devices: summarizeDevices(ctx, devices),
+    devices: summary.company,
+    ownDevices: summary.own,
   };
 }
 
-async function currentMode(repos: Repos): Promise<RestrictionMode> {
-  return (await repos.restriction.getSettings())?.mode ?? DEFAULT_MODE;
+async function currentModes(
+  repos: Repos,
+): Promise<{ mode: RestrictionMode; ownMode: RestrictionMode }> {
+  const settings = await repos.restriction.getSettings();
+  return {
+    mode: settings?.mode ?? DEFAULT_MODE,
+    ownMode: settings?.ownMode ?? DEFAULT_OWN_MODE,
+  };
 }
 
 /** Blocking on with nothing allowed would close every app and site: refused (409). */
@@ -146,32 +225,67 @@ async function assertListsNotEmpty(repos: Repos): Promise<void> {
   if (apps === 0 || domains === 0) throw listEmpty();
 }
 
-/** While blocking is on, the last enabled app or website cannot be switched off or removed. */
-async function assertNotLastEnabled(repos: Repos, kind: AllowlistKind): Promise<void> {
-  if ((await currentMode(repos)) !== 'ENFORCE') return;
-  if ((await repos.restriction.countEnabled(kind)) <= 1) throw listEmpty();
+/** Own laptops run Windows or macOS: blocking them needs a Windows app, a Mac app and a site. */
+async function assertOwnListsNotEmpty(repos: Repos): Promise<void> {
+  const [apps, windowsApps, domains] = await Promise.all([
+    repos.restriction.countEnabled('APP'),
+    repos.restriction.countEnabled('WIN_APP'),
+    repos.restriction.countEnabled('DOMAIN'),
+  ]);
+  if (apps === 0 || windowsApps === 0 || domains === 0) throw ownListEmpty();
 }
 
+/**
+ * While blocking is on, the last enabled item of a kind cannot be switched off or removed:
+ * Mac apps and websites while either switch is On, Windows apps while own laptops are On.
+ */
+async function assertNotLastEnabled(repos: Repos, kind: AllowlistKind): Promise<void> {
+  const { mode, ownMode } = await currentModes(repos);
+  const guarded =
+    kind === 'WIN_APP' ? ownMode === 'ENFORCE' : mode === 'ENFORCE' || ownMode === 'ENFORCE';
+  if (!guarded) return;
+  if ((await repos.restriction.countEnabled(kind)) <= 1) {
+    throw kind === 'WIN_APP' || mode !== 'ENFORCE' ? ownListEmpty() : listEmpty();
+  }
+}
+
+/** PATCH /restriction: the company-MacBook mode and/or the own-laptop switch, each audited. */
 export async function setRestrictionMode(
   ctx: ServiceContext,
   ownerId: string,
-  mode: RestrictionMode,
+  body: RestrictionPatchBody,
 ): Promise<RestrictionSettings> {
   const now = ctx.clock();
   await ctx.data.transaction(async (repos) => {
     await repos.restriction.lockSettings();
-    const before = await currentMode(repos);
-    if (mode === 'ENFORCE') await assertListsNotEmpty(repos);
-    await repos.restriction.setMode(mode, ownerId);
-    if (before !== mode) {
-      await repos.audit.record({
-        actorUserId: ownerId,
-        action: 'restriction.mode_changed',
-        entity: 'restriction_settings',
-        entityId: '1',
-        meta: { from: before, to: mode },
-        at: now,
-      });
+    const before = await currentModes(repos);
+    if (body.mode === 'ENFORCE') await assertListsNotEmpty(repos);
+    if (body.ownMode === 'ENFORCE') await assertOwnListsNotEmpty(repos);
+    if (body.mode !== undefined) {
+      await repos.restriction.setMode(body.mode, ownerId);
+      if (before.mode !== body.mode) {
+        await repos.audit.record({
+          actorUserId: ownerId,
+          action: 'restriction.mode_changed',
+          entity: 'restriction_settings',
+          entityId: '1',
+          meta: { from: before.mode, to: body.mode },
+          at: now,
+        });
+      }
+    }
+    if (body.ownMode !== undefined) {
+      await repos.restriction.setOwnMode(body.ownMode, ownerId);
+      if (before.ownMode !== body.ownMode) {
+        await repos.audit.record({
+          actorUserId: ownerId,
+          action: 'restriction.own_mode_changed',
+          entity: 'restriction_settings',
+          entityId: '1',
+          meta: { from: before.ownMode, to: body.ownMode },
+          at: now,
+        });
+      }
     }
   });
   return getRestrictionSettings(ctx);
@@ -186,13 +300,22 @@ export async function createAllowlistEntry(
   try {
     const row = await ctx.data.transaction(async (repos) => {
       await repos.restriction.lockSettings();
-      const created = await repos.restriction.createEntry(body);
+      const created = await repos.restriction.createEntry({
+        kind: body.kind,
+        value: body.value,
+        label: body.label,
+        publisher: body.kind === 'WIN_APP' ? (body.publisher ?? null) : null,
+      });
       await repos.audit.record({
         actorUserId: ownerId,
         action: 'allowlist.added',
         entity: 'allowlist_entry',
         entityId: created.id,
-        meta: { kind: created.kind, value: created.value },
+        meta: {
+          kind: created.kind,
+          value: created.value,
+          ...(created.publisher !== null ? { publisher: created.publisher } : {}),
+        },
         at: now,
       });
       return created;
@@ -217,13 +340,20 @@ export async function updateAllowlistEntry(
     await repos.restriction.lockSettings();
     const entry = await repos.restriction.findEntry(id);
     if (!entry) throw notFound('Allowed app or website');
+    if (body.publisher !== undefined && entry.kind !== 'WIN_APP') {
+      throw badRequest('Only Windows apps have a publisher.');
+    }
     if (body.enabled === false && entry.enabled) await assertNotLastEnabled(repos, entry.kind);
-    const changes: Record<string, { from: string | boolean; to: string | boolean }> = {};
+    const changes: Record<string, { from: string | boolean | null; to: string | boolean | null }> =
+      {};
     if (body.label !== undefined && body.label !== entry.label) {
       changes.label = { from: entry.label, to: body.label };
     }
     if (body.enabled !== undefined && body.enabled !== entry.enabled) {
       changes.enabled = { from: entry.enabled, to: body.enabled };
+    }
+    if (body.publisher !== undefined && body.publisher !== entry.publisher) {
+      changes.publisher = { from: entry.publisher, to: body.publisher };
     }
     const updated = await repos.restriction.updateEntry(id, body);
     if (Object.keys(changes).length > 0) {
@@ -267,13 +397,22 @@ export async function deleteAllowlistEntry(
 
 // --- Owner: blocked attempts ---
 
-function isAllowed(kind: AllowlistKind, value: string, entries: AllowlistRow[]): boolean {
-  return entries.some(
-    (e) =>
-      e.enabled &&
-      e.kind === kind &&
-      (kind === 'APP' ? e.value === value : hostMatchesDomain(value, e.value)),
-  );
+function isAllowed(
+  kind: AllowlistKind,
+  value: string,
+  publisher: string | null,
+  entries: AllowlistRow[],
+): boolean {
+  return entries.some((e) => {
+    if (!e.enabled || e.kind !== kind) return false;
+    if (kind === 'DOMAIN') return hostMatchesDomain(value, e.value);
+    if (e.value !== value) return false;
+    // A Windows entry with a publisher allows only programs signed by it.
+    if (kind === 'WIN_APP' && e.publisher !== null) {
+      return publisher !== null && samePublisher(e.publisher, publisher);
+    }
+    return true;
+  });
 }
 
 /**
@@ -300,18 +439,23 @@ export async function listBlockedAttempts(
         kind: row.kind,
         value: row.value,
         label: row.label,
+        publisher: row.kind === 'WIN_APP' ? row.publisher : null,
         blocked: row.blocked,
         count: 0,
         employees: [],
         firstAt: row.firstAt.toISOString(),
         lastAt: row.lastAt.toISOString(),
-        allowed: isAllowed(row.kind, row.value, entries),
+        allowed: isAllowed(row.kind, row.value, row.publisher, entries),
         names: new Map(),
       };
       groups.set(key, group);
     }
     group.count += row.count;
     group.label ??= row.label;
+    if (row.kind === 'WIN_APP' && group.publisher === null && row.publisher !== null) {
+      group.publisher = row.publisher;
+      group.allowed = isAllowed(row.kind, row.value, row.publisher, entries);
+    }
     group.names.set(row.user.id, row.user.name);
     if (row.firstAt.toISOString() < group.firstAt) group.firstAt = row.firstAt.toISOString();
     if (row.lastAt.toISOString() > group.lastAt) group.lastAt = row.lastAt.toISOString();
@@ -329,8 +473,9 @@ export async function listBlockedAttempts(
 
 /**
  * A COMPANY_MACBOOK employee's agent that is not on the company MacBook (another OS, a Mac
- * without the admin setup, or another macOS account). Restrictions do not apply there; the
- * owner is told instead (ARCHITECTURE section 9). Null when everything matches.
+ * without the admin setup, or another macOS account). The company-MacBook rules do not apply
+ * there (the own-laptop rules do, Phase 10b); the owner is told (ARCHITECTURE section 9). Null
+ * when everything matches.
  */
 export function deviceMismatch(
   user: Pick<User, 'deviceMode'>,
@@ -338,8 +483,8 @@ export function deviceMismatch(
   status: RestrictionStatus,
 ): string | null {
   if (user.deviceMode !== 'COMPANY_MACBOOK') {
-    // Someone else's (personal) account on a company MacBook's restricted macOS account: the
-    // server sends no rules, so nothing would be blocked. The owner must know.
+    // A personal-laptop employee signed in on a company MacBook's restricted macOS account: the
+    // device type the owner set does not match. The owner must know.
     return status.platform === 'macos' && status.companySetup && status.userListed
       ? 'Signed in on a company MacBook, but this employee is not set to Company MacBook'
       : null;
@@ -435,9 +580,11 @@ export async function recordRestrictionReport(
 
   const { repos } = ctx.data;
   const now = ctx.clock();
+  const scope = body.status.scope ?? 'COMPANY';
   await repos.devices.setRestrictionStatus(device.id, {
     companySetup: body.status.companySetup,
     restrictionState: body.status.state,
+    scope,
     at: now,
   });
 
@@ -464,16 +611,23 @@ export async function recordRestrictionReport(
     );
   }
 
-  // Blocked attempts count only from a company MacBook that is really restricted: the right
-  // employee, on macOS, on the restricted account named by the admin setup. Anything else (a
-  // personal laptop, a scripted device token) is not stored.
-  const restricted =
-    user.deviceMode === 'COMPANY_MACBOOK' &&
-    device.os === 'macos' &&
+  // Blocked attempts count only from a computer that is really restricted: a company MacBook
+  // (macOS, the restricted account named by the admin setup), or an own laptop of an employee
+  // whose own-laptop rules are on (Phase 10b: switch not Off, current consent). Anything else
+  // (a scripted device token, a laptop while the switch is Off) is not stored.
+  const samePlatform = device.os === body.status.platform;
+  const companyRestricted =
+    scope === 'COMPANY' &&
+    samePlatform &&
     body.status.platform === 'macos' &&
     body.status.companySetup &&
     body.status.userListed;
-  if (!restricted) return { accepted: true };
+  const ownRestricted =
+    scope === 'OWN' && samePlatform && (await ownModeFor(repos, user.id)) !== 'OFF';
+  if (!companyRestricted && !ownRestricted) return { accepted: true };
+  // Mac apps come only from a Mac, Windows programs only from Windows.
+  const kindFits = (kind: AllowlistKind) =>
+    kind === 'DOMAIN' || (kind === 'APP') === (body.status.platform === 'macos');
 
   const today = istDate(now);
   const oldest = istDate(new Date(now.getTime() - BLOCKED_ATTEMPT_RETENTION_DAYS * DAY_MS));
@@ -482,6 +636,7 @@ export async function recordRestrictionReport(
   for (const item of body.attempts) {
     // Outside the kept window (or a wrong laptop clock): dropped.
     if (item.day < oldest || item.day > tomorrow) continue;
+    if (!kindFits(item.kind)) continue;
     const day = item.day > today ? today : item.day;
     const value = item.kind === 'DOMAIN' ? item.value.toLowerCase() : item.value;
     let keys = keysByDay.get(day);
@@ -505,7 +660,8 @@ export async function recordRestrictionReport(
       deviceId: device.id,
       kind: item.kind,
       value,
-      label: item.kind === 'APP' ? (item.label ?? null) : null,
+      label: item.kind === 'DOMAIN' ? null : (item.label ?? null),
+      publisher: item.kind === 'WIN_APP' ? (item.publisher ?? null) : null,
       day: dateOnlyToDb(day),
       blocked: item.blocked,
       count: item.count,

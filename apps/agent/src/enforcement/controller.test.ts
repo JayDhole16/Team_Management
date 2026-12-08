@@ -1,10 +1,14 @@
 import type { AgentRestrictionPolicy, RestrictionReportInput } from '@lk/shared';
 import { describe, expect, it } from 'vitest';
-import { RestrictionController, type ControllerDeps } from './controller';
+import { macJudge, winJudge } from './app-guard';
+import { createFakeAppSource, MacAppSource } from './app-source';
+import { istText, RestrictionController, type ControllerDeps } from './controller';
 import type { MachineSetup } from './machine';
 import { createFakeEnforcementOs } from './os';
 import { RestrictionOutbox } from './outbox';
+import { OwnProxy } from './own-proxy';
 import type { FilterProxy, ProxyJudge, ProxyStart } from './proxy';
+import { createFakeSystemProxy, type FakeSystemProxy } from './system-proxy';
 
 const AGENT = '/Applications/Leaders Key Agent.app';
 const SCUTIL_OK = `<dictionary> {
@@ -20,11 +24,18 @@ const SCUTIL_OFF = `<dictionary> {
   HTTPSEnable : 0
 }`;
 
-const policy = (mode: AgentRestrictionPolicy['mode']): AgentRestrictionPolicy => ({
+const policy = (
+  mode: AgentRestrictionPolicy['mode'],
+  ownMode: AgentRestrictionPolicy['ownMode'] = 'OFF',
+): AgentRestrictionPolicy => ({
   mode,
+  ownMode,
   apps: ['com.microsoft.VSCode'],
+  windowsApps: [{ name: 'code.exe', publisher: 'Microsoft Corporation' }],
   domains: ['github.com'],
 });
+const AGENT_EXE =
+  'C:\\Users\\neha\\AppData\\Local\\Programs\\Leaders Key Agent\\Leaders Key Agent.exe';
 
 const SET_UP: MachineSetup = {
   companySetup: true,
@@ -66,13 +77,34 @@ function setup(
     platform?: ControllerDeps['platform'];
     /** A work session is running (the default); only then is anything restricted or counted. */
     working?: boolean;
+    /** Own laptop: the computer's proxy settings (none: never changed). */
+    own?: FakeSystemProxy;
+    ownState?: unknown;
+    ownSystemLocked?: boolean;
+    /** Every new website filter finds its port taken. */
+    portTaken?: boolean;
+    start?: string;
   } = {},
 ) {
-  let now = new Date('2026-12-08T05:00:00.000Z');
+  let now = new Date(options.start ?? '2026-12-08T05:00:00.000Z');
   let machine = options.machine ?? SET_UP;
   let cacheData: unknown = options.cache;
   let outboxData: unknown;
   const os = createFakeEnforcementOs({ console: 'neha', scutil: SCUTIL_OK });
+  const winApps = createFakeAppSource();
+  const windows = options.platform === 'windows';
+  let ownState: unknown = options.ownState;
+  const ownProxy = options.own
+    ? new OwnProxy({
+        system: options.own,
+        store: {
+          load: () => ownState,
+          save: (v) => (ownState = structuredClone(v)),
+          remove: () => (ownState = undefined),
+        },
+        now: () => now,
+      })
+    : null;
   const proxies: FakeProxy[] = [];
   const notices: string[] = [];
   const logs: unknown[] = [];
@@ -84,8 +116,11 @@ function setup(
     platform: options.platform ?? 'macos',
     agentUser: 'neha',
     readMachine: () => machine,
-    os,
-    agentBundle: AGENT,
+    os: windows ? null : os,
+    apps: windows ? winApps : new MacAppSource(os, AGENT),
+    judge: windows ? winJudge(AGENT_EXE, 'C:\\Windows') : macJudge(AGENT),
+    ownProxy,
+    ownSystemLocked: options.ownSystemLocked ?? false,
     alwaysHosts: ['work.example.com'],
     outbox,
     cache: { load: () => cacheData, save: (c) => (cacheData = structuredClone(c)) },
@@ -96,6 +131,7 @@ function setup(
     },
     createProxy: (port, judge) => {
       const p = new FakeProxy(port, judge);
+      if (options.portTaken) p.next = 'port-taken';
       proxies.push(p);
       return p;
     },
@@ -108,12 +144,15 @@ function setup(
   return {
     controller,
     os,
+    winApps,
+    ownState: () => ownState,
     proxies,
     notices,
     logs,
     outbox,
     proxy: () => proxies[proxies.length - 1],
     advance: (ms: number) => (now = new Date(now.getTime() + ms)),
+    now: () => now,
     setMachine: (m: MachineSetup) => (machine = m),
     cache: () => cacheData,
     report: () => controller.pendingReport() as RestrictionReportInput,
@@ -125,7 +164,7 @@ describe('RestrictionController', () => {
     const t = setup();
     t.controller.applyPolicy(policy('ENFORCE'));
     await t.controller.evaluate();
-    expect(t.controller.view()).toEqual({ state: 'ENFORCING', filterOn: true });
+    expect(t.controller.view()).toEqual({ state: 'ENFORCING', filterOn: true, scope: 'COMPANY' });
     const judge = t.proxy()?.judge;
     expect(judge?.allow('api.github.com')).toBe(true);
     expect(judge?.allow('work.example.com')).toBe(true);
@@ -158,7 +197,7 @@ describe('RestrictionController', () => {
     expect(t.proxy()?.judge.allow('youtube.com')).toBe(true);
   });
 
-  it('rule 5: no setup marker means no filter, no app checks, nothing logged', async () => {
+  it('rule 5: no setup marker and own laptops Off means no filter, no app checks, nothing logged', async () => {
     const t = setup({ machine: NOT_SET_UP });
     t.controller.applyPolicy(policy('ENFORCE'));
     await t.controller.evaluate();
@@ -170,9 +209,10 @@ describe('RestrictionController', () => {
       platform: 'macos',
       companySetup: false,
       userListed: false,
-      dryRun: true,
-      state: 'NOT_APPLICABLE',
+      dryRun: false,
+      state: 'OFF',
       proxyOk: null,
+      scope: 'OWN',
     });
   });
 
@@ -184,17 +224,21 @@ describe('RestrictionController', () => {
     expect(t.proxies).toEqual([]);
   });
 
-  it('on Windows it only reports its status', async () => {
-    const t = setup({ platform: 'windows', machine: NOT_SET_UP });
+  it('on Windows before any rules it waits and changes nothing', async () => {
+    const own = createFakeSystemProxy();
+    const t = setup({ platform: 'windows', machine: NOT_SET_UP, own });
     await t.controller.start();
     expect(t.report().status).toEqual({
       platform: 'windows',
       companySetup: false,
       userListed: false,
-      dryRun: true,
-      state: 'NOT_APPLICABLE',
+      dryRun: false,
+      state: 'WAITING',
       proxyOk: null,
+      scope: 'OWN',
     });
+    expect(t.proxies).toEqual([]);
+    expect(own.calls).toEqual([]);
   });
 
   it('warns about a disallowed app, then closes it; allowed and system apps are left alone', async () => {
@@ -296,7 +340,7 @@ describe('RestrictionController', () => {
   it('the rules survive a restart; before any rules the filter passes everything', async () => {
     const t = setup();
     await t.controller.evaluate();
-    expect(t.controller.view()).toEqual({ state: 'WAITING', filterOn: true });
+    expect(t.controller.view()).toEqual({ state: 'WAITING', filterOn: true, scope: 'COMPANY' });
     expect(t.proxy()?.judge.allow('youtube.com')).toBe(true);
     t.controller.applyPolicy(policy('ENFORCE'));
     const again = setup({ cache: t.cache() });
@@ -322,7 +366,7 @@ describe('RestrictionController', () => {
     t.setMachine(NOT_SET_UP);
     await t.controller.evaluate();
     await t.controller.evaluate();
-    expect(t.controller.view()).toEqual({ state: 'NOT_APPLICABLE', filterOn: false });
+    expect(t.controller.view()).toEqual({ state: 'OFF', filterOn: false, scope: 'OWN' });
     expect(t.proxy()?.listening).toBe(false);
     expect(t.report().tamper).toEqual([expect.objectContaining({ kind: 'SETUP_REMOVED' })]);
   });
@@ -399,7 +443,7 @@ describe('RestrictionController', () => {
     const t = setup({ working: false });
     t.controller.applyPolicy(policy('ENFORCE'));
     await t.controller.evaluate();
-    expect(t.controller.view()).toEqual({ state: 'PAUSED', filterOn: true });
+    expect(t.controller.view()).toEqual({ state: 'PAUSED', filterOn: true, scope: 'COMPANY' });
     // The filter still runs (the Mac's proxy points at it) but lets everything through.
     expect(t.proxy()?.listening).toBe(true);
     expect(t.proxy()?.judge.allow('youtube.com')).toBe(true);
@@ -482,5 +526,434 @@ describe('RestrictionController', () => {
     await running;
     await t.controller.evaluate();
     expect(t.proxy()?.listening ?? false).toBe(false);
+  });
+});
+
+describe('RestrictionController on an own laptop (Phase 10b)', () => {
+  const SPOTIFY = {
+    bundlePath: 'C:\\Users\\neha\\AppData\\Roaming\\Spotify\\Spotify.exe',
+    pids: [200],
+    bundleId: 'spotify.exe',
+    publisher: 'Spotify AB',
+    backgroundOnly: false,
+  };
+  const CODE = {
+    bundlePath: 'C:\\Users\\neha\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe',
+    pids: [300],
+    bundleId: 'code.exe',
+    publisher: 'Microsoft Corporation',
+    backgroundOnly: false,
+  };
+  const EXPLORER = {
+    bundlePath: 'C:\\Windows\\explorer.exe',
+    pids: [400],
+    bundleId: 'explorer.exe',
+    backgroundOnly: false,
+  };
+  const ownSetup = (o: Parameters<typeof setup>[0] = {}) => {
+    const own = createFakeSystemProxy('home-proxy');
+    const t = setup({ platform: 'windows', machine: NOT_SET_UP, own, ...o });
+    return { ...t, own };
+  };
+
+  it('On: points the laptop at the filter during a session and closes unlisted programs', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    expect(t.controller.view()).toEqual({ state: 'ENFORCING', filterOn: true, scope: 'OWN' });
+    expect(t.own.current).toBe(28100);
+    expect(t.own.armed).toEqual({ backup: { current: 'home-proxy' } });
+    expect(t.ownState()).toMatchObject({ port: 28100, backup: { current: 'home-proxy' } });
+    expect(t.controller.status()).toMatchObject({ scope: 'OWN', proxyOk: true, dryRun: false });
+    expect(t.proxy()?.judge.allow('youtube.com')).toBe(false);
+
+    t.winApps.apps = [SPOTIFY, CODE, EXPLORER];
+    await t.controller.guardTick();
+    expect(t.notices).toContain('app Spotify 30');
+    t.advance(30_000);
+    await t.controller.guardTick();
+    expect(t.winApps.closed).toEqual([{ pids: [200], signal: 'SIGTERM' }]);
+    expect(t.winApps.apps.map((a) => a.pids[0])).toEqual([300, 400]);
+    expect(t.report().attempts?.filter((a) => a.kind === 'WIN_APP')).toEqual([
+      expect.objectContaining({
+        kind: 'WIN_APP',
+        value: 'spotify.exe',
+        label: 'Spotify',
+        publisher: 'Spotify AB',
+        blocked: true,
+      }),
+    ]);
+  });
+
+  it('puts the previous settings back at a break, and sets them again on Resume', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    t.controller.setWorking(false);
+    await t.controller.evaluate();
+    expect(t.controller.view()).toEqual({ state: 'PAUSED', filterOn: false, scope: 'OWN' });
+    expect(t.own.current).toBe('home-proxy');
+    expect(t.own.armed).toBeNull();
+    expect(t.ownState()).toBeUndefined();
+    expect(t.proxy()?.listening).toBe(false);
+    t.controller.setWorking(true);
+    await t.controller.evaluate();
+    expect(t.own.current).toBe(28100);
+  });
+
+  it('mode Off or own laptops Off: nothing on the laptop is touched', async () => {
+    for (const p of [policy('OFF', 'OFF'), policy('ENFORCE', 'OFF'), null]) {
+      const t = ownSetup();
+      t.controller.applyPolicy(p);
+      await t.controller.evaluate();
+      t.winApps.apps = [SPOTIFY];
+      await t.controller.guardTick();
+      expect(t.own.calls).toEqual([]);
+      expect(t.proxies).toEqual([]);
+      expect(t.winApps.closed).toEqual([]);
+      expect(t.report().attempts ?? []).toEqual([]);
+    }
+  });
+
+  it('Log only: settings point at the filter and programs are counted, never closed', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('LEARN', 'LEARN'));
+    await t.controller.evaluate();
+    expect(t.own.current).toBe(28100);
+    expect(t.proxy()?.judge.allow('youtube.com')).toBe(true);
+    t.winApps.apps = [SPOTIFY];
+    await t.controller.guardTick();
+    t.advance(60_000);
+    await t.controller.guardTick();
+    expect(t.winApps.closed).toEqual([]);
+    expect(t.report().attempts?.filter((a) => a.kind === 'WIN_APP')).toEqual([
+      expect.objectContaining({ kind: 'WIN_APP', value: 'spotify.exe', blocked: false }),
+    ]);
+  });
+
+  it('a development build only runs the filter and logs: no settings changed, nothing closed', async () => {
+    const t = ownSetup({ ownSystemLocked: true });
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    expect(t.controller.view()).toEqual({ state: 'DRY_RUN', filterOn: true, scope: 'OWN' });
+    expect(t.controller.status()).toMatchObject({ dryRun: true, proxyOk: null });
+    expect(t.own.calls).toEqual([]);
+    expect(t.proxy()?.judge.allow('youtube.com')).toBe(true);
+    t.winApps.apps = [SPOTIFY];
+    await t.controller.guardTick();
+    t.advance(60_000);
+    await t.controller.guardTick();
+    expect(t.winApps.closed).toEqual([]);
+    expect(t.notices).toEqual([]);
+    expect(t.report().attempts).toEqual([
+      expect.objectContaining({ kind: 'DOMAIN', value: 'youtube.com', blocked: false }),
+      expect.objectContaining({ kind: 'WIN_APP', value: 'spotify.exe', blocked: false }),
+    ]);
+  });
+
+  it('settings the OS refuses are reported once per session and tried again every minute', async () => {
+    const t = ownSetup();
+    t.own.refuse = true;
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    await t.controller.evaluate();
+    expect(t.own.calls.filter((c) => c.startsWith('set'))).toHaveLength(1);
+    expect(t.own.current).toBe('home-proxy');
+    expect(t.ownState()).toBeUndefined();
+    expect(t.controller.status().proxyOk).toBe(false);
+    t.advance(60_000);
+    await t.controller.evaluate();
+    expect(t.own.calls.filter((c) => c.startsWith('set'))).toHaveLength(2);
+    expect((t.report().tamper ?? []).map((x) => x.kind)).toEqual(['PROXY_NOT_SET']);
+    // App checks go on without the website filter.
+    t.winApps.apps = [SPOTIFY];
+    await t.controller.guardTick();
+    expect(t.notices).toContain('app Spotify 30');
+    // A new session may report it again.
+    t.controller.setWorking(false);
+    t.controller.setWorking(true);
+    t.advance(60_000);
+    await t.controller.evaluate();
+    expect((t.report().tamper ?? []).map((x) => x.kind)).toEqual([
+      'PROXY_NOT_SET',
+      'PROXY_NOT_SET',
+    ]);
+  });
+
+  it('changed settings are reported after two readings and pointed at the filter again', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    t.own.current = 'someone-else';
+    t.advance(5_000);
+    await t.controller.evaluate();
+    expect(t.report().tamper ?? []).toEqual([]);
+    t.advance(5_000);
+    await t.controller.evaluate();
+    expect((t.report().tamper ?? []).map((x) => x.kind)).toEqual(['PROXY_CHANGED']);
+    expect(t.own.current).toBe(28100);
+    // The settings from before the session are still what comes back afterwards.
+    t.controller.setWorking(false);
+    await t.controller.evaluate();
+    expect(t.own.current).toBe('home-proxy');
+  });
+
+  it('settings changed by someone else are left alone at the end of the session', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('LEARN', 'LEARN'));
+    await t.controller.evaluate();
+    t.own.current = 'mine-now';
+    t.controller.setWorking(false);
+    await t.controller.evaluate();
+    expect(t.own.current).toBe('mine-now');
+    expect(t.ownState()).toBeUndefined();
+  });
+
+  it('the website filter must listen before the settings point at it', async () => {
+    const t = ownSetup({ portTaken: true });
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    expect(t.own.calls).toEqual([]);
+    expect(t.own.current).toBe('home-proxy');
+    expect((t.report().tamper ?? []).map((x) => x.kind)).toEqual(['PROXY_PORT_TAKEN']);
+    const p = t.proxy();
+    if (!p) throw new Error('no proxy');
+    p.next = 'listening';
+    t.advance(10_000);
+    await t.controller.evaluate();
+    expect(p.listening).toBe(true);
+    expect(t.own.current).toBe(28100);
+  });
+
+  it('quitting during a session tells the owner, and the settings come back', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    t.controller.quitting();
+    expect((t.report().tamper ?? []).map((x) => x.kind)).toEqual(['AGENT_CLOSED']);
+    expect(t.ownState()).toMatchObject({ closedReported: true });
+    await t.controller.stop();
+    expect(t.own.current).toBe('home-proxy');
+    expect(t.ownState()).toBeUndefined();
+    expect(t.proxy()?.listening).toBe(false);
+  });
+
+  it('quitting outside a session, or with own laptops Off, tells nobody', async () => {
+    const paused = ownSetup({ working: false });
+    paused.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await paused.controller.evaluate();
+    paused.controller.quitting();
+    const off = ownSetup();
+    off.controller.applyPolicy(policy('ENFORCE', 'OFF'));
+    await off.controller.evaluate();
+    off.controller.quitting();
+    expect(paused.report().tamper ?? []).toEqual([]);
+    expect(off.report().tamper ?? []).toEqual([]);
+  });
+
+  it('a crash: the next start puts the settings back and tells the owner when it happened', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    t.advance(2 * 60_000);
+    await t.controller.evaluate(); // lastAliveAt written
+    const lastAlive = (t.ownState() as { lastAliveAt: string }).lastAliveAt;
+    // The agent dies; the helper is killed too, so nothing was put back.
+    const own = t.own;
+    const next = setup({
+      platform: 'windows',
+      machine: NOT_SET_UP,
+      own,
+      ownState: t.ownState(),
+      cache: t.cache(),
+      working: false,
+      start: new Date(t.now().getTime() + 3_600_000).toISOString(),
+    });
+    await next.controller.start();
+    expect(own.current).toBe('home-proxy');
+    expect(next.ownState()).toBeUndefined();
+    expect(next.report().tamper).toEqual([
+      expect.objectContaining({
+        kind: 'AGENT_CLOSED',
+        at: lastAlive,
+        detail: `The agent stopped unexpectedly during a work session (last seen ${istText(new Date(lastAlive))})`,
+      }),
+    ]);
+  });
+
+  it('after a normal quit the next start does not report again', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    t.controller.quitting();
+    // stop() never ran (the computer shut down): the file is still there, marked reported.
+    const next = setup({
+      platform: 'windows',
+      machine: NOT_SET_UP,
+      own: t.own,
+      ownState: t.ownState(),
+      working: false,
+    });
+    await next.controller.start();
+    expect(t.own.current).toBe('home-proxy');
+    expect(next.report().tamper ?? []).toEqual([]);
+  });
+
+  it('logs no program, website or proxy names', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    t.proxy()?.judge.allow('secret-site.example');
+    t.winApps.apps = [SPOTIFY];
+    await t.controller.guardTick();
+    const text = JSON.stringify(t.logs);
+    expect(text).not.toMatch(/secret-site|spotify|home-proxy/i);
+  });
+
+  it('settings that could not be put back keep the filter running, passing everything', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    t.own.fail = true;
+    t.controller.setWorking(false);
+    await t.controller.evaluate();
+    // Still pointing at the filter: it must answer, or the laptop has no internet.
+    expect(t.own.current).toBe(28100);
+    expect(t.proxy()?.listening).toBe(true);
+    expect(t.proxy()?.judge.allow('youtube.com')).toBe(true);
+    expect(t.notices.filter((n) => n.startsWith('site'))).toEqual([]);
+    expect(t.report().attempts ?? []).toEqual([]);
+    // Put back at a later check; then the filter stops.
+    t.own.fail = false;
+    await t.controller.evaluate();
+    expect(t.own.current).toBe('home-proxy');
+    expect(t.proxy()?.listening).toBe(false);
+  });
+
+  it('a filter that stops listening during a session: the settings are put back', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    const p = t.proxy();
+    if (!p) throw new Error('no proxy');
+    p.listening = false;
+    p.next = 'port-taken';
+    await t.controller.evaluate();
+    expect(t.own.current).toBe('home-proxy');
+    expect((t.report().tamper ?? []).map((x) => x.kind)).toEqual(['PROXY_PORT_TAKEN']);
+  });
+
+  it('setting the proxy again after a change is retried until it works, reported once', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    t.own.current = 'changed-by-hand';
+    await t.controller.evaluate();
+    t.own.refuse = true;
+    await t.controller.evaluate(); // second miss: reported, setting it again fails
+    await t.controller.evaluate(); // tried again
+    expect(t.own.current).toBe('changed-by-hand');
+    t.own.refuse = false;
+    await t.controller.evaluate();
+    expect(t.own.current).toBe(28100);
+    expect((t.report().tamper ?? []).map((x) => x.kind)).toEqual(['PROXY_CHANGED']);
+    expect(t.own.calls.filter((c) => c.startsWith('set'))).toHaveLength(4);
+  });
+
+  it('a failed set whose put-back also failed is tried again later, not taken for tampering', async () => {
+    const t = ownSetup();
+    t.own.fail = true;
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    // backup failed: nothing saved, nothing changed.
+    expect(t.ownState()).toBeUndefined();
+    t.own.fail = false;
+    t.advance(60_000);
+    // This time set fails after the backup was saved, and so does the put-back.
+    const realSet = t.own.set.bind(t.own);
+    const realRestore = t.own.restore.bind(t.own);
+    t.own.set = async () => {
+      throw new Error('no answer');
+    };
+    t.own.restore = async () => {
+      throw new Error('no answer');
+    };
+    await t.controller.evaluate();
+    expect(t.ownState()).toBeDefined();
+    t.own.set = realSet;
+    t.own.restore = realRestore;
+    for (let i = 0; i < 5; i += 1) {
+      t.advance(5_000);
+      await t.controller.evaluate();
+    }
+    expect((t.report().tamper ?? []).map((x) => x.kind)).toEqual(['PROXY_NOT_SET']);
+    t.advance(60_000);
+    await t.controller.evaluate();
+    expect(t.own.current).toBe(28100);
+    expect(t.own.armed).toEqual({ backup: { current: 'home-proxy' } });
+    expect(t.controller.status().proxyOk).toBe(true);
+  });
+
+  it('a new session tries to set the proxy at once, even right after a failed try', async () => {
+    const t = ownSetup();
+    t.own.refuse = true;
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    t.controller.setWorking(false);
+    await t.controller.evaluate();
+    t.own.refuse = false;
+    t.advance(5_000);
+    t.controller.setWorking(true);
+    await t.controller.evaluate();
+    expect(t.own.current).toBe(28100);
+  });
+
+  it('the safety net is checked once a minute while the proxy is set', async () => {
+    const t = ownSetup();
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    t.advance(30_000);
+    await t.controller.evaluate();
+    expect(t.own.calls).not.toContain('keepSafe');
+    t.advance(30_000);
+    await t.controller.evaluate();
+    expect(t.own.calls.filter((c) => c === 'keepSafe')).toHaveLength(1);
+  });
+
+  it('a personal Mac: the proxy is put back while another account is on screen', async () => {
+    const own = createFakeSystemProxy('home-proxy');
+    const t = setup({ platform: 'macos', machine: NOT_SET_UP, own });
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    await t.controller.evaluate();
+    expect(own.current).toBe(28100);
+    t.os.console = 'guest';
+    await t.controller.evaluate();
+    expect(own.current).toBe('home-proxy');
+    expect(t.controller.view().state).toBe('PAUSED');
+    expect(t.proxy()?.listening).toBe(false);
+    t.os.console = 'neha';
+    await t.controller.evaluate();
+    expect(own.current).toBe(28100);
+    expect(t.controller.view().state).toBe('ENFORCING');
+  });
+
+  it('quit during start: nothing runs after stop', async () => {
+    const t = ownSetup({ working: false });
+    t.controller.applyPolicy(policy('ENFORCE', 'ENFORCE'));
+    const starting = t.controller.start();
+    const stopping = t.controller.stop();
+    await Promise.all([starting, stopping]);
+    t.winApps.apps = [SPOTIFY];
+    t.controller.setWorking(true);
+    await t.controller.guardTick();
+    expect(t.notices).toEqual([]);
+    expect(t.own.current).toBe('home-proxy');
+  });
+});
+
+describe('istText', () => {
+  it('shows the time in India, in plain characters', () => {
+    expect(istText(new Date('2026-12-09T12:35:00.000Z'))).toBe('9 Dec 18:05 IST');
+    expect(istText(new Date('2026-12-31T19:00:00.000Z'))).toBe('1 Jan 00:30 IST');
   });
 });

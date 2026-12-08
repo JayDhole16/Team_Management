@@ -8,8 +8,10 @@ import { Button, ErrorBox, Field, Modal, SelectField } from '../../components/ui
 import { DEVICE_MODE_LABEL } from '../../lib/labels';
 
 const DEVICE_HELP: Record<DeviceMode, string> = {
-  COMPANY_MACBOOK: 'Only approved apps and websites can be used on it (from a later update).',
-  PERSONAL: 'Never restricted. Only work time is tracked.',
+  COMPANY_MACBOOK:
+    'Once an admin has set up the MacBook, only approved apps and websites work on it during work sessions.',
+  PERSONAL:
+    'Their own laptop. Restricted only during work sessions, and only if you turn on Own laptops on the Access rules page.',
 };
 
 /**

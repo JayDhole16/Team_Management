@@ -5,8 +5,10 @@
 #   sudo /bin/bash scripts/mac-unblock.sh          asks once, then does everything
 #   sudo /bin/bash scripts/mac-unblock.sh --yes    no question
 #   /bin/bash scripts/mac-unblock.sh --print       shows the steps, changes nothing
+#   /bin/bash scripts/mac-unblock.sh --own         an employee's own Mac (Phase 10b): only
+#                                                  turns off proxies set to 127.0.0.1:28100
 #
-# Steps:
+# Steps (company MacBook):
 #   1. Stops the proxy helper and deletes /Library/LaunchDaemons/com.leaderskey.proxyguard.plist.
 #   2. Turns off the web and secure web proxy and clears the bypass list on EVERY network service.
 #   3. Deletes "/Library/Application Support/LeadersKey" (machine.json, the helper) and
@@ -25,12 +27,15 @@ PLIST="/Library/LaunchDaemons/com.leaderskey.proxyguard.plist"
 
 PRINT=0
 ASSUME_YES=0
+OWN=0
+OWN_PORT=28100
 while [ $# -gt 0 ]; do
   case "$1" in
     --print) PRINT=1 ;;
     --yes) ASSUME_YES=1 ;;
+    --own) OWN=1 ;;
     *)
-      /usr/bin/sed -n '2,7p' "$0"
+      /usr/bin/sed -n '2,9p' "$0"
       exit 2
       ;;
   esac
@@ -51,6 +56,31 @@ run() {
   echo "This script is for macOS only." >&2
   exit 1
 }
+
+if [ "$OWN" -eq 1 ]; then
+  # An own Mac has no root helper or setup files: the agent changed the web proxies as the
+  # employee, and only those are turned off (any other proxy setting is left alone).
+  echo "Proxy settings now:"
+  /usr/sbin/scutil --proxy || true
+  SERVICES="$(/usr/sbin/networksetup -listallnetworkservices 2>/dev/null | /usr/bin/tail -n +2 | /usr/bin/sed 's/^\*//' || true)"
+  while IFS= read -r svc; do
+    [ -n "$svc" ] || continue
+    for kind in web secureweb; do
+      current="$(/usr/sbin/networksetup "-get${kind}proxy" "$svc" 2>/dev/null || true)"
+      if printf '%s\n' "$current" | /usr/bin/grep -q '^Enabled: Yes' &&
+        printf '%s\n' "$current" | /usr/bin/grep -qx 'Server: 127.0.0.1' &&
+        printf '%s\n' "$current" | /usr/bin/grep -qx "Port: $OWN_PORT"; then
+        echo "  $svc: the $kind proxy points at the agent"
+        run /usr/sbin/networksetup "-set${kind}proxystate" "$svc" off
+      fi
+    done
+  done <<EOF
+$SERVICES
+EOF
+  echo "Done. If macOS said an admin is needed, run it again with sudo from an admin account."
+  exit 0
+fi
+
 if [ "$PRINT" -eq 0 ] && [ "$(/usr/bin/id -u)" -ne 0 ]; then
   echo "Run it with sudo from an admin account (or add --print to only see the steps)." >&2
   exit 1

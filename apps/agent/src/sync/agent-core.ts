@@ -389,6 +389,24 @@ export class AgentCore {
     this.disarmTimer();
   }
 
+  /**
+   * The agent is quitting: restricted mode's report (e.g. AGENT_CLOSED on an own laptop) goes
+   * now, waiting at most `timeoutMs`. Not queued behind other work; never throws. What does
+   * not get through stays in the outbox for the next start.
+   */
+  async sendRestrictionReportNow(timeoutMs: number): Promise<void> {
+    if (!this.deps.restriction || !this.deps.tokens.get()) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const send = this.flushRestriction().catch((err: unknown) => {
+      this.log('restriction report on quit failed', { name: (err as Error | undefined)?.name });
+    });
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    });
+    await Promise.race([send, limit]);
+    clearTimeout(timer);
+  }
+
   /** Resolves when every queued action and sync has finished. */
   idle(): Promise<void> {
     return this.serial(async () => undefined);

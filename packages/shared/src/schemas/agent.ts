@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { DeviceModeSchema, EmailSchema, IdSchema, safeText } from './common';
 import { PasswordSchema } from './password';
-import { AgentRestrictionPolicySchema, RestrictionStateSchema } from './restriction';
+import {
+  AgentRestrictionPolicySchema,
+  RestrictionScopeSchema,
+  RestrictionStateSchema,
+} from './restriction';
 import { DayInfoSchema, WorkSessionSchema } from './sessions';
 
 /**
@@ -105,11 +109,12 @@ export type AgentBackgroundWork = z.infer<typeof AgentBackgroundWorkSchema>;
 export const AgentConfigSchema = z.object({
   employee: z.object({ id: IdSchema, name: z.string() }),
   deviceId: IdSchema,
-  /** Owner-only setting. Restricted mode needs COMPANY_MACBOOK and macOS. */
+  /** Owner-only setting. A company MacBook is restricted through its admin setup. */
   deviceMode: DeviceModeSchema,
   /**
-   * Restricted-mode rules. Null unless the employee is COMPANY_MACBOOK and this device runs
-   * macOS (the agent also checks the admin setup marker before blocking anything).
+   * Restricted-mode rules for this computer (null for another OS). The agent decides which part
+   * applies: the company-MacBook mode on a Mac with the admin setup for this account, otherwise
+   * the own-laptop mode (Phase 10b).
    */
   // A server from before Phase 10 sends no rules: read as none.
   restriction: AgentRestrictionPolicySchema.nullable().default(null),
@@ -146,6 +151,8 @@ export const DeviceViewSchema = z.object({
   signedIn: z.boolean(),
   /** Restricted mode as the agent last reported it (null: never reported). */
   companySetup: z.boolean().nullable(),
+  /** Company MacBook or own laptop (null: never reported, or an agent from before 10b). */
+  restrictionScope: RestrictionScopeSchema.nullable(),
   restrictionState: RestrictionStateSchema.nullable(),
   restrictionReportedAt: z.iso.datetime().nullable(),
 });

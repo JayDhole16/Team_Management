@@ -20,6 +20,26 @@ export function createRestrictionRepository(db: Db) {
         update: { mode, updatedById: byUserId },
       }),
 
+    /** Own laptops (Phase 10b). Creates the row if it is missing. */
+    setOwnMode: (ownMode: RestrictionMode, byUserId: string) =>
+      db.restrictionSettings.upsert({
+        where: { id: 1 },
+        create: { id: 1, ownMode, updatedById: byUserId },
+        update: { ownMode, updatedById: byUserId },
+      }),
+
+    /**
+     * Seed only: marks the default Windows apps as added. True for exactly one caller, once, so
+     * a default the owner removed is never added back.
+     */
+    async claimWindowsDefaults(): Promise<boolean> {
+      const { count } = await db.restrictionSettings.updateMany({
+        where: { id: 1, windowsDefaultsAdded: false },
+        data: { windowsDefaultsAdded: true },
+      });
+      return count === 1;
+    },
+
     /** Seed only: returns false when the row already existed. */
     async createSettingsIfMissing(mode: RestrictionMode): Promise<boolean> {
       const { count } = await db.restrictionSettings.createMany({
@@ -43,19 +63,34 @@ export function createRestrictionRepository(db: Db) {
         })
         .then((rows) => rows.map((r) => r.value)),
 
+    /** Enabled Windows programs with their publisher (null: any). */
+    listEnabledWindowsApps: () =>
+      db.allowlistEntry.findMany({
+        where: { kind: 'WIN_APP', enabled: true },
+        select: { value: true, publisher: true },
+        orderBy: { value: 'asc' },
+      }),
+
     countEnabled: (kind: AllowlistKind) =>
       db.allowlistEntry.count({ where: { kind, enabled: true } }),
 
     findEntry: (id: string) => db.allowlistEntry.findUnique({ where: { id } }),
 
-    createEntry: (data: { kind: AllowlistKind; value: string; label: string }) =>
-      db.allowlistEntry.create({ data }),
+    createEntry: (data: {
+      kind: AllowlistKind;
+      value: string;
+      label: string;
+      publisher?: string | null;
+    }) => db.allowlistEntry.create({ data }),
 
-    createEntries: (data: { kind: AllowlistKind; value: string; label: string }[]) =>
-      db.allowlistEntry.createMany({ data, skipDuplicates: true }),
+    createEntries: (
+      data: { kind: AllowlistKind; value: string; label: string; publisher?: string | null }[],
+    ) => db.allowlistEntry.createMany({ data, skipDuplicates: true }),
 
-    updateEntry: (id: string, data: { label?: string; enabled?: boolean }) =>
-      db.allowlistEntry.update({ where: { id }, data }),
+    updateEntry: (
+      id: string,
+      data: { label?: string; enabled?: boolean; publisher?: string | null },
+    ) => db.allowlistEntry.update({ where: { id }, data }),
 
     deleteEntry: (id: string) => db.allowlistEntry.delete({ where: { id } }),
   };

@@ -1,12 +1,21 @@
 import { execSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FAKE_ENGINE_NAME } from '@lk/face';
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
-import { createEmployeeViaApi, E2E_API_PORT, E2E_OWNER, E2E_WEB_PORT, loginAs } from './fixtures';
+import {
+  blockedAttemptsViaApi,
+  createEmployeeViaApi,
+  E2E_API_PORT,
+  E2E_OWNER,
+  E2E_WEB_PORT,
+  loginAs,
+  setOwnModeViaApi,
+} from './fixtures';
 
 // BUILD_PLAN Phase 8: "stop/resume in the tray matches the web dashboard". Runs the real
 // Electron agent (built from apps/agent) against this run's API, with its own data folder.
@@ -207,8 +216,9 @@ test.describe('desktop agent', () => {
     await agent.getByLabel('Password').fill(password);
     await agent.getByRole('button', { name: 'Sign in' }).click();
     await expect(agent.getByText('Signed in as Mac On Windows')).toBeVisible();
+    // Another computer follows the own-laptop switch, which is Off (Phase 10b).
     await expect(agent.getByTestId('restricted-line')).toContainText(
-      'Restricted mode: not used on this computer',
+      'Restricted mode: off on this laptop.',
     );
 
     // The agent reported at sign-in: the owner sees a device mismatch.
@@ -219,4 +229,98 @@ test.describe('desktop agent', () => {
     await expect(alert).toContainText('Signed in on a Windows computer');
     await alert.getByRole('button', { name: 'Acknowledge' }).click();
   });
+
+  test('own laptops On: the development agent only logs during a session and never touches the proxy', async ({
+    request,
+  }) => {
+    // Phase 10b on this Windows laptop, with the developer's own account: an unpackaged agent
+    // runs only the website filter on 127.0.0.1 (CLAUDE.md rule 6). The real blocking is a
+    // manual check on a test account.
+    test.skip(process.platform !== 'win32', 'reads the Windows proxy settings');
+    test.setTimeout(180_000);
+    const proxyBefore = windowsProxySettings();
+    const { email, password } = await createEmployeeViaApi(request, { name: 'Own Laptop Tester' });
+    await setOwnModeViaApi(request, 'ENFORCE');
+    try {
+      userData = mkdtempSync(join(tmpdir(), 'lk-agent-e2e-'));
+      app = await electron.launch({
+        executablePath: electronPath,
+        args: [agentDir],
+        env: {
+          ...Object.fromEntries(
+            Object.entries(process.env).filter(
+              ([key]) => key !== 'ELECTRON_RUN_AS_NODE' && key !== 'LK_AGENT_DEV_OWN_SYSTEM',
+            ),
+          ),
+          LK_AGENT_SERVER_URL: `http://127.0.0.1:${E2E_API_PORT}`,
+          LK_AGENT_WEB_URL: `http://localhost:${E2E_WEB_PORT}`,
+          LK_AGENT_USER_DATA: userData,
+        },
+      });
+      const agent = await app.firstWindow();
+      await agent.getByLabel('I have read this and I agree.').check();
+      await agent.getByRole('button', { name: 'Continue' }).click();
+      await agent.getByLabel('Email').fill(email);
+      await agent.getByLabel('Password').fill(password);
+      await agent.getByRole('button', { name: 'Sign in' }).click();
+      await expect(agent.getByText('Signed in as Own Laptop Tester')).toBeVisible();
+      const line = agent.getByTestId('restricted-line');
+      await expect(line).toContainText('Restricted mode: paused (no work session) on this laptop.');
+
+      // During the session the filter runs and logs, but blocks nothing (dry run).
+      await agent.getByRole('button', { name: 'Start day' }).click();
+      await expect(line).toContainText('Restricted mode: log only (dry run) on this laptop.');
+      const host = `own-${Date.now() % 1_000_000}.invalid`;
+      expect(await connectThrough(host)).not.toBe(403);
+      await expect
+        .poll(async () => (await blockedAttemptsViaApi(request)).find((g) => g.value === host), {
+          timeout: 60_000,
+        })
+        .toMatchObject({ kind: 'DOMAIN', blocked: false });
+
+      // A break pauses it.
+      await agent.getByRole('button', { name: 'Stop session (break)' }).click();
+      await expect(line).toContainText('Restricted mode: paused (no work session) on this laptop.');
+      expect(windowsProxySettings()).toEqual(proxyBefore);
+      await agent.getByRole('button', { name: 'Sign out' }).click();
+      await expect(agent.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    } finally {
+      await setOwnModeViaApi(request, 'OFF');
+    }
+    expect(windowsProxySettings()).toEqual(proxyBefore);
+  });
 });
+
+/** The current user's proxy values (the ones the own-laptop restriction would change). */
+function windowsProxySettings(): string[] {
+  const read = (key: string) =>
+    execSync(`reg query "${key}"`, { encoding: 'utf8' })
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) =>
+        /^(ProxyEnable|ProxyServer|ProxyOverride|AutoConfigURL|AutoDetect|DefaultConnectionSettings)\s/.test(
+          l,
+        ),
+      );
+  const base = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
+  return [...read(base), ...read(`${base}\\Connections`)];
+}
+
+/** Asks the agent's filter for a tunnel to `host` and returns its answer (403: refused). */
+function connectThrough(host: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({
+      host: '127.0.0.1',
+      port: 28100,
+      method: 'CONNECT',
+      path: `${host}:443`,
+    });
+    req.setTimeout(20_000, () => req.destroy(new Error('the filter did not answer')));
+    req.on('connect', (res, socket) => {
+      socket.destroy();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}

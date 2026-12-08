@@ -1,6 +1,8 @@
 import {
   ALWAYS_ALLOWED_APPS_TEXT,
   ALWAYS_ALLOWED_SITES_TEXT,
+  ALWAYS_ALLOWED_WINDOWS_TEXT,
+  OWN_MODE_LABELS,
   RESTRICTION_MODE_LABELS,
   type AllowlistEntry,
   type AllowlistKind,
@@ -43,6 +45,7 @@ import {
   allowDraft,
   appDraft,
   allowHint,
+  ATTEMPT_KIND_NAME,
   attemptBadge,
   attemptName,
   deviceSummaryText,
@@ -50,7 +53,12 @@ import {
   entriesOf,
   MODE_HELP,
   MODE_ORDER,
+  OWN_ENFORCE_CONFIRM,
+  OWN_MODE_HELP,
+  ownEffectiveNote,
+  ownSummaryText,
   siteDraft,
+  winAppDraft,
 } from './accessRules';
 
 /** Refreshes everything an allowlist change can affect (the "Allowed now" badges too). */
@@ -65,8 +73,9 @@ function useInvalidateRules() {
 }
 
 /**
- * O-9: which apps and websites work on company MacBooks (restricted mode). Personal laptops are
- * never restricted; the server sends rules only to company MacBook employees on macOS.
+ * O-9: which apps and websites work during work sessions (restricted mode): on company MacBooks
+ * prepared with the setup script, and from Phase 10b on employees' own Windows and Mac laptops
+ * (their own switch, Off until the owner turns it on).
  */
 export function AccessRulesPage() {
   const settings = useQuery({
@@ -79,8 +88,10 @@ export function AccessRulesPage() {
     <div className="space-y-4">
       <PageHeader title="Access rules" />
       <Notice>
-        These rules apply only to employees set to <strong>Company MacBook</strong>, on the Mac
-        prepared with the setup script. Personal laptops are never restricted.
+        Rules apply only during work sessions: never before Start day, on a break or after End day.{' '}
+        <strong>Company MacBooks</strong> prepared with the setup script follow the first switch.
+        Employees&apos; <strong>own laptops</strong> (Windows or Mac) follow the second switch too,
+        and only after the employee accepted the current consent.
       </Notice>
       {settings.isPending && <Spinner label="Loading…" />}
       <ErrorBox error={settings.error} />
@@ -91,8 +102,14 @@ export function AccessRulesPage() {
             updatedAt={settings.data.updatedAt}
             summary={deviceSummaryText(settings.data.devices)}
           />
+          <OwnLaptopsCard
+            mode={settings.data.mode}
+            ownMode={settings.data.ownMode}
+            summary={ownSummaryText(settings.data.ownDevices)}
+          />
           <div className="grid gap-4 lg:grid-cols-2">
             <EntryList kind="APP" entries={entriesOf(settings.data.entries, 'APP')} />
+            <EntryList kind="WIN_APP" entries={entriesOf(settings.data.entries, 'WIN_APP')} />
             <EntryList kind="DOMAIN" entries={entriesOf(settings.data.entries, 'DOMAIN')} />
           </div>
         </>
@@ -119,7 +136,7 @@ function ModeCard({
   function choose(next: RestrictionMode) {
     if (next === mode) return;
     if (next === 'ENFORCE' && !window.confirm(ENFORCE_CONFIRM)) return;
-    save.mutate(next);
+    save.mutate({ mode: next });
   }
 
   return (
@@ -131,7 +148,7 @@ function ModeCard({
             key={m}
             variant={m === mode ? 'primary' : 'secondary'}
             aria-pressed={m === mode}
-            loading={save.isPending && save.variables === m}
+            loading={save.isPending && save.variables.mode === m}
             disabled={save.isPending}
             onClick={() => choose(m)}
           >
@@ -153,10 +170,84 @@ function ModeCard({
   );
 }
 
+/** Own laptops (Phase 10b): their own switch, applied together with the main one. */
+function OwnLaptopsCard({
+  mode,
+  ownMode,
+  summary,
+}: {
+  mode: RestrictionMode;
+  ownMode: RestrictionMode;
+  summary: string;
+}) {
+  const invalidate = useInvalidateRules();
+  const save = useMutation({ mutationFn: setRestrictionMode, onSuccess: invalidate });
+  const note = ownEffectiveNote(mode, ownMode);
+
+  function choose(next: RestrictionMode) {
+    if (next === ownMode) return;
+    if (next === 'ENFORCE' && !window.confirm(OWN_ENFORCE_CONFIRM)) return;
+    save.mutate({ ownMode: next });
+  }
+
+  return (
+    <Card className="space-y-3">
+      <h2 className="font-semibold">Own laptops</h2>
+      <p className="text-sm text-gray-700">
+        Employees&apos; own Windows and Mac laptops running the agent. Start with Log only and look
+        at what gets logged before you switch On.
+      </p>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Own laptops">
+        {MODE_ORDER.map((m) => (
+          <Button
+            key={m}
+            variant={m === ownMode ? 'primary' : 'secondary'}
+            aria-pressed={m === ownMode}
+            loading={save.isPending && save.variables.ownMode === m}
+            disabled={save.isPending}
+            onClick={() => choose(m)}
+          >
+            {OWN_MODE_LABELS[m]}
+          </Button>
+        ))}
+      </div>
+      <p className="text-sm text-gray-800" data-testid="own-mode-help">
+        {OWN_MODE_HELP[ownMode]}
+      </p>
+      {note && (
+        <p className="text-sm text-amber-800" data-testid="own-mode-note">
+          {note}
+        </p>
+      )}
+      <ErrorBox error={save.error} />
+      <p className="text-sm text-gray-700" data-testid="own-device-summary">
+        {summary}
+      </p>
+      <p className="text-xs text-gray-600">
+        If an employee quits the agent during a work session, their normal internet comes back and
+        you get an alert.
+      </p>
+    </Card>
+  );
+}
+
 const KIND_TEXT: Record<AllowlistKind, { title: string; empty: string; testId: string }> = {
-  APP: { title: 'Allowed apps', empty: 'No apps on the list.', testId: 'app-list' },
+  APP: { title: 'Allowed Mac apps', empty: 'No Mac apps on the list.', testId: 'app-list' },
+  WIN_APP: {
+    title: 'Allowed Windows apps',
+    empty: 'No Windows apps on the list.',
+    testId: 'win-app-list',
+  },
   DOMAIN: { title: 'Allowed websites', empty: 'No websites on the list.', testId: 'site-list' },
 };
+
+/** The second line of an entry: the app id or program file, and for Windows who signed it. */
+function entryDetail(e: AllowlistEntry): string | null {
+  if (e.kind === 'WIN_APP') {
+    return `${e.value} · ${e.publisher ? `signed by ${e.publisher}` : 'any publisher'}`;
+  }
+  return e.kind === 'APP' || e.value !== e.label ? e.value : null;
+}
 
 function EntryList({ kind, entries }: { kind: AllowlistKind; entries: AllowlistEntry[] }) {
   const invalidate = useInvalidateRules();
@@ -184,9 +275,9 @@ function EntryList({ kind, entries }: { kind: AllowlistKind; entries: AllowlistE
           >
             <div className="min-w-0">
               <p className="font-medium break-words">{e.label}</p>
-              {kind === 'APP' || e.value !== e.label ? (
-                <p className="font-mono text-xs break-all text-gray-600">{e.value}</p>
-              ) : null}
+              {entryDetail(e) !== null && (
+                <p className="font-mono text-xs break-all text-gray-600">{entryDetail(e)}</p>
+              )}
               {!e.enabled && <Badge tone="grey">Turned off</Badge>}
             </div>
             <div className="flex gap-2">
@@ -209,7 +300,7 @@ function EntryList({ kind, entries }: { kind: AllowlistKind; entries: AllowlistE
           </li>
         ))}
       </ul>
-      {kind === 'APP' ? <AddAppForm /> : <AddSiteForm />}
+      {kind === 'APP' ? <AddAppForm /> : kind === 'WIN_APP' ? <AddWinAppForm /> : <AddSiteForm />}
     </Card>
   );
 }
@@ -246,8 +337,13 @@ function AddAppForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-2 border-t border-gray-200 pt-3" noValidate>
-      <h3 className="text-sm font-semibold">Add an app</h3>
+    <form
+      onSubmit={onSubmit}
+      className="space-y-2 border-t border-gray-200 pt-3"
+      aria-label="Add a Mac app"
+      noValidate
+    >
+      <h3 className="text-sm font-semibold">Add a Mac app</h3>
       <Field
         label="App name"
         value={name}
@@ -272,7 +368,70 @@ function AddAppForm() {
       />
       <ErrorBox error={add.error} />
       <Button type="submit" loading={add.isPending}>
-        Add app
+        Add Mac app
+      </Button>
+    </form>
+  );
+}
+
+function AddWinAppForm() {
+  const [name, setName] = useState('');
+  const [program, setProgram] = useState('');
+  const [publisher, setPublisher] = useState('');
+  const [errors, setErrors] = useState<{ label?: string; value?: string; publisher?: string }>({});
+  const add = useAddEntry(() => {
+    setName('');
+    setProgram('');
+    setPublisher('');
+  });
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    const draft = winAppDraft(name, program, publisher);
+    if (!draft.ok) {
+      setErrors({ [draft.field]: draft.message });
+      return;
+    }
+    setErrors({});
+    add.mutate(draft.body);
+  }
+
+  return (
+    <form
+      onSubmit={onSubmit}
+      className="space-y-2 border-t border-gray-200 pt-3"
+      aria-label="Add a Windows app"
+      noValidate
+    >
+      <h3 className="text-sm font-semibold">Add a Windows app</h3>
+      <Field
+        label="App name"
+        value={name}
+        maxLength={80}
+        error={errors.label}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <Field
+        label="Program file"
+        value={program}
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        error={errors.value}
+        onChange={(e) => setProgram(e.target.value)}
+        hint="For example Code.exe. In Task Manager, right-click the app and choose Properties: it is the name at the top."
+      />
+      <Field
+        label="Publisher (recommended)"
+        value={publisher}
+        maxLength={200}
+        error={errors.publisher}
+        onChange={(e) => setPublisher(e.target.value)}
+        hint="For example Microsoft Corporation. In the same Properties window, the Digital Signatures tab shows it. With a publisher, a renamed copy of another program is not allowed."
+      />
+      <ErrorBox error={add.error} />
+      <Button type="submit" loading={add.isPending}>
+        Add Windows app
       </Button>
     </form>
   );
@@ -321,11 +480,19 @@ function AlwaysAllowed() {
     <Card className="space-y-2">
       <h2 className="font-semibold">Always allowed</h2>
       <p className="text-sm text-gray-700">These keep working whatever the lists say.</p>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
         <div>
-          <h3 className="text-sm font-semibold">Apps</h3>
+          <h3 className="text-sm font-semibold">Mac apps</h3>
           <ul className="list-disc pl-5 text-sm text-gray-800">
             {ALWAYS_ALLOWED_APPS_TEXT.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <h3 className="text-sm font-semibold">Windows apps</h3>
+          <ul className="list-disc pl-5 text-sm text-gray-800">
+            {ALWAYS_ALLOWED_WINDOWS_TEXT.map((t) => (
               <li key={t}>{t}</li>
             ))}
           </ul>
@@ -411,10 +578,15 @@ function BlockedAttempts() {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-medium break-words">
-                    {g.kind === 'APP' ? 'App' : 'Website'}: {attemptName(g)}
+                    {ATTEMPT_KIND_NAME[g.kind]}: {attemptName(g)}
                   </p>
-                  {g.kind === 'APP' && g.label && (
+                  {g.kind !== 'DOMAIN' && g.label && (
                     <p className="font-mono text-xs break-all text-gray-600">{g.value}</p>
+                  )}
+                  {g.kind === 'WIN_APP' && (
+                    <p className="text-xs text-gray-600">
+                      {g.publisher ? `Signed by ${g.publisher}` : 'Not signed by a publisher'}
+                    </p>
                   )}
                 </div>
                 <Badge tone={badge.tone}>{badge.label}</Badge>
@@ -452,10 +624,10 @@ function TamperAlerts() {
   });
   return (
     <Card className="space-y-2">
-      <h2 className="font-semibold">Company MacBook alerts</h2>
+      <h2 className="font-semibold">Restricted mode alerts</h2>
       <p className="text-sm text-gray-700">
-        Changed blocking settings, an app that could not be closed, or a company MacBook account
-        used on another computer.
+        Changed blocking settings, an app that could not be closed, the agent quit during a work
+        session on an own laptop, or a company MacBook account used on another computer.
       </p>
       <ErrorBox error={alerts.error} />
       {alerts.data?.items.length === 0 && <p className="text-sm text-gray-600">No alerts.</p>}
@@ -471,7 +643,7 @@ function TamperAlerts() {
           to="/owner/alerts?show=all&kind=TAMPER"
           className="inline-flex min-h-11 items-center text-sm text-blue-800"
         >
-          See all company MacBook alerts
+          See all restricted mode alerts
         </Link>
       )}
     </Card>

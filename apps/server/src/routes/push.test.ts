@@ -148,7 +148,7 @@ describe('push subscriptions and alert pushes', () => {
       ownerAckAt: null,
     });
     expect(payload).toMatchObject({
-      title: 'Company MacBook alert',
+      title: 'Restricted mode alert',
       body: 'Rahul Sharma: website blocking settings were changed (18 Oct, 10:30)',
     });
   });

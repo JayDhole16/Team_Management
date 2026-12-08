@@ -8,7 +8,10 @@ import {
   attemptName,
   deviceSummaryText,
   entriesOf,
+  ownEffectiveNote,
+  ownSummaryText,
   siteDraft,
+  winAppDraft,
 } from './accessRules';
 
 const AT = '2026-12-08T10:00:00.000Z';
@@ -19,6 +22,7 @@ const entry = (over: Partial<AllowlistEntry>): AllowlistEntry => ({
   kind: 'APP',
   value: 'com.example.app',
   label: 'Example',
+  publisher: null,
   enabled: true,
   createdAt: AT,
   updatedAt: AT,
@@ -29,6 +33,7 @@ const group = (over: Partial<BlockedAttemptGroup>): BlockedAttemptGroup => ({
   kind: 'DOMAIN',
   value: 'youtube.com',
   label: null,
+  publisher: null,
   blocked: false,
   count: 3,
   employees: [{ id: ID, name: 'Neha' }],
@@ -150,5 +155,73 @@ describe('add forms', () => {
     for (const bad of ['', 'localhost', '192.168.1.10', 'not a site', 'http://[::1]/']) {
       expect(siteDraft(bad)).toMatchObject({ ok: false, field: 'value' });
     }
+  });
+});
+
+describe('own laptops (Phase 10b)', () => {
+  it('says what actually applies when the main switch is lower', () => {
+    expect(ownEffectiveNote('ENFORCE', 'ENFORCE')).toBeNull();
+    expect(ownEffectiveNote('ENFORCE', 'LEARN')).toBeNull();
+    expect(ownEffectiveNote('OFF', 'OFF')).toBeNull();
+    expect(ownEffectiveNote('OFF', 'ENFORCE')).toBe(
+      'Restricted mode is Off above, so nothing runs on own laptops.',
+    );
+    expect(ownEffectiveNote('LEARN', 'ENFORCE')).toBe(
+      'Restricted mode is on Learn above, so own laptops only log.',
+    );
+  });
+
+  it('sums up own laptops', () => {
+    const none = { total: 0, enforcing: 0, logOnly: 0, paused: 0, off: 0, unknown: 0 };
+    expect(ownSummaryText(none)).toBe('No own laptop has reported yet.');
+    expect(ownSummaryText({ ...none, total: 3, enforcing: 1, paused: 1, off: 1 })).toBe(
+      '3 own laptops: 1 blocking, 1 not in a work session (nothing changed), 1 off (switch Off, or consent not accepted yet).',
+    );
+  });
+
+  it('checks the add-a-Windows-app form', () => {
+    expect(winAppDraft('VS Code', 'C:\\Program Files\\Microsoft VS Code\\Code.exe', '')).toEqual({
+      ok: true,
+      body: { kind: 'WIN_APP', value: 'code.exe', label: 'VS Code' },
+    });
+    expect(winAppDraft('VS Code', 'Code.exe', '  Microsoft   Corporation ')).toEqual({
+      ok: true,
+      body: {
+        kind: 'WIN_APP',
+        value: 'code.exe',
+        label: 'VS Code',
+        publisher: 'Microsoft Corporation',
+      },
+    });
+    expect(winAppDraft('', 'Code.exe', '')).toMatchObject({ ok: false, field: 'label' });
+    expect(winAppDraft('Code', 'Code', '')).toMatchObject({ ok: false, field: 'value' });
+    expect(winAppDraft('Code', 'Code.exe', 'x'.repeat(201))).toMatchObject({
+      ok: false,
+      field: 'publisher',
+    });
+  });
+
+  it('allows a blocked Windows program with the publisher that signed it', () => {
+    const g = group({
+      kind: 'WIN_APP',
+      value: 'spotify.exe',
+      label: 'Spotify',
+      publisher: 'Spotify AB',
+    });
+    expect(allowDraft(g)).toEqual({
+      kind: 'WIN_APP',
+      value: 'spotify.exe',
+      label: 'Spotify',
+      publisher: 'Spotify AB',
+    });
+    expect(allowDraft({ ...g, publisher: null })).toEqual({
+      kind: 'WIN_APP',
+      value: 'spotify.exe',
+      label: 'Spotify',
+    });
+    expect(allowHint(g)).toBeNull();
+    expect(allowHint({ ...g, value: 'not a program' })).toBe(
+      'This program name cannot be put on the list.',
+    );
   });
 });

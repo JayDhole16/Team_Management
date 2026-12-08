@@ -1,6 +1,10 @@
-import { CreateAllowlistEntryBodySchema, normalizeDomain } from '@lk/shared';
+import { CreateAllowlistEntryBodySchema, normalizeDomain, normalizeExeName } from '@lk/shared';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_ALLOWED_APPS, DEFAULT_ALLOWED_DOMAINS } from './default-allowlist';
+import {
+  DEFAULT_ALLOWED_APPS,
+  DEFAULT_ALLOWED_DOMAINS,
+  DEFAULT_ALLOWED_WINDOWS_APPS,
+} from './default-allowlist';
 
 describe('default allowlist', () => {
   it('every entry is one the owner could have typed on the Access rules page', () => {
@@ -33,5 +37,16 @@ describe('default allowlist', () => {
     expect(DEFAULT_ALLOWED_APPS.map((e) => e.value)).toEqual(
       expect.arrayContaining(['com.microsoft.Excel', 'com.microsoft.Powerpoint']),
     );
+  });
+
+  it('every Windows app is a valid entry in its stored form, without duplicates', () => {
+    for (const { publisher, ...e } of DEFAULT_ALLOWED_WINDOWS_APPS) {
+      const body = { kind: 'WIN_APP', ...e, ...(publisher ? { publisher } : {}) };
+      expect(CreateAllowlistEntryBodySchema.safeParse(body).success, e.value).toBe(true);
+      expect(normalizeExeName(e.value)).toBe(e.value);
+    }
+    const names = DEFAULT_ALLOWED_WINDOWS_APPS.map((e) => e.value);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toEqual(expect.arrayContaining(['code.exe', 'excel.exe', 'powerpnt.exe']));
   });
 });

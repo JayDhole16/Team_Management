@@ -12,8 +12,8 @@ export function appNotice(
     title: `${label} will close`,
     body:
       reason === 'own-proxy'
-        ? `${label} was opened with its own proxy settings, which is not allowed on this company MacBook. Save your work now, then open it the normal way.`
-        : `${label} is not allowed on this company MacBook. Save your work now.`,
+        ? `${label} was opened with its own proxy settings, which is not allowed during work sessions. Save your work now, then open it the normal way.`
+        : `${label} is not allowed during work sessions. Save your work now.`,
     closesAt: nowMs + seconds * 1000,
   };
 }
@@ -21,7 +21,7 @@ export function appNotice(
 export function siteNotice(host: string): BlockNotice {
   return {
     title: 'Website not allowed',
-    body: `${host} is not allowed on this company MacBook. Ask the owner to add it if you need it for work.`,
+    body: `${host} is not allowed during work sessions. Ask the owner to add it if you need it for work.`,
     closesAt: null,
   };
 }

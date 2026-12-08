@@ -75,7 +75,7 @@ const escapeHtml = (text: string) =>
 
 /** The page a plain-http request gets when the site is not allowed. */
 export function blockPage(host: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Not allowed</title></head><body style="font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;color:#111"><h1 style="font-size:1.25rem">This website is not allowed on this company MacBook</h1><p>${escapeHtml(host)}</p><p>Ask the owner to add it on the Access rules page if you need it for work.</p></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Not allowed</title></head><body style="font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;color:#111"><h1 style="font-size:1.25rem">This website is not allowed during work sessions</h1><p>${escapeHtml(host)}</p><p>Ask the owner to add it on the Access rules page if you need it for work.</p></body></html>`;
 }
 
 const LOOPBACK_CLIENTS = new Set(['127.0.0.1', '::ffff:127.0.0.1', '::1']);

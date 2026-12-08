@@ -6,7 +6,8 @@ export type UserRole = z.infer<typeof UserRoleSchema>;
 export const UserStatusSchema = z.enum(['ACTIVE', 'DEACTIVATED']);
 export type UserStatus = z.infer<typeof UserStatusSchema>;
 
-/** Set only by the owner. Restricted mode applies only to COMPANY_MACBOOK. */
+/** Set only by the owner. COMPANY_MACBOOK: restricted through the company Mac setup; every
+ *  other computer follows the own-laptop rules (Phase 10b). */
 export const DeviceModeSchema = z.enum(['COMPANY_MACBOOK', 'PERSONAL']);
 export type DeviceMode = z.infer<typeof DeviceModeSchema>;
 

@@ -201,7 +201,7 @@ class FakeRestriction implements RestrictionHook {
   cleared = 0;
   /** Every value the core sent, in order. */
   working: boolean[] = [];
-  current: RestrictionView = { state: 'NOT_APPLICABLE', filterOn: false };
+  current: RestrictionView = { state: 'NOT_APPLICABLE', filterOn: false, scope: null };
   private listeners = new Set<(v: RestrictionView) => void>();
   applyPolicy(policy: AgentRestrictionPolicy | null) {
     this.policies.push(policy);
@@ -1003,7 +1003,9 @@ describe('AgentCore', () => {
   describe('restricted mode (Phase 10)', () => {
     const POLICY: AgentRestrictionPolicy = {
       mode: 'ENFORCE',
+      ownMode: 'OFF',
       apps: ['com.microsoft.VSCode'],
+      windowsApps: [],
       domains: ['github.com'],
     };
 
@@ -1116,10 +1118,14 @@ describe('AgentCore', () => {
 
     it('shows restricted mode changes in the window and tray state', () => {
       const r = new FakeRestriction();
-      r.current = { state: 'LEARN', filterOn: true };
+      r.current = { state: 'LEARN', filterOn: true, scope: 'COMPANY' };
       const core = makeCore(r);
-      expect(core.getState().restricted).toEqual({ state: 'LEARN', filterOn: true });
-      r.change({ state: 'ENFORCING', filterOn: true });
+      expect(core.getState().restricted).toEqual({
+        state: 'LEARN',
+        filterOn: true,
+        scope: 'COMPANY',
+      });
+      r.change({ state: 'ENFORCING', filterOn: true, scope: 'COMPANY' });
       expect(core.getState().restricted.state).toBe('ENFORCING');
     });
 
@@ -1127,7 +1133,32 @@ describe('AgentCore', () => {
       expect(makeCore().getState().restricted).toEqual({
         state: 'NOT_APPLICABLE',
         filterOn: false,
+        scope: null,
       });
+    });
+
+    it('on quit the report goes at once, waiting at most the time given (Phase 10b)', async () => {
+      const r = new FakeRestriction();
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore(r);
+      await signIn(core);
+      r.pending = REPORT;
+      await core.sendRestrictionReportNow(3_000);
+      expect(server.reports).toEqual([REPORT]);
+      expect(r.sent).toEqual([REPORT]);
+      // Offline: it gives up without throwing; the report stays for the next start.
+      r.pending = REPORT;
+      server.online = false;
+      await expect(core.sendRestrictionReportNow(3_000)).resolves.toBeUndefined();
+      expect(r.sent).toHaveLength(1);
+    });
+
+    it('on quit nothing is sent while signed out', async () => {
+      const r = new FakeRestriction();
+      const core = makeCore(r);
+      r.pending = REPORT;
+      await core.sendRestrictionReportNow(3_000);
+      expect(server.reports).toEqual([]);
     });
   });
 });

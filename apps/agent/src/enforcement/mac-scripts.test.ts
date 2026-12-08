@@ -103,6 +103,17 @@ describe('script rules', () => {
     expect(setup).toContain('if [ "$ENFORCE" -eq 1 ]; then DRY_RUN=false; else DRY_RUN=true; fi');
   });
 
+  it('unblock --own (own Mac) turns off only the proxies that point at the agent', () => {
+    const unblock = read('scripts/mac-unblock.sh');
+    expect(unblock).toContain('--own) OWN=1 ;;');
+    expect(unblock).toContain("/usr/bin/grep -qx 'Server: 127.0.0.1'");
+    expect(unblock).toContain('/usr/bin/grep -qx "Port: $OWN_PORT"');
+    expect(unblock).toContain('run /usr/sbin/networksetup "-set${kind}proxystate" "$svc" off');
+    // The own-Mac branch ends before the company steps (no launchctl, no rm).
+    const own = unblock.slice(unblock.indexOf('if [ "$OWN" -eq 1 ]; then'));
+    expect(own.slice(0, own.indexOf('exit 0'))).not.toMatch(/launchctl|\/bin\/rm/);
+  });
+
   it('unblock removes the daemon, the proxies and the setup files', () => {
     const unblock = read('scripts/mac-unblock.sh');
     for (const step of [

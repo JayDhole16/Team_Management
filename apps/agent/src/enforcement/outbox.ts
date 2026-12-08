@@ -23,6 +23,8 @@ export const OUTBOX_ATTEMPT_CAP = 500;
 const ATTEMPT_KEEP_DAYS = 7;
 /** Status alone (nothing else new) is re-sent this often, so the owner sees it is current. */
 export const STATUS_REFRESH_MS = 15 * 60_000;
+/** An event dated back is kept this far inside the age window, so it is sent before pruning. */
+const TAMPER_AT_MARGIN_MS = 30 * 60_000;
 
 const TamperSchema = z.object({
   localId: z.string(),
@@ -36,6 +38,8 @@ const AttemptSchema = z.object({
   kind: AllowlistKindSchema,
   value: z.string(),
   label: z.string().optional(),
+  /** WIN_APP: who signed the program (the latest one seen). */
+  publisher: z.string().optional(),
   blocked: z.boolean(),
   count: z.number().int(),
   firstAt: z.string(),
@@ -89,28 +93,44 @@ export class RestrictionOutbox {
     return this.data.tamper.length;
   }
 
-  addTamper(kind: AgentTamperKind, detail?: string): void {
+  /**
+   * `at`: when it happened, if earlier than now (an agent that was closed unexpectedly is found
+   * at the next start). Kept inside the outbox's age window, or it would be dropped unsent.
+   */
+  addTamper(kind: AgentTamperKind, detail?: string, at?: Date): void {
     const clean = detail === undefined ? undefined : cleanLabel(detail, 200);
+    const now = this.now().getTime();
+    const earliest = now - QUEUE_MAX_AGE_MS + TAMPER_AT_MARGIN_MS;
+    const when = at === undefined ? now : Math.min(now, Math.max(earliest, at.getTime()));
     this.data.tamper.push({
       localId: randomUUID(),
       kind,
-      at: this.now().toISOString(),
+      at: new Date(when).toISOString(),
       ...(clean ? { detail: clean } : {}),
     });
     this.prune();
     this.save();
   }
 
-  countAttempt(a: { kind: AllowlistKind; value: string; label?: string; blocked: boolean }): void {
+  countAttempt(a: {
+    kind: AllowlistKind;
+    value: string;
+    label?: string;
+    publisher?: string;
+    blocked: boolean;
+  }): void {
     const now = this.now();
     const at = now.toISOString();
     const day = istDate(now);
     const found = this.data.attempts.find(
       (x) => x.day === day && x.kind === a.kind && x.value === a.value && x.blocked === a.blocked,
     );
+    const publisher =
+      a.kind === 'WIN_APP' && a.publisher !== undefined ? cleanLabel(a.publisher, 200) : undefined;
     if (found) {
       found.count = Math.min(found.count + 1, 1_000_000);
       found.lastAt = at;
+      if (publisher) found.publisher = publisher;
     } else {
       const label = a.label === undefined ? undefined : cleanLabel(a.label, 100);
       this.data.attempts.push({
@@ -118,6 +138,7 @@ export class RestrictionOutbox {
         kind: a.kind,
         value: a.value,
         ...(label ? { label } : {}),
+        ...(publisher ? { publisher } : {}),
         blocked: a.blocked,
         count: 1,
         firstAt: at,
@@ -149,6 +170,7 @@ export class RestrictionOutbox {
         kind: a.kind,
         value: a.value,
         ...(a.label ? { label: a.label } : {}),
+        ...(a.publisher ? { publisher: a.publisher } : {}),
         blocked: a.blocked,
         count: a.count,
         firstAt: a.firstAt,

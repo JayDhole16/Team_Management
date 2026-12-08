@@ -21,7 +21,7 @@ import {
 } from '../../components/ui';
 import { ALERTS_KEY } from '../../realtime/effects';
 
-/** O-8: idle, security and company MacBook alerts; they stay open until acknowledged. */
+/** O-8: idle, security and restricted mode alerts; they stay open until acknowledged. */
 export function AlertsPage() {
   const [params, setParams] = useSearchParams();
   const filter: AlertFilter = {
@@ -122,7 +122,7 @@ export function AlertsPage() {
       <ErrorBox error={alerts.error ?? ackAll.error ?? employees.error ?? openCount.error} />
       {alerts.data && items.length === 0 && (
         <EmptyState title={filter.openOnly ? 'No open alerts' : 'No alerts yet'}>
-          Idle checks that fail, security warnings and company MacBook problems appear here.
+          Idle checks that fail, security warnings and restricted mode problems appear here.
         </EmptyState>
       )}
       <ul className="space-y-3">

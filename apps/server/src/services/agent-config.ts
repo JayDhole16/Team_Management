@@ -18,8 +18,9 @@ type SettingsEnv = Pick<
 
 /**
  * The settings the desktop agent follows. Owner-controlled, except the name. `restriction` is
- * the restricted-mode policy for this device (null unless COMPANY_MACBOOK on macOS; see
- * `restrictionPolicyFor`).
+ * the restricted-mode policy for this device (null for a web token or another OS; see
+ * `restrictionPolicyFor`). It holds both switches and the employee's consent, so any change
+ * there changes `configRev`.
  */
 export function agentSettings(
   user: SettingsUser,
@@ -28,7 +29,7 @@ export function agentSettings(
 ) {
   return {
     name: user.name,
-    // Employees always have one (set by the owner's invite); PERSONAL is never restricted.
+    // Employees always have one (set by the owner's invite).
     deviceMode: user.deviceMode ?? 'PERSONAL',
     idleIntervalMin: user.idleIntervalMin,
     heartbeatIntervalSec: env.HEARTBEAT_INTERVAL_SEC,
@@ -52,7 +53,7 @@ export function agentSettings(
 /**
  * Short fingerprint of the agent settings. Every heartbeat reply carries it; when it changes
  * the agent fetches GET /agent/config (PRD O-7: "takes effect at the agent's next sync"). An
- * allowlist or restricted-mode change therefore reaches company MacBooks within one sync.
+ * allowlist or restricted-mode change therefore reaches every agent within one sync.
  */
 export function agentConfigRev(
   user: SettingsUser,

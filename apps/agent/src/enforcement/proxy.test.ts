@@ -145,7 +145,7 @@ describe('website filter proxy (real loopback sockets)', () => {
       `GET http://bad.example/ HTTP/1.1\r\nHost: bad.example\r\n\r\n`,
     );
     expect(answer).toMatch(/^HTTP\/1\.1 403/);
-    expect(answer).toContain('not allowed on this company MacBook');
+    expect(answer).toContain('not allowed during work sessions');
     expect(answer).toContain('bad.example');
     expect(blockPage('<script>x</script>')).not.toContain('<script>');
   });

@@ -22,7 +22,7 @@ const base: AgentViewState = {
   checking: false,
   face: 'enrolled',
   cameraTest: { status: 'done' },
-  restricted: { state: 'NOT_APPLICABLE', filterOn: false },
+  restricted: { state: 'NOT_APPLICABLE', filterOn: false, scope: null },
 };
 
 const labels = (items: TrayItem[]) =>
@@ -141,13 +141,17 @@ describe('tray menu', () => {
 
   it('shows restricted mode, also while signed out on a company MacBook', () => {
     const on = buildTrayModel(
-      { ...base, restricted: { state: 'ENFORCING', filterOn: true } },
+      { ...base, restricted: { state: 'ENFORCING', filterOn: true, scope: 'COMPANY' } },
       NOW,
       { devMenu: false },
     );
     expect(labels(on.items)).toContain('Restricted mode: on');
     const signedOut = buildTrayModel(
-      { ...base, screen: 'login', restricted: { state: 'LEARN', filterOn: true } },
+      {
+        ...base,
+        screen: 'login',
+        restricted: { state: 'LEARN', filterOn: true, scope: 'COMPANY' },
+      },
       NOW,
       { devMenu: false },
     );

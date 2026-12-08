@@ -20,7 +20,7 @@ import {
 
 const IdParams = z.object({ id: IdSchema });
 
-/** Owner: restricted mode for company MacBooks ("Access rules" page, PRD O-9). */
+/** Owner: restricted mode for company MacBooks and own laptops ("Access rules" page, PRD O-9). */
 export function registerRestrictionRoutes(app: FastifyInstance, ctx: ServiceContext) {
   const owner = { config: { auth: ['OWNER'] as const } };
 
@@ -30,7 +30,7 @@ export function registerRestrictionRoutes(app: FastifyInstance, ctx: ServiceCont
 
   app.patch('/api/v1/restriction', owner, async (request) => {
     const body = RestrictionPatchBodySchema.parse(request.body);
-    return { data: await setRestrictionMode(ctx, currentUser(request).id, body.mode) };
+    return { data: await setRestrictionMode(ctx, currentUser(request).id, body) };
   });
 
   app.post('/api/v1/allowlist', owner, async (request, reply) => {

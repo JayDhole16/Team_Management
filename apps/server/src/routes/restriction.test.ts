@@ -96,8 +96,19 @@ describe('restricted mode', () => {
           'APP:com.microsoft.VSCode',
           'APP:com.google.Chrome',
           'DOMAIN:github.com',
+          'WIN_APP:code.exe',
         ]),
       );
+      // Own laptops start Off (Phase 10b).
+      expect(s.ownMode).toBe('OFF');
+      expect(s.ownDevices).toEqual({
+        total: 0,
+        enforcing: 0,
+        logOnly: 0,
+        paused: 0,
+        off: 0,
+        unknown: 0,
+      });
       expect(s.devices).toEqual({
         total: 0,
         enforcing: 0,
@@ -222,15 +233,21 @@ describe('restricted mode', () => {
       expect(config.restriction?.domains).toContain('github.com');
     });
 
-    it('a company MacBook employee on Windows gets none', async () => {
-      const { config } = await employeeWithAgent({ os: 'windows' });
-      expect(config.restriction).toBeNull();
-    });
-
-    it('a personal-device employee gets none, even on a Mac', async () => {
-      const { config } = await employeeWithAgent({ deviceMode: 'PERSONAL' });
-      expect(config.restriction).toBeNull();
-    });
+    it.each([
+      ['COMPANY_MACBOOK', 'windows'],
+      ['PERSONAL', 'macos'],
+      ['PERSONAL', 'windows'],
+    ] as const)(
+      'a %s employee on %s gets the list too, with own laptops Off until the owner turns them on',
+      async (deviceMode, os) => {
+        const { config } = await employeeWithAgent({ deviceMode, os });
+        expect(config.restriction).toMatchObject({ mode: 'ENFORCE', ownMode: 'OFF' });
+        expect(config.restriction?.windowsApps).toContainEqual({
+          name: 'code.exe',
+          publisher: 'Microsoft Corporation',
+        });
+      },
+    );
 
     it('an allowlist or mode change shows up in the next heartbeat reply', async () => {
       const agent = await employeeWithAgent();
@@ -366,7 +383,6 @@ describe('restricted mode', () => {
 
     it('a personal-device employee on the restricted account of a set-up Mac is reported', async () => {
       const agent = await employeeWithAgent({ deviceMode: 'PERSONAL' });
-      expect(agent.config.restriction).toBeNull();
       await report(agent.deviceToken, {
         status: { ...MAC_STATUS, state: 'NOT_APPLICABLE', proxyOk: null },
       });
@@ -377,7 +393,7 @@ describe('restricted mode', () => {
       });
     });
 
-    it('stores blocked attempts only from a company MacBook that is really restricted', async () => {
+    it('stores blocked attempts only from a set-up company MacBook account (any employee)', async () => {
       const now = h.clock.now().toISOString();
       const attempts = [
         {
@@ -390,8 +406,6 @@ describe('restricted mode', () => {
           lastAt: now,
         },
       ];
-      const personal = await employeeWithAgent({ deviceMode: 'PERSONAL', email: 'a@example.com' });
-      await report(personal.deviceToken, { status: MAC_STATUS, attempts });
       const onWindows = await employeeWithAgent({ os: 'windows', email: 'b@example.com' });
       await report(onWindows.deviceToken, {
         status: { ...MAC_STATUS, platform: 'windows' },
@@ -402,10 +416,21 @@ describe('restricted mode', () => {
         status: { ...MAC_STATUS, userListed: false },
         attempts,
       });
+      // A Mac without the setup that reports the company rules (it cannot run them).
+      const noSetup = await employeeWithAgent({ email: 'e@example.com' });
+      await report(noSetup.deviceToken, {
+        status: { ...MAC_STATUS, companySetup: false, userListed: false },
+        attempts,
+      });
       expect(await h.db.blockedAttempt.count()).toBe(0);
       const real = await employeeWithAgent({ email: 'd@example.com' });
       await report(real.deviceToken, { status: MAC_STATUS, attempts });
       expect(await h.db.blockedAttempt.count()).toBe(1);
+      // Since 10b every employee is restricted on the set-up account (and the mismatch is
+      // still reported): a personal-device employee there counts too.
+      const personal = await employeeWithAgent({ deviceMode: 'PERSONAL', email: 'a@example.com' });
+      await report(personal.deviceToken, { status: MAC_STATUS, attempts });
+      expect(await h.db.blockedAttempt.count()).toBe(2);
     });
 
     it('keeps at most 300 different items per computer and day; known ones still count up', async () => {
@@ -611,6 +636,296 @@ describe('restricted mode', () => {
       const logs = h.logs.join('\n');
       expect(logs).not.toContain('secret-site.example');
       expect(logs).not.toContain('SecretApp');
+    });
+  });
+
+  describe('own laptops (Phase 10b)', () => {
+    const WIN_STATUS = {
+      platform: 'windows',
+      scope: 'OWN',
+      companySetup: false,
+      userListed: false,
+      dryRun: false,
+      state: 'ENFORCING',
+      proxyOk: true,
+    } as const;
+    const patchModes = (body: Record<string, unknown>) =>
+      call('PATCH', '/api/v1/restriction', owner, body);
+
+    it('the own-laptop switch is audited, needs every list, and guards the last Windows app', async () => {
+      const learn = await patchModes({ ownMode: 'LEARN' });
+      expect(learn.statusCode, learn.body).toBe(200);
+      expect(data(learn, RestrictionSettingsSchema)).toMatchObject({
+        mode: 'ENFORCE',
+        ownMode: 'LEARN',
+      });
+      expect((await patchModes({})).statusCode).toBe(400);
+
+      // No enabled Windows app: On is refused (every Windows program would be closed).
+      await h.db.allowlistEntry.updateMany({
+        where: { kind: 'WIN_APP' },
+        data: { enabled: false },
+      });
+      const refused = await patchModes({ ownMode: 'ENFORCE' });
+      expect(refused.statusCode).toBe(409);
+      expect(ApiErrorSchema.parse(refused.json()).error.code).toBe('ALLOWLIST_EMPTY');
+      const code = await h.db.allowlistEntry.findFirstOrThrow({ where: { value: 'code.exe' } });
+      await call('PATCH', `/api/v1/allowlist/${code.id}`, owner, { enabled: true });
+      const on = await patchModes({ ownMode: 'ENFORCE' });
+      expect(on.statusCode, on.body).toBe(200);
+
+      // While own laptops are On, the last enabled Windows app stays.
+      expect(
+        (await call('PATCH', `/api/v1/allowlist/${code.id}`, owner, { enabled: false })).statusCode,
+      ).toBe(409);
+      expect((await call('DELETE', `/api/v1/allowlist/${code.id}`, owner)).statusCode).toBe(409);
+      // Off again: it may go.
+      await patchModes({ ownMode: 'OFF' });
+      expect((await call('DELETE', `/api/v1/allowlist/${code.id}`, owner)).statusCode).toBe(200);
+
+      expect(
+        (
+          await h.db.auditLog.findMany({
+            where: { action: 'restriction.own_mode_changed' },
+            orderBy: { at: 'asc' },
+          })
+        ).map((a) => a.meta),
+      ).toEqual([
+        { from: 'OFF', to: 'LEARN' },
+        { from: 'LEARN', to: 'ENFORCE' },
+        { from: 'ENFORCE', to: 'OFF' },
+      ]);
+    });
+
+    it('adds a Windows app with a publisher, edits the publisher, and refuses it elsewhere', async () => {
+      const res = await call('POST', '/api/v1/allowlist', owner, {
+        kind: 'WIN_APP',
+        value: 'C:\\Users\\x\\AppData\\Local\\Figma\\Figma.exe',
+        label: 'Figma',
+        publisher: 'Figma, Inc.',
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const entry = data(res, AllowlistEntrySchema);
+      expect(entry).toMatchObject({
+        kind: 'WIN_APP',
+        value: 'figma.exe',
+        publisher: 'Figma, Inc.',
+      });
+      const audit = await h.db.auditLog.findFirstOrThrow({ where: { entityId: entry.id } });
+      expect(audit.meta).toEqual({ kind: 'WIN_APP', value: 'figma.exe', publisher: 'Figma, Inc.' });
+
+      const cleared = await call('PATCH', `/api/v1/allowlist/${entry.id}`, owner, {
+        publisher: null,
+      });
+      expect(data(cleared, AllowlistEntrySchema).publisher).toBeNull();
+
+      const domain = await h.db.allowlistEntry.findFirstOrThrow({ where: { kind: 'DOMAIN' } });
+      expect(
+        (await call('PATCH', `/api/v1/allowlist/${domain.id}`, owner, { publisher: 'X' }))
+          .statusCode,
+      ).toBe(400);
+      expect(
+        (
+          await call('POST', '/api/v1/allowlist', owner, {
+            kind: 'APP',
+            value: 'com.figma.Desktop',
+            label: 'Figma',
+            publisher: 'Figma, Inc.',
+          })
+        ).statusCode,
+      ).toBe(400);
+    });
+
+    it('agents get the stricter of both switches, and Off without the current consent', async () => {
+      const agent = await employeeWithAgent({ deviceMode: 'PERSONAL', os: 'windows' });
+      const own = async () =>
+        data(await call('GET', '/api/v1/agent/config', agent.deviceToken), AgentConfigSchema)
+          .restriction?.ownMode;
+      expect(await own()).toBe('OFF');
+      await patchModes({ ownMode: 'ENFORCE' });
+      expect(await own()).toBe('ENFORCE');
+      await patchModes({ mode: 'LEARN' });
+      expect(await own()).toBe('LEARN');
+      await patchModes({ mode: 'OFF' });
+      expect(await own()).toBe('OFF');
+      await patchModes({ mode: 'ENFORCE' });
+      expect(await own()).toBe('ENFORCE');
+      // Accepted only an older consent: nothing on this laptop until the new one is accepted.
+      await h.db.consentRecord.deleteMany({ where: { userId: agent.userId } });
+      expect(await own()).toBe('OFF');
+    });
+
+    it('a switch change shows up in the next heartbeat reply', async () => {
+      const agent = await employeeWithAgent({ deviceMode: 'PERSONAL', os: 'windows' });
+      const beat = async () =>
+        data(
+          await call('POST', '/api/v1/agent/heartbeat', agent.deviceToken, {
+            heartbeats: [{ at: h.clock.now().toISOString(), state: 'ACTIVE' }],
+          }),
+          HeartbeatResultSchema,
+        ).configRev;
+      expect(await beat()).toBe(agent.config.configRev);
+      await patchModes({ ownMode: 'LEARN' });
+      expect(await beat()).not.toBe(agent.config.configRev);
+    });
+
+    it('stores own-laptop attempts with the publisher only while own laptops are not Off', async () => {
+      const agent = await employeeWithAgent({ deviceMode: 'PERSONAL', os: 'windows' });
+      const now = h.clock.now().toISOString();
+      const win = (value: string, publisher?: string) => ({
+        day: '2026-10-18',
+        kind: 'WIN_APP' as const,
+        value,
+        label: value.replace('.exe', ''),
+        ...(publisher ? { publisher } : {}),
+        blocked: true,
+        count: 1,
+        firstAt: now,
+        lastAt: now,
+      });
+      const attempts = [
+        win('spotify.exe', 'Spotify AB'),
+        win('code.exe', 'Microsoft Corporation'),
+        win('code.exe', 'Someone Else'),
+        { ...win('x.exe'), kind: 'APP' as const, value: 'com.spotify.client' },
+        { ...win('x.exe'), kind: 'DOMAIN' as const, value: 'youtube.com', label: undefined },
+      ];
+      // Off (the start): nothing stored, no mismatch for a personal laptop.
+      await report(agent.deviceToken, { status: WIN_STATUS, attempts });
+      expect(await h.db.blockedAttempt.count()).toBe(0);
+
+      await patchModes({ ownMode: 'LEARN' });
+      const res = await report(agent.deviceToken, { status: WIN_STATUS, attempts });
+      expect(res.statusCode, res.body).toBe(200);
+      // spotify.exe, code.exe (both publishers on one row) and youtube.com; a Mac app id from
+      // a Windows laptop is dropped.
+      expect(await h.db.blockedAttempt.count()).toBe(3);
+      const groups = z
+        .array(BlockedAttemptGroupSchema)
+        .parse(
+          (await call('GET', '/api/v1/blocked-attempts', owner)).json<{ data: unknown }>().data,
+        );
+      expect(groups.find((g) => g.value === 'spotify.exe')).toMatchObject({
+        kind: 'WIN_APP',
+        label: 'spotify',
+        publisher: 'Spotify AB',
+        allowed: false,
+      });
+      expect(groups.find((g) => g.value === 'youtube.com')).toMatchObject({ kind: 'DOMAIN' });
+      expect(h.events.alertsCreated).toHaveLength(0);
+
+      const devices = z.array(DeviceViewSchema).parse(
+        (await call('GET', `/api/v1/employees/${agent.userId}/devices`, owner)).json<{
+          data: unknown;
+        }>().data,
+      );
+      expect(devices[0]).toMatchObject({ restrictionScope: 'OWN', restrictionState: 'ENFORCING' });
+      expect((await settings()).ownDevices).toEqual({
+        total: 1,
+        enforcing: 1,
+        logOnly: 0,
+        paused: 0,
+        off: 0,
+        unknown: 0,
+      });
+    });
+
+    it('a Windows program counts as allowed only with the listed publisher', async () => {
+      await patchModes({ ownMode: 'LEARN' });
+      const agent = await employeeWithAgent({ deviceMode: 'PERSONAL', os: 'windows' });
+      const now = h.clock.now().toISOString();
+      const attempt = (day: string, publisher?: string) => ({
+        day,
+        kind: 'WIN_APP' as const,
+        value: 'code.exe',
+        label: 'Code',
+        ...(publisher ? { publisher } : {}),
+        blocked: false,
+        count: 1,
+        firstAt: now,
+        lastAt: now,
+      });
+      await report(agent.deviceToken, {
+        status: { ...WIN_STATUS, state: 'LEARN' },
+        attempts: [attempt('2026-10-17', 'Someone Else')],
+      });
+      let groups = z
+        .array(BlockedAttemptGroupSchema)
+        .parse(
+          (await call('GET', '/api/v1/blocked-attempts', owner)).json<{ data: unknown }>().data,
+        );
+      expect(groups.find((g) => g.value === 'code.exe')).toMatchObject({
+        publisher: 'Someone Else',
+        allowed: false,
+      });
+      // The owner drops the publisher check: now allowed.
+      const code = await h.db.allowlistEntry.findFirstOrThrow({ where: { value: 'code.exe' } });
+      await call('PATCH', `/api/v1/allowlist/${code.id}`, owner, { publisher: null });
+      groups = z
+        .array(BlockedAttemptGroupSchema)
+        .parse(
+          (await call('GET', '/api/v1/blocked-attempts', owner)).json<{ data: unknown }>().data,
+        );
+      expect(groups.find((g) => g.value === 'code.exe')?.allowed).toBe(true);
+    });
+
+    it('an agent closed during a work session alerts the owner', async () => {
+      await patchModes({ ownMode: 'ENFORCE' });
+      const agent = await employeeWithAgent({
+        deviceMode: 'PERSONAL',
+        os: 'windows',
+        name: 'Priya Patel',
+        email: 'priya@example.com',
+      });
+      const res = await report(agent.deviceToken, {
+        status: { ...WIN_STATUS, state: 'PAUSED' },
+        tamper: [
+          {
+            localId: randomUUID(),
+            kind: 'AGENT_CLOSED',
+            at: h.clock.now().toISOString(),
+            detail: 'Quit from the tray',
+          },
+        ],
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(h.events.alertsCreated).toHaveLength(1);
+      expect(h.events.alertsCreated[0]?.alert).toMatchObject({
+        kind: 'TAMPER',
+        tamperKind: 'AGENT_CLOSED',
+        employeeName: 'Priya Patel',
+        message: 'Quit from the tray',
+        notified: true,
+      });
+    });
+
+    it('never logs Windows program names', async () => {
+      h = await createHarness({ captureLogs: true });
+      owner = await h.ownerToken();
+      await patchModes({ ownMode: 'LEARN' });
+      const agent = await employeeWithAgent({ deviceMode: 'PERSONAL', os: 'windows' });
+      const now = h.clock.now().toISOString();
+      await report(agent.deviceToken, {
+        status: WIN_STATUS,
+        attempts: [
+          {
+            day: '2026-10-18',
+            kind: 'WIN_APP',
+            value: 'secretgame.exe',
+            label: 'SecretGame',
+            publisher: 'Secret Studio',
+            blocked: true,
+            count: 1,
+            firstAt: now,
+            lastAt: now,
+          },
+        ],
+      });
+      expect(await h.db.blockedAttempt.count()).toBe(1);
+      await call('GET', '/api/v1/blocked-attempts', owner);
+      const logs = h.logs.join('\n');
+      expect(logs).not.toContain('secretgame');
+      expect(logs).not.toContain('Secret Studio');
     });
   });
 

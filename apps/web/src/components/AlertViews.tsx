@@ -55,7 +55,7 @@ const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 export const ALERT_KIND_BADGE: Record<AlertKind, string> = {
   IDLE: 'Idle',
   SECURITY: 'Security',
-  TAMPER: 'Company MacBook',
+  TAMPER: 'Restricted mode',
 };
 
 function alertDetail(alert: Alert): string {
@@ -156,7 +156,7 @@ export function SoundPanel() {
       {sound.state === 'on' ? (
         <>
           <p className="text-sm text-gray-700">
-            On. This page beeps when an idle, security or company MacBook alert comes in, while it
+            On. This page beeps when an idle, security or restricted mode alert comes in, while it
             is open (and the phone is unlocked).
           </p>
           <div className="flex flex-wrap gap-2">

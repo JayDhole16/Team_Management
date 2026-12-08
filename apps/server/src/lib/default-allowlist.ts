@@ -64,3 +64,30 @@ export const DEFAULT_ALLOWED_DOMAINS: readonly { value: string; label: string }[
   { value: 'crl.apple.com', label: 'Apple certificate checks' },
   { value: 'valid.apple.com', label: 'Apple certificate checks' },
 ];
+
+/**
+ * Starting Windows programs for employees' own laptops (Phase 10b), the Windows versions of the
+ * Mac apps above. Added once per install by the seed. The publisher (who signed the program) was
+ * read on a real Windows 11 laptop for the ones that have it (2026-12-08). Store apps such as
+ * WhatsApp carry no signature on the program file, and the rest could not be checked there, so
+ * they have none: any program with that file name passes until the owner adds the publisher
+ * (docs/MANUAL_TASKS.md, Phase 10b). Antigravity is left out, as on the Mac list.
+ */
+export const DEFAULT_ALLOWED_WINDOWS_APPS: readonly {
+  value: string;
+  label: string;
+  publisher: string | null;
+}[] = [
+  { value: 'code.exe', label: 'Visual Studio Code', publisher: 'Microsoft Corporation' },
+  { value: 'docker desktop.exe', label: 'Docker Desktop', publisher: 'Docker Inc' },
+  { value: 'windowsterminal.exe', label: 'Windows Terminal', publisher: 'Microsoft Corporation' },
+  { value: 'chrome.exe', label: 'Google Chrome', publisher: 'Google LLC' },
+  { value: 'excel.exe', label: 'Microsoft Excel', publisher: 'Microsoft Corporation' },
+  { value: 'powerpnt.exe', label: 'Microsoft PowerPoint', publisher: 'Microsoft Corporation' },
+  { value: 'whatsapp.root.exe', label: 'WhatsApp', publisher: null },
+  { value: 'mongodbcompass.exe', label: 'MongoDB Compass', publisher: null },
+  { value: 'canva.exe', label: 'Canva', publisher: null },
+  { value: 'githubdesktop.exe', label: 'GitHub Desktop', publisher: null },
+  { value: 'chatgpt.exe', label: 'ChatGPT', publisher: null },
+  { value: 'claude.exe', label: 'Claude', publisher: null },
+];

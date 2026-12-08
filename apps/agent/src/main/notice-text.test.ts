@@ -6,7 +6,7 @@ describe('restricted mode notices', () => {
     const n = appNotice('Spotify', 30, 1_000);
     expect(n).toEqual({
       title: 'Spotify will close',
-      body: 'Spotify is not allowed on this company MacBook. Save your work now.',
+      body: 'Spotify is not allowed during work sessions. Save your work now.',
       closesAt: 31_000,
     });
     expect(noticeMs(n, 1_000)).toBe(33_000);

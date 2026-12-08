@@ -5,13 +5,16 @@ import {
   type RestrictionStatus,
 } from '@lk/shared';
 import { z } from 'zod';
-import { AppGuard, appVerdict, type CloseReason, type GuardApp } from './app-guard';
+import { AppGuard, type AppJudge, type CloseReason, type GuardRules } from './app-guard';
+import type { AppSource } from './app-source';
 import { decideRestriction, type RestrictionDecision } from './decide';
 import type { RestrictionView } from '../shared/ipc-contract';
 import type { MachineSetup } from './machine';
 import { parseScutilProxy, proxyPointsAt } from './mac-parse';
 import type { EnforcementOs } from './os';
 import type { RestrictionOutbox } from './outbox';
+import type { OwnProxy } from './own-proxy';
+import { ProxyRefusedError } from './system-proxy';
 import type { FilterProxy, ProxyJudge, ProxyStart } from './proxy';
 import { SiteRules } from './site-rules';
 import { ProxyWatch } from './tamper';
@@ -47,10 +50,16 @@ export interface ControllerDeps {
   /** The macOS account the agent runs as. */
   agentUser: string;
   readMachine: () => MachineSetup;
-  /** Null off macOS. */
+  /** Company MacBook checks (scutil, the account on screen). Null off a real Mac. */
   os: EnforcementOs | null;
-  /** The agent's own .app (always allowed). */
-  agentBundle: string | null;
+  /** The running apps and how to close one. Null where apps are not checked. */
+  apps: AppSource | null;
+  /** Which apps are allowed: bundle ids (macOS) or program files (Windows). */
+  judge: AppJudge;
+  /** Own laptop: the computer's proxy settings (Phase 10b). Null where it is never changed. */
+  ownProxy: OwnProxy | null;
+  /** Own laptop: never change the system proxy or close apps here (dev build, rule 6). */
+  ownSystemLocked: boolean;
   /** The Leaders Key server and dashboard hosts (always allowed). */
   alwaysHosts: string[];
   outbox: RestrictionOutbox;
@@ -72,15 +81,16 @@ const SITE_COUNT_GAP_MS = 60_000;
  *  SITE_NOTICE_HOST_GAP_MS (a refused page keeps retrying in the background). */
 const SITE_NOTICE_GAP_MS = 30_000;
 const SITE_NOTICE_HOST_GAP_MS = 10 * 60_000;
-/** Info.plist answers are re-read after this long. */
-const BUNDLE_INFO_TTL_MS = 10 * 60_000;
 /** A taken port is tried again this often. */
 const PORT_RETRY_MS = 10_000;
+/** Own laptop: after the proxy could not be set, it is tried again this often. */
+const OWN_SET_RETRY_MS = 60_000;
 
 /**
- * Restricted mode on a company MacBook (PRD A-6, A-7), with its own timers so a slow camera
- * check or an offline server never delays it. It runs from the cached rules at app start,
- * before sign-in. Nothing is restricted unless decideRestriction says so (CLAUDE.md rule 5).
+ * Restricted mode (PRD A-6, A-7) on a company MacBook or, from Phase 10b, an employee's own
+ * Windows or Mac laptop, with its own timers so a slow camera check or an offline server never
+ * delays it. It runs from the cached rules at app start, before sign-in. Nothing is restricted
+ * unless decideRestriction says so (CLAUDE.md rule 5).
  */
 export class RestrictionController {
   private cache: Cache;
@@ -95,10 +105,14 @@ export class RestrictionController {
   private proxyOk: boolean | null = null;
   private readonly watch: ProxyWatch;
   private readonly guard: AppGuard;
-  private readonly bundleInfo = new Map<
-    string,
-    { at: number; bundleId: string | null; backgroundOnly: boolean }
-  >();
+  /** Own laptop: PROXY_NOT_SET was sent this session; when to try setting the proxy again. */
+  private notSetReported = false;
+  private nextOwnTry = 0;
+  /** Own laptop: setting the proxy again after PROXY_CHANGED failed; tried at every check. */
+  private reapplyPending = false;
+  /** Own laptop on a Mac: the employee's account is the one on screen. The proxy is the whole
+   *  Mac's, so it is put back while someone else uses the Mac (fast user switching). */
+  private ownOnScreen = true;
   private readonly siteCountedAt = new Map<string, number>();
   private readonly siteNoticeAt = new Map<string, number>();
   private lastSiteNotice = 0;
@@ -121,21 +135,27 @@ export class RestrictionController {
     this.rules = this.buildRules();
     this.appSet = new Set(this.cache.policy?.apps ?? []);
     this.watch = new ProxyWatch(deps.now().getTime());
-    this.guard = new AppGuard(deps.agentBundle);
+    this.guard = new AppGuard(deps.judge);
   }
 
   view(): RestrictionView {
-    return { state: this.decision.state, filterOn: this.decision.proxy };
+    return {
+      state: this.decision.state,
+      filterOn: this.decision.proxy,
+      scope: this.decision.scope,
+    };
   }
 
   status(): RestrictionStatus {
+    const scope = this.decision.scope;
     return {
       platform: this.deps.platform === 'macos' ? 'macos' : 'windows',
       companySetup: this.machine.companySetup,
       userListed: this.decision.userListed,
-      dryRun: this.machine.dryRun,
+      dryRun: scope === 'OWN' ? this.deps.ownSystemLocked : this.machine.dryRun,
       state: this.decision.state,
       proxyOk: this.decision.proxy ? this.proxyOk : null,
+      ...(scope ? { scope } : {}),
     };
   }
 
@@ -144,11 +164,14 @@ export class RestrictionController {
     return () => this.listeners.delete(listener);
   }
 
-  /** At app start. Off macOS there is nothing to run: the status is still reported. */
+  /** At app start. On another OS there is nothing to run: the status is still reported. */
   async start(): Promise<void> {
-    if (this.deps.platform !== 'macos') return;
+    if (this.deps.platform === 'other') return;
     this.stopped = false;
+    await this.recoverOwnProxy();
+    if (this.stopped) return;
     await this.evaluate();
+    if (this.stopped) return;
     this.cancel.push(this.deps.scheduler.every(EVALUATE_MS, () => void this.evaluate()));
     this.cancel.push(this.deps.scheduler.every(GUARD_MS, () => void this.guardTick()));
   }
@@ -159,16 +182,38 @@ export class RestrictionController {
     this.cancel = [];
     // A check under way could start the filter again after this: wait for it first.
     await this.evaluating;
+    // Own laptop: the previous proxy settings come back before the filter stops.
+    await this.turnOffOwn();
     await this.stopProxy();
+  }
+
+  /**
+   * The agent is quitting. On an own laptop during a work session the owner is told
+   * (AGENT_CLOSED; returns true then); the report is sent before stop() puts the proxy
+   * settings back.
+   */
+  quitting(): boolean {
+    const d = this.decision;
+    if (d.scope !== 'OWN' || !this.working || (!d.log && !d.block)) return false;
+    this.deps.outbox.addTamper('AGENT_CLOSED', 'The agent was quit during a work session');
+    this.deps.ownProxy?.markClosedReported();
+    return true;
+  }
+
+  /** The computer's proxy settings may point at the filter (own laptop): stop() puts them back. */
+  ownSettingsInUse(): boolean {
+    return this.deps.ownProxy?.active ?? false;
   }
 
   /** A work session started (true) or ended, paused or was signed out (false). */
   setWorking(on: boolean): void {
     if (this.working === on) return;
     this.working = on;
+    if (on) this.nextOwnTry = 0;
+    else this.notSetReported = false;
     this.updateDecision();
     // The website filter reads the decision on every connection; apps follow at the next check.
-    if (this.deps.platform === 'macos') void this.evaluate();
+    if (this.deps.platform !== 'other') void this.evaluate();
   }
 
   /** The Mac woke from sleep: the network (and its proxy settings) come back in a moment. */
@@ -185,7 +230,7 @@ export class RestrictionController {
     this.rules = this.buildRules();
     this.appSet = new Set(policy?.apps ?? []);
     this.updateDecision();
-    if (this.deps.platform === 'macos') void this.evaluate();
+    if (this.deps.platform !== 'other') void this.evaluate();
   }
 
   /** For AgentCore's sync: what to send now, or null. */
@@ -228,8 +273,12 @@ export class RestrictionController {
       if (this.stopped) return;
       this.machine = this.deps.readMachine();
       this.checkSetupRemoved();
+      this.ownOnScreen = await this.checkOwnOnScreen();
       this.updateDecision();
+      // Own laptop: the computer's proxy points at the filter only while the filter listens.
+      if (!this.decision.systemProxy) await this.turnOffOwn();
       await this.runProxy();
+      if (this.decision.systemProxy) await this.turnOnOwn();
       await this.checkProxySettings();
     } catch (err) {
       this.log('restricted mode check failed', { name: (err as Error | undefined)?.name });
@@ -244,7 +293,8 @@ export class RestrictionController {
       markerUser: this.machine.user,
       agentUser: this.deps.agentUser,
       dryRun: this.machine.dryRun,
-      working: this.working,
+      working: this.working && this.ownOnScreen,
+      ownSystemLocked: this.deps.ownSystemLocked,
     });
   }
 
@@ -257,9 +307,34 @@ export class RestrictionController {
       this.saveCache({ ...this.cache, setupSeen: true });
     }
     const after = this.view();
-    if (before.state !== after.state || before.filterOn !== after.filterOn) {
-      this.log('restricted mode', { state: after.state, filter: after.filterOn });
+    if (
+      before.state !== after.state ||
+      before.filterOn !== after.filterOn ||
+      before.scope !== after.scope
+    ) {
+      this.log('restricted mode', {
+        state: after.state,
+        filter: after.filterOn,
+        scope: after.scope,
+      });
       for (const l of this.listeners) l(after);
+    }
+  }
+
+  /** Own laptop on a Mac: is the employee's account on screen? (Elsewhere, and on a company
+   *  MacBook, where the root helper handles it: always true.) */
+  private async checkOwnOnScreen(): Promise<boolean> {
+    const os = this.deps.os;
+    const company =
+      this.machine.companySetup &&
+      this.machine.user !== null &&
+      this.machine.user === this.deps.agentUser;
+    if (this.deps.platform !== 'macos' || !os || company) return true;
+    try {
+      const user = await os.consoleUser();
+      return user === null || user === this.deps.agentUser;
+    } catch {
+      return true;
     }
   }
 
@@ -272,7 +347,11 @@ export class RestrictionController {
   }
 
   private async runProxy(): Promise<void> {
-    if (!this.decision.proxy) {
+    const own = this.deps.ownProxy;
+    // Own laptop: while the computer's proxy still points here (putting it back failed and is
+    // tried again at the next check), the filter keeps running. The decision then neither logs
+    // nor blocks, so it lets everything through and the laptop keeps its internet.
+    if (!this.decision.proxy && !own?.active) {
       await this.stopProxy();
       return;
     }
@@ -281,17 +360,22 @@ export class RestrictionController {
       this.proxyPort = this.machine.port;
       this.proxy = this.deps.createProxy(this.machine.port, { allow: (h) => this.judgeSite(h) });
     }
-    if (this.proxy.listening) return;
+    if (!this.proxy.listening) await this.startProxy(this.proxy);
+    // Not listening (port taken, error): an own laptop's proxy must not point at it.
+    if (!this.proxy.listening && own?.active) await this.turnOffOwn();
+  }
+
+  private async startProxy(proxy: FilterProxy): Promise<void> {
     const now = this.deps.now().getTime();
     if (now - this.lastPortTry < PORT_RETRY_MS && this.lastPortTry !== 0) return;
     this.lastPortTry = now;
-    const result: ProxyStart = await this.proxy.start();
+    const result: ProxyStart = await proxy.start();
     if (result === 'listening') {
       this.portTakenReported = false;
       this.lastPortTry = 0;
       return;
     }
-    // Another program answers on our port: the Mac's traffic goes to it instead.
+    // Another program answers on our port: the computer's traffic goes to it instead.
     if (result === 'port-taken' && this.decision.watchTamper && !this.portTakenReported) {
       this.portTakenReported = true;
       this.deps.outbox.addTamper('PROXY_PORT_TAKEN');
@@ -305,9 +389,111 @@ export class RestrictionController {
     if (proxy) await proxy.stop();
   }
 
+  // --- own laptop: the computer's proxy settings (Phase 10b) ------------------------------
+
+  /** At start: settings left by an agent that stopped during a session are put back. */
+  private async recoverOwnProxy(): Promise<void> {
+    const own = this.deps.ownProxy;
+    if (!own) return;
+    try {
+      const closedAt = await own.recover();
+      if (closedAt) {
+        // The event time is kept within the report queue's window; the text has the real one.
+        this.deps.outbox.addTamper(
+          'AGENT_CLOSED',
+          `The agent stopped unexpectedly during a work session (last seen ${istText(closedAt)})`,
+          closedAt,
+        );
+      }
+    } catch (err) {
+      this.log('proxy recovery failed', { name: (err as Error | undefined)?.name });
+    }
+  }
+
+  private async turnOnOwn(): Promise<void> {
+    const own = this.deps.ownProxy;
+    if (!own || own.applied || !this.proxy?.listening) return;
+    const now = this.deps.now().getTime();
+    if (now < this.nextOwnTry) return;
+    try {
+      await own.turnOn(this.machine.port);
+      this.nextOwnTry = 0;
+      this.reapplyPending = false;
+      this.watch.reset(now);
+      this.log('own laptop proxy set');
+    } catch (err) {
+      this.nextOwnTry = now + OWN_SET_RETRY_MS;
+      this.watch.reset(now);
+      this.log('own laptop proxy could not be set', {
+        name: (err as Error | undefined)?.name,
+        refused: err instanceof ProxyRefusedError,
+      });
+      if (!this.notSetReported) {
+        this.notSetReported = true;
+        this.deps.outbox.addTamper('PROXY_NOT_SET');
+      }
+    }
+  }
+
+  private async turnOffOwn(): Promise<void> {
+    const own = this.deps.ownProxy;
+    if (!own?.active) return;
+    try {
+      await own.turnOff();
+      this.log('own laptop proxy put back');
+    } catch (err) {
+      // Tried again at the next check; a crash or quit leaves it to the helper or watchdog.
+      this.log('own laptop proxy could not be put back', {
+        name: (err as Error | undefined)?.name,
+      });
+    }
+  }
+
+  private async checkOwnProxy(now: number): Promise<void> {
+    this.wasOnScreen = false;
+    const own = this.deps.ownProxy;
+    if (!this.decision.systemProxy || !own?.applied) {
+      // Wanted but not set (refused, port taken): the filter is not used.
+      this.proxyOk = this.decision.systemProxy ? false : null;
+      this.reapplyPending = false;
+      this.watch.reset(now);
+      return;
+    }
+    await own.alive();
+    const inUse = await own.inUse();
+    if (inUse === null) {
+      this.proxyOk = null;
+      return;
+    }
+    this.proxyOk = inUse && (this.proxy?.listening ?? false);
+    if (inUse) this.reapplyPending = false;
+    if (!this.decision.watchTamper) {
+      this.watch.reset(now);
+      return;
+    }
+    // Reported once per change; setting it again is tried at every check until it works.
+    if (this.watch.observe(inUse, now)) {
+      this.deps.outbox.addTamper('PROXY_CHANGED');
+      this.reapplyPending = true;
+    }
+    if (!this.reapplyPending) return;
+    try {
+      await own.reapply();
+      this.reapplyPending = false;
+    } catch (err) {
+      this.log('own laptop proxy could not be set again', {
+        name: (err as Error | undefined)?.name,
+      });
+    }
+  }
+
   private async checkProxySettings(): Promise<void> {
     const os = this.deps.os;
     const now = this.deps.now().getTime();
+    if (this.decision.scope === 'OWN') {
+      await this.checkOwnProxy(now);
+      return;
+    }
     if (!this.decision.proxy || !os) {
       this.proxyOk = null;
       this.wasOnScreen = false;
@@ -375,11 +561,18 @@ export class RestrictionController {
   // --- every 3 s: apps --------------------------------------------------------------------
 
   async guardTick(): Promise<void> {
-    const os = this.deps.os;
-    if (!os || this.guarding) return;
-    const rulesNow = () => {
+    const source = this.deps.apps;
+    if (!source || this.guarding || this.stopped) return;
+    const rulesNow = (): GuardRules => {
       const d = this.decision;
-      return { log: d.log, block: d.block, apps: this.appSet };
+      // Own laptop, development build: apps are compared and logged, never closed.
+      const block = d.block && !(d.scope === 'OWN' && this.deps.ownSystemLocked);
+      return {
+        log: d.log,
+        block,
+        apps: this.appSet,
+        windowsApps: this.cache.policy?.windowsApps ?? [],
+      };
     };
     const now = this.deps.now().getTime();
     if (!rulesNow().log && !rulesNow().block) {
@@ -388,15 +581,16 @@ export class RestrictionController {
     }
     this.guarding = true;
     try {
-      const apps = await this.runningApps(os, now);
-      // Read the rules again: the work session may have ended while ps was running.
+      const apps = await source.list(now);
+      // Read the rules again: the work session may have ended while the list was read.
       for (const action of this.guard.tick(apps, rulesNow(), now)) {
         switch (action.type) {
           case 'attempt':
             this.deps.outbox.countAttempt({
-              kind: 'APP',
+              kind: this.deps.platform === 'windows' ? 'WIN_APP' : 'APP',
               value: action.value,
               label: action.label,
+              ...(action.publisher ? { publisher: action.publisher } : {}),
               blocked: action.blocked,
             });
             break;
@@ -410,7 +604,8 @@ export class RestrictionController {
             this.deps.notices.appWillClose(action.label, action.seconds, action.reason);
             break;
           case 'signal':
-            for (const pid of action.pids) os.signal(pid, action.signal);
+            // Never while nothing is blocked any more (the session ended during the check).
+            if (rulesNow().block) await source.close(action.pids, action.signal);
             break;
           case 'not-closed':
             this.deps.outbox.addTamper('APP_NOT_CLOSED', action.label);
@@ -422,48 +617,6 @@ export class RestrictionController {
     } finally {
       this.guarding = false;
     }
-  }
-
-  private async runningApps(os: EnforcementOs, now: number): Promise<GuardApp[]> {
-    const byBundle = new Map<string, { pids: number[]; proxyFlags: boolean }>();
-    for (const p of await os.appProcesses()) {
-      const entry = byBundle.get(p.bundlePath) ?? { pids: [], proxyFlags: false };
-      entry.pids.push(p.pid);
-      if (p.proxyFlags) entry.proxyFlags = true;
-      byBundle.set(p.bundlePath, entry);
-    }
-    const apps: GuardApp[] = [];
-    for (const [bundlePath, { pids, proxyFlags }] of byBundle) {
-      const bare: GuardApp = {
-        bundlePath,
-        pids,
-        bundleId: null,
-        backgroundOnly: false,
-        proxyFlags,
-      };
-      // macOS itself and the agent need no Info.plist read.
-      if (appVerdict(bare, this.appSet, this.deps.agentBundle).kind === 'essential') {
-        apps.push(bare);
-        continue;
-      }
-      let info = this.bundleInfo.get(bundlePath);
-      if (!info || now - info.at >= BUNDLE_INFO_TTL_MS) {
-        try {
-          info = { at: now, ...(await os.bundleInfo(bundlePath)) };
-          this.bundleInfo.set(bundlePath, info);
-        } catch {
-          // plutil gave no answer (timeout): keep an older answer, or decide nothing this time.
-          // Never treat it as "no bundle id", which would close an allowed app.
-          if (!info) {
-            apps.push({ ...bare, infoUnknown: true });
-            continue;
-          }
-        }
-      }
-      apps.push({ ...bare, bundleId: info.bundleId, backgroundOnly: info.backgroundOnly });
-    }
-    if (this.bundleInfo.size > 1000) this.bundleInfo.clear();
-    return apps;
   }
 
   private saveCache(next: Cache): void {
@@ -480,4 +633,13 @@ export class RestrictionController {
   private log(message: string, meta?: Record<string, unknown>): void {
     this.deps.log?.(message, meta);
   }
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "9 Dec 18:05 IST", in plain ASCII (the owner reads it in the alert). */
+export function istText(at: Date): string {
+  const ist = new Date(at.getTime() + 330 * 60_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${ist.getUTCDate()} ${MONTHS[ist.getUTCMonth()] ?? ''} ${pad(ist.getUTCHours())}:${pad(ist.getUTCMinutes())} IST`;
 }
