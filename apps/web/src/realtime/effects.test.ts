@@ -116,11 +116,63 @@ describe('employee realtime effects', () => {
   });
 });
 
+describe('sub-admin realtime effects (Phase 13)', () => {
+  it('an idle alert in their department beeps and links to Team alerts, not the owner page', () => {
+    const fx = employeeEffects({
+      event: 'idle:alert',
+      payload: { alertId: ID, userId: ID, name: 'Rahul Sharma', reason: 'NO_FACE', at: AT },
+    });
+    expect(fx.beep).toBe(true);
+    expect(fx.toast).toMatchObject({
+      title: 'Idle alert',
+      body: 'Rahul Sharma: nobody at the camera',
+      sticky: true,
+      link: { to: '/me/team/alerts' },
+    });
+    expect(fx.invalidate).toEqual(['team-live', 'team-alerts', 'team-alerts-open']);
+  });
+
+  it('a restricted mode alert links to Team alerts (sub-admins have no Access rules page)', () => {
+    const fx = employeeEffects({
+      event: 'tamper:alert',
+      payload: { alertId: ID, userId: ID, name: 'Neha', tamperKind: 'PROXY_CHANGED', at: AT },
+    });
+    expect(fx.beep).toBe(true);
+    expect(fx.toast?.link).toEqual({ to: '/me/team/alerts', label: 'Open team alerts' });
+    expect(fx.invalidate).not.toContain('restriction');
+  });
+
+  it('live status, acknowledgements and quiet alerts refresh the team pages without a toast', () => {
+    const status = employeeEffects({
+      event: 'status:changed',
+      payload: { userId: ID, status: 'WORKING', agentRunning: true, at: AT },
+    });
+    expect(status).toEqual({ invalidate: ['team-live'], toast: null, beep: false });
+    expect(employeeEffects({ event: 'alert:acked', payload: { at: AT } }).invalidate).toEqual([
+      'team-alerts',
+      'team-alerts-open',
+    ]);
+    const stored = employeeEffects({ event: 'alert:stored', payload: { alertId: ID, at: AT } });
+    expect(stored.toast).toBeNull();
+    expect(stored.invalidate).toContain('team-live');
+  });
+
+  it('a grant or revoke refreshes the menu and every team page', () => {
+    const fx = employeeEffects({ event: 'team:access-changed', payload: { at: AT } });
+    expect(fx.invalidate).toEqual(
+      expect.arrayContaining(['team-access', 'team-live', 'team-alerts', 'team-members']),
+    );
+    expect(fx.toast).toBeNull();
+  });
+});
+
 describe('after a reconnect', () => {
   it('refreshes what events would have changed', () => {
     expect(reconnectKeys('OWNER')).toEqual(
       expect.arrayContaining(['live', 'alerts', 'alerts-open', 'updates-unread']),
     );
-    expect(reconnectKeys('EMPLOYEE')).toEqual(['my-tasks', 'my-today', 'my-hours']);
+    expect(reconnectKeys('EMPLOYEE')).toEqual(
+      expect.arrayContaining(['my-tasks', 'my-today', 'my-hours', 'team-access', 'team-alerts']),
+    );
   });
 });

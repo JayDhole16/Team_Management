@@ -1,0 +1,36 @@
+import { Link } from 'react-router';
+import { useUser } from '../../auth/AuthProvider';
+import { Card, PageHeader } from '../../components/ui';
+import { EMPLOYEE_LOGOUT_WARNING } from '../../layouts/EmployeeLayout';
+import { LogoutButton } from '../../layouts/AppShell';
+
+/** A sub-admin's phone tab "More" (Phase 13): the pages the Team tab pushed out of the bar. */
+export function EmployeeMorePage() {
+  const user = useUser();
+  return (
+    <div className="space-y-4">
+      <PageHeader title="More" />
+      <Card>
+        <p className="font-medium">{user.name}</p>
+        <p className="text-sm text-gray-600">{user.email}</p>
+      </Card>
+      {[
+        { to: '/me/hours', label: 'My hours' },
+        { to: '/me/profile', label: 'Profile' },
+        { to: '/me/team/alerts', label: 'Team alerts' },
+        { to: '/me/team/hours', label: 'Team hours' },
+      ].map((item) => (
+        <Link
+          key={item.to}
+          to={item.to}
+          className="flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm"
+        >
+          {item.label}
+        </Link>
+      ))}
+      <div className="md:hidden">
+        <LogoutButton warning={EMPLOYEE_LOGOUT_WARNING} />
+      </div>
+    </div>
+  );
+}

@@ -7,8 +7,9 @@ import { istMonthRange, istMonthString, monthTotals, todayTotals, type HoursInpu
 import { toWorkSession } from './mappers';
 
 /**
- * Owner: any employee (userId required). Employee: only themselves. Enforced here, on the
- * server, not just in the UI.
+ * Owner: any employee (userId required). Employee: themselves, and (Phase 13) a sub-admin also
+ * the active employees of their departments; anyone else is 404 for a sub-admin and 403 for
+ * other employees. Enforced here, on the server, not just in the UI.
  */
 async function resolveTarget(
   ctx: ServiceContext,
@@ -16,8 +17,12 @@ async function resolveTarget(
   userId: string | undefined,
 ): Promise<string> {
   if (viewer.role === 'EMPLOYEE') {
-    if (userId !== undefined && userId !== viewer.id) throw forbidden();
-    return viewer.id;
+    if (userId === undefined || userId === viewer.id) return viewer.id;
+    const managed = await ctx.data.repos.departments.managedBy(viewer.id);
+    if (managed.length === 0) throw forbidden();
+    const ids = managed.map((m) => m.department.id);
+    if (!(await ctx.data.repos.users.findTeamMember(ids, userId))) throw notFound('Employee');
+    return userId;
   }
   if (!userId) throw badRequest('userId is required', 'USER_ID_REQUIRED');
   const user = await ctx.data.repos.users.findById(userId);

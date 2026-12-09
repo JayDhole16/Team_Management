@@ -6,6 +6,7 @@ export * from './schemas/auth';
 export * from './schemas/codes';
 export * from './schemas/common';
 export * from './schemas/consent';
+export * from './schemas/departments';
 export * from './schemas/employees';
 export * from './schemas/face';
 export * from './schemas/health';

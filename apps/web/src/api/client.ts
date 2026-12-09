@@ -5,7 +5,7 @@ import { ApiError, networkError, parseEnvelope } from './errors';
 
 export { ApiError } from './errors';
 
-export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 export interface ApiRequestOptions {
   /** JSON request body. */
@@ -100,6 +100,13 @@ export const apiPatch = <T extends z.ZodType>(
   body: unknown,
   options?: Opts,
 ) => apiRequest('PATCH', path, schema, { ...options, body });
+
+export const apiPut = <T extends z.ZodType>(
+  path: string,
+  schema: T,
+  body: unknown,
+  options?: Opts,
+) => apiRequest('PUT', path, schema, { ...options, body });
 
 export const apiDelete = <T extends z.ZodType>(path: string, schema: T, options?: Opts) =>
   apiRequest('DELETE', path, schema, options);

@@ -7,6 +7,7 @@ import {
   DEFAULT_ALLOWED_DOMAINS,
   DEFAULT_ALLOWED_WINDOWS_APPS,
 } from '../lib/default-allowlist';
+import { seedDepartments } from './department.service';
 import { DEFAULT_JOB_ROLES } from './job-role.service';
 
 export interface SeedInput {
@@ -17,6 +18,8 @@ export interface SeedInput {
 
 export interface SeedResult {
   jobRoles: number;
+  /** Phase 13: the starting departments with their job roles, only when there is none yet. */
+  departments: 'created' | 'exists';
   /** Restricted mode: settings and the starting allowlist, created only once, so entries the
    *  owner removed are never added back. */
   allowlist: 'created' | 'exists';
@@ -47,7 +50,12 @@ export async function runSeed(data: DataAccess, input: SeedInput, now: Date): Pr
   }
 
   for (const role of DEFAULT_JOB_ROLES) await data.repos.jobRoles.upsertByKey(role.key, role.label);
-  const base = { jobRoles: DEFAULT_JOB_ROLES.length, ...(await seedRestriction(data)) };
+  const departments = await data.transaction((repos) => seedDepartments(repos));
+  const base = {
+    jobRoles: DEFAULT_JOB_ROLES.length,
+    departments,
+    ...(await seedRestriction(data)),
+  };
 
   const existing = await data.repos.users.findByEmail(email.data);
   if (existing) {

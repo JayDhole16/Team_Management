@@ -27,12 +27,16 @@ export const EmployeeSchema = z.object({
   hasProfilePhoto: z.boolean(),
   createdAt: z.iso.datetime(),
   deactivatedAt: z.iso.datetime().nullable(),
+  /** Phase 13: the departments this employee is a sub-admin of (owner-only view). */
+  managedDepartmentIds: z.array(IdSchema),
 });
 export type Employee = z.infer<typeof EmployeeSchema>;
 
 export const EmployeeListQuerySchema = z
   .object({
     jobRoleId: IdSchema.optional(),
+    /** Phase 13: employees whose job role is in this department. */
+    departmentId: IdSchema.optional(),
     status: UserStatusSchema.optional(),
   })
   .strict();

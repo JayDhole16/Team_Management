@@ -24,6 +24,7 @@ const emp: Employee = {
   hasProfilePhoto: false,
   createdAt: '2026-10-18T10:00:00.000Z',
   deactivatedAt: null,
+  managedDepartmentIds: [],
 };
 
 const unchanged: SettingsForm = {

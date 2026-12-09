@@ -96,11 +96,28 @@ export function ownerEffects(e: OwnerEvent): RealtimeEffects {
   }
 }
 
+/** Phase 13: a sub-admin's team pages (the server sends team events only to sub-admins). */
+export const TEAM_ACCESS_KEY = ['team-access'] as const;
+export const TEAM_LIVE_KEY = ['team-live'] as const;
+export const TEAM_ALERTS_KEY = ['team-alerts'] as const;
+export const TEAM_OPEN_ALERTS_KEY = ['team-alerts-open'] as const;
+export const TEAM_MEMBERS_KEY = ['team-members'] as const;
+export const TEAM_ALERTS_PATH = '/me/team/alerts';
+
 /** After a reconnect: events may have been missed while the socket was down. */
 export function reconnectKeys(role: 'OWNER' | 'EMPLOYEE'): string[] {
   return role === 'OWNER'
     ? ['live', 'alerts', 'alerts-open', 'updates', 'updates-unread', 'tasks']
-    : ['my-tasks', 'my-today', 'my-hours'];
+    : [
+        'my-tasks',
+        'my-today',
+        'my-hours',
+        'team-access',
+        'team-live',
+        'team-alerts',
+        'team-alerts-open',
+        'team-members',
+      ];
 }
 
 export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
@@ -120,5 +137,39 @@ export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
     case 'session:changed':
       // Started or stopped in another tab or the desktop agent: refresh the timer at once.
       return none('my-today', 'my-hours');
+    // Phase 13: sub-admins only.
+    case 'team:access-changed':
+      // The owner granted or removed departments: the menu and every team page change.
+      return none('team-access', 'team-live', 'team-alerts', 'team-alerts-open', 'team-members');
+    case 'status:changed':
+      return none('team-live');
+    case 'idle:alert':
+      return {
+        invalidate: ['team-live', 'team-alerts', 'team-alerts-open'],
+        toast: {
+          title: 'Idle alert',
+          body: `${e.payload.name}: ${IDLE_REASON_LABELS[e.payload.reason]}`,
+          tone: 'alert',
+          link: { to: TEAM_ALERTS_PATH, label: 'Open team alerts' },
+          sticky: true,
+        },
+        beep: true,
+      };
+    case 'tamper:alert':
+      return {
+        invalidate: ['team-alerts', 'team-alerts-open'],
+        toast: {
+          title: 'Restricted mode alert',
+          body: `${e.payload.name}: ${TAMPER_KIND_LABELS[e.payload.tamperKind]}`,
+          tone: 'alert',
+          link: { to: TEAM_ALERTS_PATH, label: 'Open team alerts' },
+          sticky: true,
+        },
+        beep: true,
+      };
+    case 'alert:acked':
+      return none('team-alerts', 'team-alerts-open');
+    case 'alert:stored':
+      return none('team-alerts', 'team-alerts-open', 'team-live');
   }
 }

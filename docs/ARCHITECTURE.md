@@ -39,7 +39,9 @@ scripts/   (llm-eval.ts, mac-unblock.sh, backup.sh)
 
 ## 4. Data model (Prisma, simplified)
 - **users**: id, email (unique, case-insensitive), name, phone?, password_hash, role (OWNER|EMPLOYEE), status (ACTIVE|DEACTIVATED), job_role_id?, device_mode (COMPANY_MACBOOK|PERSONAL; owner-only field), idle_interval_min (default 20), face_template (encrypted bytes, nullable), face_model_version?, face_enrolled_at?, profile_photo (encrypted JPEG bytes, nullable; PRD Q13), profile_photo_at?, created_at, deactivated_at?
-- **job_roles**: id, key, label
+- **job_roles**: id, key, label, department_id? (Phase 13: an employee's department follows from their job role)
+- **departments** (Phase 13): id, name (unique, case-insensitive in the app), archived_at? (only when it has no job roles), created_at. Seeded once: Development (frontend, backend, AI, full-stack developer), Graphics (graphic designer), Editing (editor).
+- **department_managers** (Phase 13, sub-admins): user_id, department_id, granted_by, granted_at; PK (user_id, department_id). Removed when the employee is removed; an archived department's grants are kept but give no access.
 - **devices**: id, user_id, os, hostname, agent_version, mode, last_seen_at
 - **projects**: id, title, brief_original, summary_technical, created_by, created_at
 - **tasks**: id, project_id?, title, description_technical, description_original?, job_role_id?, assignee_id?, status (PENDING|IN_PROGRESS|COMPLETED|BLOCKED), priority (LOW|MEDIUM|HIGH), source (AI_BREAKDOWN|DIRECT), assigned_at, completed_at
@@ -109,8 +111,10 @@ Unknown `roleKey` -> null with `needsReview: true` set by the service.
 - register (public, rate-limited): POST claim { code } -> registration token; GET consent; POST complete { token, name, email, password, jobRoleId, phone?, consentVersion, faceTemplate }
 - codes (owner): POST invite { deviceMode, presetJobRoleId?, note? }, POST password-reset/:userId, POST face-rescan/:userId, GET (list), DELETE :id (revoke)
 - me: POST face-template { code, template } (re-scan with an owner-issued code)
-- employees (owner): list, get, GET :id/photo (profile photo), PATCH (job role, device mode, idle interval), POST :id/deactivate, POST :id/reactivate. No direct create: employees come from registration.
-- job-roles: GET, POST (owner)
+- employees (owner): list (?jobRoleId, ?departmentId, ?status), get, GET :id/photo (profile photo), PATCH (job role, device mode, idle interval), PUT :id/sub-admin { departmentIds } (Phase 13), POST :id/deactivate ("Remove employee"), POST :id/reactivate ("Bring back"). No direct create: employees come from registration.
+- job-roles: GET, POST (owner), PATCH :id { label?, departmentId? } (owner)
+- departments (owner, Phase 13): GET, POST { name }, PATCH :id { name?, archived? } (archive refused while active employees are in it)
+- team (Phase 13): GET /me/team (any employee: their departments, empty for most); sub-admins only (`'MANAGER'`): GET /team/members, /team/members/:id, /team/live, /team/alerts, /team/alerts/open-count, PATCH /team/alerts/:id/ack, POST /team/alerts/ack-all. Reports `GET hours?userId` also accept a sub-admin for employees of their departments.
 - ai: POST breakdown, translate-task, translate-update; GET health
 - projects / tasks: create, list, assign, update status; GET mine (employee); GET by-employee (owner)
 - sessions: POST start (idempotent; "Start day" / "Resume"), POST stop (break), POST end-day ("End day": ends the session and marks today finished), GET current
@@ -119,8 +123,9 @@ Unknown `roleKey` -> null with `needsReview: true` set by the service.
 - allowlist (owner): CRUD
 - updates: POST (employee), GET (owner), PATCH :id/read
 - alerts (owner): GET, PATCH :id/ack
-- push (owner): POST subscribe, DELETE unsubscribe
-- Socket.IO events: `status:changed`, `idle:alert`, `task:assigned`, `update:new`, `employee:registered`, `security:alert` (code abuse, duplicate face)
+- push (owner and sub-admins): POST subscribe, DELETE unsubscribe
+- Socket.IO events: `status:changed`, `idle:alert`, `task:assigned`, `update:new`, `employee:registered`, `security:alert` (code abuse, duplicate face), `team:access-changed` (Phase 13)
+- Socket.IO rooms: `owner`, `user:<id>`, and for sub-admins `dept:<departmentId>` per department plus `managers`. Live status and idle/restricted mode alerts go to `owner` and the employee's department room; security alerts to `owner` only; `alert:acked` to `owner` and `managers`. A grant, revoke or archive emits `team:access-changed`, which moves the user's open sockets to the new rooms at once.
 
 ## 9. Restricted mode (company MacBooks and, since Phase 10b, own laptops)
 - **Who decides:** the OWNER, when generating the invite code (device mode is a required field). The employee never chooses. The registration screen shows it read-only ("Device type: Company MacBook, set by the owner") with a confirm tick; the server ignores anything the employee sends for it.
@@ -138,12 +143,13 @@ Unknown `roleKey` -> null with `needsReview: true` set by the service.
 ## 10. Security and privacy
 - Passwords: argon2id. Web: short-lived access token + httpOnly refresh cookie. Agent: device token issued at login.
 - RBAC middleware on every route; tests prove employee access is limited to own data.
+- Sub-admins (Phase 13): route level `'MANAGER'` = an employee with a grant on a non-archived department, read from the database on every request, so a revoke or removal works at the next request. Every team query is filtered by those departments; anything outside answers 404 (same as "not found"), an employee without a grant gets 403. A sub-admin never sees, receives or acknowledges alerts about themselves; their acknowledgements are audited and shown to the owner ("Acknowledged by"); team alerts carry no face-match score or device id. Sub-admins never receive phone numbers, device mode, face data or the profile photo, and cannot change settings or add or remove employees.
 - Helmet, strict CORS, Zod validation, rate limits on login and /ai/*.
 - LLM output rendered as text only; model has no tools.
 - No images stored anywhere except one profile photo per employee (encrypted, owner-only, deleted on deactivation). Face templates encrypted at rest. Consent screen on agent first run.
 - Access codes: generated with crypto.randomBytes, 8 characters from an unambiguous alphabet (no 0/O/1/I/L), shown grouped (XXXX-XXXX), compared case-insensitively ignoring dashes. Stored only as a keyed hash. Single use. Failed claims are rate-limited (5 per IP per 15 min, plus a global cap that raises a `security:alert`). Every failure returns the same generic message.
 - Device mode and job-role changes are owner-only and written to audit_log.
-- Web Push uses VAPID keys from env (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT); subscriptions belong to the owner account only.
+- Web Push uses VAPID keys from env (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT); subscriptions belong to the owner and (Phase 13) to sub-admins, who get only idle and restricted mode alerts of their departments.
 - Backups: nightly `pg_dump` script.
 
 ## 11. Deployment (one self-hosted GPU PC)

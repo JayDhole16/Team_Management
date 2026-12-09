@@ -1,5 +1,5 @@
 import type { CreateJobRoleBody, JobRole } from '@lk/shared';
-import { AppError } from '../lib/errors';
+import { AppError, badRequest } from '../lib/errors';
 import { isUniqueViolation } from '../repositories';
 import type { ServiceContext } from './context';
 
@@ -15,6 +15,15 @@ export async function createJobRole(
   body: CreateJobRoleBody,
 ): Promise<JobRole> {
   const now = ctx.clock();
+  if (body.departmentId) {
+    const dept = await ctx.data.repos.departments.findById(body.departmentId);
+    if (!dept || dept.archivedAt !== null) {
+      throw badRequest(
+        'Choose a department that exists and is not archived.',
+        'UNKNOWN_DEPARTMENT',
+      );
+    }
+  }
   return ctx.data
     .transaction(async (repos) => {
       const role = await repos.jobRoles.create(body);
@@ -23,7 +32,7 @@ export async function createJobRole(
         action: 'job_role.created',
         entity: 'job_role',
         entityId: role.id,
-        meta: { key: role.key },
+        meta: { key: role.key, departmentId: role.departmentId },
         at: now,
       });
       return role;

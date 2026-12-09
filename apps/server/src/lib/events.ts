@@ -51,13 +51,23 @@ export interface AppEvents {
   /** Something that can change an employee's live status happened (session, heartbeat,
    *  idle alert). The live tracker recomputes and emits `status:changed` if it changed. */
   'presence:changed': { userId: string };
-  'status:changed': { userId: string; status: LiveStatus; agentRunning: boolean; at: string };
+  /** `departmentId` (from the job role) routes it to that department's sub-admins too. */
+  'status:changed': {
+    userId: string;
+    departmentId: string | null;
+    status: LiveStatus;
+    agentRunning: boolean;
+    at: string;
+  };
   /** The employee's open session started or ended (web, agent, auto-close, replayed heartbeats).
    *  Their own browser tabs refresh the timer at once (`session:changed` to `user:<id>`). */
   'session:changed': { userId: string; at: string };
   /** Every login of this user ended (password reset, token reuse, deactivation): their open
    *  sockets are closed at once, owner sockets included. */
   'user:signed-out': { userId: string };
+  /** Phase 13: which departments this employee is a sub-admin of changed (owner edit, removal,
+   *  a department archived or brought back). Their sockets change rooms and the web refetches. */
+  'team:access-changed': { userId: string };
 }
 
 export interface EventBus {

@@ -28,7 +28,7 @@ const claim: ClaimResponse = {
   expiresAt: '2026-10-18T10:30:00.000Z',
   deviceMode: 'PERSONAL',
   presetJobRoleId: null,
-  jobRoles: [{ id: ROLE, key: 'video_editor', label: 'Video editor' }],
+  jobRoles: [{ id: ROLE, key: 'video_editor', label: 'Video editor', departmentId: null }],
   faceEnrollmentRequired: false,
 };
 

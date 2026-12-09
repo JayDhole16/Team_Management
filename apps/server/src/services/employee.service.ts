@@ -3,28 +3,33 @@ import type { Prisma } from '../generated/prisma/client';
 import { dateOnlyToDb, dbDateToString } from '../lib/clock';
 import { badRequest, notFound } from '../lib/errors';
 import type { Repos } from '../repositories';
+import type { EmployeeRow } from '../repositories/user.repository';
 import { signOutEverywhere } from './auth.service';
 import type { ServiceContext } from './context';
 import { toEmployee } from './mappers';
 import { closeOpenSession } from './session.service';
 
-async function findEmployee(repos: Repos, id: string) {
-  const user = await repos.users.findById(id);
+async function findEmployee(repos: Repos, id: string): Promise<EmployeeRow> {
+  const user = await repos.users.findEmployeeRow(id);
   // The owner account is never managed through these endpoints.
   if (!user || user.role !== 'EMPLOYEE') throw notFound('Employee');
   return user;
 }
+
+/** The departments this employee is a sub-admin of (Phase 13). */
+const managed = (row: EmployeeRow) => row.managedDepartments.map((m) => m.departmentId);
 
 export async function listEmployees(
   ctx: ServiceContext,
   query: EmployeeListQuery,
 ): Promise<Employee[]> {
   const rows = await ctx.data.repos.users.list({ role: 'EMPLOYEE', ...query });
-  return rows.map(toEmployee);
+  return rows.map((row) => toEmployee(row, managed(row)));
 }
 
 export async function getEmployee(ctx: ServiceContext, id: string): Promise<Employee> {
-  return toEmployee(await findEmployee(ctx.data.repos, id));
+  const row = await findEmployee(ctx.data.repos, id);
+  return toEmployee(row, managed(row));
 }
 
 /** Owner edits job role, device mode, idle interval and joining date. Changes are audited. */
@@ -62,7 +67,7 @@ export async function updateEmployee(
       changes.joiningDate = { from: beforeJoining, to: patch.joiningDate };
     }
 
-    if (Object.keys(changes).length === 0) return toEmployee(before);
+    if (Object.keys(changes).length === 0) return toEmployee(before, managed(before));
     const updated = await repos.users.update(id, data);
     await repos.audit.record({
       actorUserId: ownerId,
@@ -72,15 +77,16 @@ export async function updateEmployee(
       meta: { changes },
       at: now,
     });
-    return toEmployee(updated);
+    return toEmployee(updated, managed(before));
   });
 }
 
 /**
- * Offboarding: blocks login, ends every login (refresh tokens, desktop agent device tokens;
- * access tokens are rejected because the auth check reads the user status), closes the open work session,
- * revokes open codes for this employee and deletes the face template. Task and hours
- * history is kept.
+ * "Remove employee" (offboarding; called Deactivate before Phase 13): blocks login, ends every
+ * login (refresh tokens, desktop agent device tokens; access tokens are rejected because the
+ * auth check reads the user status), closes the open work session, revokes open codes for this
+ * employee, removes their sub-admin access and deletes the face template. Task and hours
+ * history is kept, and "Bring back" (reactivate) restores the account.
  */
 export async function deactivateEmployee(
   ctx: ServiceContext,
@@ -89,8 +95,10 @@ export async function deactivateEmployee(
 ): Promise<Employee> {
   const now = ctx.clock();
   const result = await ctx.data.transaction(async (repos) => {
+    // A sub-admin grant of the same employee at the same moment waits (or this waits for it).
+    await repos.users.lockRow(id);
     const before = await findEmployee(repos, id);
-    if (before.status === 'DEACTIVATED') return toEmployee(before);
+    if (before.status === 'DEACTIVATED') return toEmployee(before, managed(before));
     const updated = await repos.users.update(id, {
       status: 'DEACTIVATED',
       deactivatedAt: now,
@@ -103,6 +111,8 @@ export async function deactivateEmployee(
     await signOutEverywhere(repos, id, now);
     const closedSession = await closeOpenSession(repos, id, now, 'DEACTIVATED');
     await repos.accessCodes.revokeOpenForUser(id);
+    const subAdminAccessRemoved = await repos.departments.removeGrants(id);
+    const pushSubscriptionsRemoved = await repos.pushSubscriptions.deleteAllForUser(id);
     await repos.audit.record({
       actorUserId: ownerId,
       action: 'employee.deactivated',
@@ -112,10 +122,12 @@ export async function deactivateEmployee(
         faceTemplateDeleted: before.faceTemplate !== null,
         profilePhotoDeleted: photoDeleted,
         workSessionClosed: closedSession !== null,
+        subAdminAccessRemoved,
+        pushSubscriptionsRemoved,
       },
       at: now,
     });
-    return toEmployee(updated);
+    return toEmployee(updated, []);
   });
   // After the commit: close their sockets and update the live board.
   ctx.bus.emit('user:signed-out', { userId: id });
@@ -131,9 +143,12 @@ export async function reactivateEmployee(
 ): Promise<Employee> {
   const now = ctx.clock();
   return ctx.data.transaction(async (repos) => {
+    await repos.users.lockRow(id);
     const before = await findEmployee(repos, id);
-    if (before.status === 'ACTIVE') return toEmployee(before);
+    if (before.status === 'ACTIVE') return toEmployee(before, managed(before));
     const updated = await repos.users.update(id, { status: 'ACTIVE', deactivatedAt: null });
+    // Bring back never gives sub-admin access back (Remove took it; this is a safety net).
+    await repos.departments.removeGrants(id);
     await repos.audit.record({
       actorUserId: ownerId,
       action: 'employee.reactivated',
@@ -141,6 +156,6 @@ export async function reactivateEmployee(
       entityId: id,
       at: now,
     });
-    return toEmployee(updated);
+    return toEmployee(updated, []);
   });
 }

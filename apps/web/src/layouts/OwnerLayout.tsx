@@ -32,11 +32,12 @@ function OwnerShell() {
     { to: '/owner/tasks', label: 'Tasks' },
     { to: '/owner/updates', label: 'Updates', badge: unread },
     { to: '/owner/employees', label: 'Employees' },
+    { to: '/owner/departments', label: 'Departments' },
     { to: '/owner/invites', label: 'Invites' },
     { to: '/owner/access-rules', label: 'Access rules' },
   ];
-  // Phone tab bar (docs/SCREENS.md): Updates, Employees, Projects, Invites and Access rules are
-  // under More, whose badge counts unread updates.
+  // Phone tab bar (docs/SCREENS.md): Updates, Employees, Departments, Projects, Invites and
+  // Access rules are under More, whose badge counts unread updates.
   const tabs: NavItem[] = [
     { to: '/owner', label: 'Overview', end: true },
     { to: '/owner/live', label: 'Live' },

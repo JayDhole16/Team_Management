@@ -20,8 +20,22 @@ export function createPushSubscriptionRepository(db: Db) {
         where: { user: { role: 'OWNER', status: 'ACTIVE' } },
       }),
 
+    /** Phase 13: every subscription of these users (a department's active sub-admins). */
+    listForUsers: (userIds: readonly string[]) =>
+      userIds.length === 0
+        ? Promise.resolve([])
+        : db.pushSubscription.findMany({
+            where: { userId: { in: [...userIds] }, user: { status: 'ACTIVE' } },
+          }),
+
     async deleteForUser(userId: string, endpoint: string): Promise<number> {
       const { count } = await db.pushSubscription.deleteMany({ where: { userId, endpoint } });
+      return count;
+    },
+
+    /** Phase 13: a sub-admin whose last access went, or a removed employee. */
+    async deleteAllForUser(userId: string): Promise<number> {
+      const { count } = await db.pushSubscription.deleteMany({ where: { userId } });
       return count;
     },
 

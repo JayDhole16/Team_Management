@@ -1,4 +1,8 @@
 import type { MonthHours, ReportSession } from '@lk/shared';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { serverNow } from '../api/clock';
+import { fetchMonthHours, fetchTodayHours } from '../api/reports';
 import { DAY_FLAG_TEXT, END_REASON_LABEL } from '../lib/labels';
 import {
   formatDateTime,
@@ -6,9 +10,10 @@ import {
   formatHours,
   formatMonth,
   formatTime,
+  istMonth,
   shiftMonth,
 } from '../lib/time';
-import { Button, EmptyState } from './ui';
+import { Button, Card, EmptyState, ErrorBox } from './ui';
 
 export function MonthPicker({
   month,
@@ -117,5 +122,46 @@ export function Stat({ label, value }: { label: string; value: string }) {
       <dt className="text-xs text-gray-600">{label}</dt>
       <dd className="mt-1 text-lg font-semibold text-gray-900">{value}</dd>
     </div>
+  );
+}
+
+/**
+ * Another person's hours: the owner's employee page and a sub-admin's team member page
+ * (Phase 13; the server checks that the member is in the sub-admin's departments).
+ */
+export function UserHoursCard({ userId }: { userId: string }) {
+  const [month, setMonth] = useState(() => istMonth(serverNow()));
+  const today = useQuery({
+    queryKey: ['hours-today', userId],
+    queryFn: () => fetchTodayHours({ userId }),
+    refetchInterval: 60_000,
+  });
+  const monthly = useQuery({
+    queryKey: ['hours-month', userId, month],
+    queryFn: () => fetchMonthHours({ userId, month }),
+  });
+  return (
+    <Card>
+      <h2 className="mb-2 font-semibold">Hours</h2>
+      <dl className="mb-4 grid grid-cols-2 gap-2">
+        <Stat label="Today" value={today.data ? formatHours(today.data.todaySec) : '…'} />
+        <Stat label="This month" value={today.data ? formatHours(today.data.monthSec) : '…'} />
+      </dl>
+      <div className="mb-3">
+        <MonthPicker month={month} maxMonth={istMonth(serverNow())} onChange={setMonth} />
+      </div>
+      <ErrorBox error={today.error ?? monthly.error} />
+      {monthly.data && (
+        <div className="space-y-4">
+          <MonthHoursView data={monthly.data} />
+          <details>
+            <summary className="flex min-h-11 cursor-pointer items-center text-sm text-blue-800">
+              Sessions and breaks
+            </summary>
+            <SessionList data={monthly.data} />
+          </details>
+        </div>
+      )}
+    </Card>
   );
 }

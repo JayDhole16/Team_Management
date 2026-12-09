@@ -19,6 +19,8 @@ export const LiveEmployeeSchema = z.object({
   userId: IdSchema,
   name: z.string(),
   jobRole: z.string().nullable(),
+  /** Phase 13: from the job role. */
+  departmentId: IdSchema.nullable(),
   status: LiveStatusSchema,
   /** False while a session is open but no agent heartbeat arrives ("Agent not running"). */
   agentRunning: z.boolean(),

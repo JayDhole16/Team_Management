@@ -1,10 +1,16 @@
-import { EmployeeListQuerySchema, EmployeePatchBodySchema, IdSchema } from '@lk/shared';
+import {
+  EmployeeListQuerySchema,
+  EmployeePatchBodySchema,
+  IdSchema,
+  SetManagedDepartmentsBodySchema,
+} from '@lk/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { notFound } from '../lib/errors';
 import { currentUser } from '../plugins/auth';
 import { listEmployeeDevices } from '../services/agent.service';
 import type { ServiceContext } from '../services/context';
+import { setManagedDepartments } from '../services/department.service';
 import { getProfilePhoto } from '../services/face-template.service';
 import {
   deactivateEmployee,
@@ -55,6 +61,14 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: ServiceContext
     return { data: await updateEmployee(ctx, currentUser(request).id, id, body) };
   });
 
+  /** Phase 13: the departments this employee is a sub-admin of (the full list). */
+  app.put('/api/v1/employees/:id/sub-admin', owner, async (request) => {
+    const { id } = IdParams.parse(request.params);
+    const body = SetManagedDepartmentsBodySchema.parse(request.body);
+    return { data: await setManagedDepartments(ctx, currentUser(request).id, id, body) };
+  });
+
+  /** "Remove employee" (Phase 13 name); history is kept. */
   app.post('/api/v1/employees/:id/deactivate', owner, async (request) => {
     const { id } = IdParams.parse(request.params);
     return { data: await deactivateEmployee(ctx, currentUser(request).id, id) };

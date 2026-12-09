@@ -127,11 +127,42 @@ export async function recordSecurityAlert(
   return alert;
 }
 
-/** O-8: the owner's alert list, newest first. */
-export async function listAlerts(ctx: ServiceContext, query: AlertListQuery): Promise<AlertPage> {
+/**
+ * Phase 13: the alerts a sub-admin sees: those of the active employees whose job role is in
+ * their departments (never security alerts, which have no employee).
+ */
+export function teamAlertScope(
+  departmentIds: readonly string[],
+  viewerId: string,
+): Prisma.AlertWhereInput {
+  return {
+    // Security alerts have no employee; listed anyway so a future one with an employee
+    // still stays with the owner.
+    kind: { in: ['IDLE', 'TAMPER'] },
+    // Never their own alerts: a sub-admin must not close an alert about themselves.
+    userId: { not: viewerId },
+    user: {
+      role: 'EMPLOYEE',
+      status: 'ACTIVE',
+      jobRole: { departmentId: { in: [...departmentIds] } },
+    },
+  };
+}
+
+/** O-8: the owner's alert list (or a sub-admin's, with `teamScope`), newest first. */
+export async function listAlerts(
+  ctx: ServiceContext,
+  query: AlertListQuery,
+  teamScope: Prisma.AlertWhereInput = {},
+): Promise<AlertPage> {
   const scope: Prisma.AlertWhereInput = {
-    ...(query.employeeId ? { userId: query.employeeId } : {}),
-    ...(query.kind ? { kind: query.kind } : {}),
+    AND: [
+      teamScope,
+      {
+        ...(query.employeeId ? { userId: query.employeeId } : {}),
+        ...(query.kind ? { kind: query.kind } : {}),
+      },
+    ],
   };
   const filter: Prisma.AlertWhereInput = query.status === 'open' ? { ownerAckAt: null } : {};
   const page = await ctx.data.repos.alerts.page(scope, filter, query.cursor, query.limit);
@@ -139,15 +170,43 @@ export async function listAlerts(ctx: ServiceContext, query: AlertListQuery): Pr
   return { items: page.rows.map(toAlert), nextCursor: page.nextCursor };
 }
 
-export async function openAlertCount(ctx: ServiceContext): Promise<OpenAlertCount> {
-  return { count: await ctx.data.repos.alerts.countOpen() };
+export async function openAlertCount(
+  ctx: ServiceContext,
+  teamScope: Prisma.AlertWhereInput = {},
+): Promise<OpenAlertCount> {
+  return { count: await ctx.data.repos.alerts.countOpen(teamScope) };
 }
 
-/** Idempotent: a second acknowledge keeps the first time. */
-export async function ackAlert(ctx: ServiceContext, ownerId: string, id: string): Promise<Alert> {
+/**
+ * Idempotent: a second acknowledge keeps the first time. With `teamScope` (a sub-admin) an
+ * alert outside their departments is 404, like one that does not exist.
+ */
+export async function ackAlert(
+  ctx: ServiceContext,
+  byUserId: string,
+  id: string,
+  teamScope?: Prisma.AlertWhereInput,
+): Promise<Alert> {
   const { repos } = ctx.data;
   const now = ctx.clock();
-  const changed = await repos.alerts.ack(id, now, ownerId);
+  if (teamScope && (await repos.alerts.count({ AND: [teamScope, { id }] })) === 0) {
+    throw notFound('Alert');
+  }
+  const changed = await ctx.data.transaction(async (tx) => {
+    const count = await tx.alerts.ack(id, now, byUserId, teamScope);
+    // The owner's own acks are not audited (as before); a sub-admin's are, and the owner
+    // sees who acknowledged it on the alert.
+    if (count > 0 && teamScope) {
+      await tx.audit.record({
+        actorUserId: byUserId,
+        action: 'alert.acked_by_sub_admin',
+        entity: 'alert',
+        entityId: id,
+        at: now,
+      });
+    }
+    return count;
+  });
   const row = await repos.alerts.findById(id);
   if (!row) throw notFound('Alert');
   if (changed > 0) ctx.bus.emit('alert:acked', { at: now.toISOString() });
@@ -157,12 +216,25 @@ export async function ackAlert(ctx: ServiceContext, ownerId: string, id: string)
 /** Only alerts received up to `upTo` (the newest one on screen), so a newer alert stays open. */
 export async function ackAllAlerts(
   ctx: ServiceContext,
-  ownerId: string,
+  byUserId: string,
   body: AckAllBody,
+  teamScope: Prisma.AlertWhereInput = {},
 ): Promise<AckAllResult> {
-  const { repos } = ctx.data;
   const now = ctx.clock();
-  const acknowledged = await repos.alerts.ackAllUpTo(new Date(body.upTo), now, ownerId);
+  const team = Object.keys(teamScope).length > 0;
+  const acknowledged = await ctx.data.transaction(async (tx) => {
+    const count = await tx.alerts.ackAllUpTo(new Date(body.upTo), now, byUserId, teamScope);
+    if (count > 0 && team) {
+      await tx.audit.record({
+        actorUserId: byUserId,
+        action: 'alert.acked_by_sub_admin',
+        entity: 'alert',
+        meta: { all: true, count, upTo: body.upTo },
+        at: now,
+      });
+    }
+    return count;
+  });
   if (acknowledged > 0) ctx.bus.emit('alert:acked', { at: now.toISOString() });
   return { acknowledged };
 }

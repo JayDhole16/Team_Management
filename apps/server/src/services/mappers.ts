@@ -41,7 +41,8 @@ export function toMe(user: User): Me {
   };
 }
 
-export function toEmployee(user: User): Employee {
+/** `managedDepartmentIds`: the departments the employee is a sub-admin of (Phase 13). */
+export function toEmployee(user: User, managedDepartmentIds: readonly string[]): Employee {
   return {
     id: user.id,
     email: user.email,
@@ -61,6 +62,7 @@ export function toEmployee(user: User): Employee {
     hasProfilePhoto: user.profilePhotoAt !== null,
     createdAt: user.createdAt.toISOString(),
     deactivatedAt: user.deactivatedAt?.toISOString() ?? null,
+    managedDepartmentIds: [...managedDepartmentIds],
   };
 }
 
@@ -182,6 +184,7 @@ export function toAlert(alert: AlertRow): Alert {
     kind: alert.kind,
     employeeId: alert.userId,
     employeeName: alert.user?.name ?? null,
+    departmentId: alert.user?.jobRole?.departmentId ?? null,
     idleReason: alert.idleReason,
     score: alert.score,
     securityKind: alert.securityKind,
@@ -193,5 +196,6 @@ export function toAlert(alert: AlertRow): Alert {
     notified: alert.notified,
     employeeAckAt: alert.employeeAckAt?.toISOString() ?? null,
     ownerAckAt: alert.ownerAckAt?.toISOString() ?? null,
+    ackByName: alert.ownerAckBy?.name ?? null,
   };
 }

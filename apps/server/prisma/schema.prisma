@@ -144,29 +144,32 @@ model User {
   /// older token stops working at once, including ones issued while the reset was running.
   tokenVersion          Int         @default(0) @map("token_version")
 
-  jobRole          JobRole?              @relation(fields: [jobRoleId], references: [id])
-  devices          Device[]
-  refreshTokens    RefreshToken[]
-  consentRecords   ConsentRecord[]
-  codesCreated     AccessCode[]          @relation("CodeCreatedBy")
-  codesTargeted    AccessCode[]          @relation("CodeTarget")
-  codesRegistered  AccessCode[]          @relation("CodeRegistered")
-  auditEntries     AuditLog[]
-  workSessions     WorkSession[]
-  workDayEnds      WorkDayEnd[]
-  heartbeats       Heartbeat[]
-  projectsCreated  Project[]             @relation("ProjectCreatedBy")
-  tasksAssigned    Task[]                @relation("TaskAssignee")
-  tasksCreated     Task[]                @relation("TaskCreatedBy")
-  taskEvents       TaskStatusEvent[]
-  progressUpdates  ProgressUpdate[]
-  alerts           Alert[]               @relation("AlertEmployee")
-  alertsAcked      Alert[]               @relation("AlertAckedBy")
-  pushSubs         PushSubscription[]
-  profilePhoto     ProfilePhoto?
-  blockedAttempts  BlockedAttempt[]
-  tamperEvents     TamperEvent[]
-  restrictionEdits RestrictionSettings[]
+  jobRole            JobRole?              @relation(fields: [jobRoleId], references: [id])
+  devices            Device[]
+  refreshTokens      RefreshToken[]
+  consentRecords     ConsentRecord[]
+  codesCreated       AccessCode[]          @relation("CodeCreatedBy")
+  codesTargeted      AccessCode[]          @relation("CodeTarget")
+  codesRegistered    AccessCode[]          @relation("CodeRegistered")
+  auditEntries       AuditLog[]
+  workSessions       WorkSession[]
+  workDayEnds        WorkDayEnd[]
+  heartbeats         Heartbeat[]
+  projectsCreated    Project[]             @relation("ProjectCreatedBy")
+  tasksAssigned      Task[]                @relation("TaskAssignee")
+  tasksCreated       Task[]                @relation("TaskCreatedBy")
+  taskEvents         TaskStatusEvent[]
+  progressUpdates    ProgressUpdate[]
+  alerts             Alert[]               @relation("AlertEmployee")
+  alertsAcked        Alert[]               @relation("AlertAckedBy")
+  pushSubs           PushSubscription[]
+  profilePhoto       ProfilePhoto?
+  blockedAttempts    BlockedAttempt[]
+  tamperEvents       TamperEvent[]
+  restrictionEdits   RestrictionSettings[]
+  /// Phase 13: the departments this employee is a sub-admin of.
+  managedDepartments DepartmentManager[]   @relation("DepartmentManagerUser")
+  managerGrants      DepartmentManager[]   @relation("DepartmentManagerGrantedBy")
 
   @@index([role, status])
   @@map("users")
@@ -186,15 +189,49 @@ model ProfilePhoto {
 }
 
 model JobRole {
-  id    String @id @default(uuid()) @db.Uuid
-  key   String @unique
-  label String
+  id           String  @id @default(uuid()) @db.Uuid
+  key          String  @unique
+  label        String
+  /// Phase 13: an employee's department follows from their job role. Null: no department yet.
+  departmentId String? @map("department_id") @db.Uuid
 
+  department  Department?  @relation(fields: [departmentId], references: [id])
   users       User[]
   presetCodes AccessCode[]
   tasks       Task[]
 
+  @@index([departmentId])
   @@map("job_roles")
+}
+
+/// Phase 13: groups job roles (Development, Graphics, ...). Never deleted, only archived.
+model Department {
+  id         String    @id @default(uuid()) @db.Uuid
+  name       String    @unique
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  jobRoles JobRole[]
+  managers DepartmentManager[]
+
+  @@map("departments")
+}
+
+/// Phase 13: a sub-admin's access to one department, given by the owner. Read on every team
+/// request, so a revoke works at once.
+model DepartmentManager {
+  userId       String   @map("user_id") @db.Uuid
+  departmentId String   @map("department_id") @db.Uuid
+  grantedById  String   @map("granted_by") @db.Uuid
+  grantedAt    DateTime @map("granted_at")
+
+  user       User       @relation("DepartmentManagerUser", fields: [userId], references: [id])
+  department Department @relation(fields: [departmentId], references: [id])
+  grantedBy  User       @relation("DepartmentManagerGrantedBy", fields: [grantedById], references: [id])
+
+  @@id([userId, departmentId])
+  @@index([departmentId])
+  @@map("department_managers")
 }
 
 /// A desktop agent install, signed in as one employee (ARCHITECTURE section 13).

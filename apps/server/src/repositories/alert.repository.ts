@@ -1,9 +1,10 @@
 import type { IdleReason, Prisma } from '../generated/prisma/client';
 import type { Db } from './index';
 
-/** What every alert read returns: the employee's name. */
+/** What every alert read returns: the employee's name and department (Phase 13). */
 export const alertInclude = {
-  user: { select: { name: true } },
+  user: { select: { name: true, jobRole: { select: { departmentId: true } } } },
+  ownerAckBy: { select: { name: true } },
 } satisfies Prisma.AlertInclude;
 
 export type AlertRow = Prisma.AlertGetPayload<{ include: typeof alertInclude }>;
@@ -78,12 +79,21 @@ export function createAlertRepository(db: Db) {
         select: { id: true },
       }),
 
-    countOpen: (): Promise<number> => db.alert.count({ where: { ownerAckAt: null } }),
+    count: (where: Prisma.AlertWhereInput): Promise<number> => db.alert.count({ where }),
+
+    /** `scope`: a sub-admin's departments (Phase 13); empty for the owner. */
+    countOpen: (scope: Prisma.AlertWhereInput = {}): Promise<number> =>
+      db.alert.count({ where: { AND: [scope, { ownerAckAt: null }] } }),
 
     /** Sets the ack only once (a second click keeps the first time). Returns rows changed. */
-    async ack(id: string, at: Date, byUserId: string): Promise<number> {
+    async ack(
+      id: string,
+      at: Date,
+      byUserId: string,
+      scope: Prisma.AlertWhereInput = {},
+    ): Promise<number> {
       const { count } = await db.alert.updateMany({
-        where: { id, ownerAckAt: null },
+        where: { AND: [scope, { id, ownerAckAt: null }] },
         data: { ownerAckAt: at, ownerAckById: byUserId },
       });
       return count;
@@ -98,9 +108,14 @@ export function createAlertRepository(db: Db) {
       return count;
     },
 
-    async ackAllUpTo(upTo: Date, at: Date, byUserId: string): Promise<number> {
+    async ackAllUpTo(
+      upTo: Date,
+      at: Date,
+      byUserId: string,
+      scope: Prisma.AlertWhereInput = {},
+    ): Promise<number> {
       const { count } = await db.alert.updateMany({
-        where: { ownerAckAt: null, receivedAt: { lte: upTo } },
+        where: { AND: [scope, { ownerAckAt: null, receivedAt: { lte: upTo } }] },
         data: { ownerAckAt: at, ownerAckById: byUserId },
       });
       return count;

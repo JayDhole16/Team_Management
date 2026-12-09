@@ -55,7 +55,12 @@ describe('RBAC on every route', () => {
         'PATCH /api/v1/employees/:id',
         'POST /api/v1/employees/:id/deactivate',
         'POST /api/v1/employees/:id/reactivate',
+        'PUT /api/v1/employees/:id/sub-admin',
         'POST /api/v1/job-roles',
+        'PATCH /api/v1/job-roles/:id',
+        'GET /api/v1/departments',
+        'POST /api/v1/departments',
+        'PATCH /api/v1/departments/:id',
         'POST /api/v1/ai/breakdown',
         'POST /api/v1/ai/translate-task',
         'POST /api/v1/ai/translate-update',
@@ -80,7 +85,6 @@ describe('RBAC on every route', () => {
         'POST /api/v1/alerts/ack-all',
         'GET /api/v1/push/config',
         'POST /api/v1/push/subscribe',
-        'DELETE /api/v1/push/subscribe',
         'GET /api/v1/restriction',
         'PATCH /api/v1/restriction',
         'POST /api/v1/allowlist',
@@ -91,7 +95,38 @@ describe('RBAC on every route', () => {
     );
   });
 
-  it('an employee token gets 403 on EVERY owner-only route', async () => {
+  it('team routes (Phase 13) are for sub-admins only, and push for the owner and sub-admins', () => {
+    const team = h.app.routeAuthTable
+      .filter((r) => r.auth !== 'public' && r.auth.includes('MANAGER'))
+      .map((r) => `${r.method} ${r.url} ${[...r.auth].join('+')}`);
+    expect(team.filter((r) => !r.includes('HEAD'))).toEqual(
+      expect.arrayContaining([
+        'GET /api/v1/team/members MANAGER',
+        'GET /api/v1/team/members/:id MANAGER',
+        'GET /api/v1/team/live MANAGER',
+        'GET /api/v1/team/alerts MANAGER',
+        'GET /api/v1/team/alerts/open-count MANAGER',
+        'PATCH /api/v1/team/alerts/:id/ack MANAGER',
+        'POST /api/v1/team/alerts/ack-all MANAGER',
+        'GET /api/v1/push/config OWNER+MANAGER',
+        'POST /api/v1/push/subscribe OWNER+MANAGER',
+      ]),
+    );
+    // Anyone signed in may remove their own push subscription (a former sub-admin too).
+    expect(
+      h.app.routeAuthTable
+        .filter((r) => r.url === '/api/v1/push/subscribe' && r.method === 'DELETE')
+        .map((r) => (r.auth === 'public' ? 'public' : [...r.auth].join('+'))),
+    ).toEqual(['OWNER+EMPLOYEE']);
+    // No route lets every employee in through MANAGER by mistake.
+    expect(
+      h.app.routeAuthTable.filter(
+        (r) => r.auth !== 'public' && r.auth.includes('MANAGER') && r.auth.includes('EMPLOYEE'),
+      ),
+    ).toEqual([]);
+  });
+
+  it('an employee token gets 403 on EVERY owner-only and team route', async () => {
     for (const route of ownerOnly()) {
       const res = await h.app.inject({
         method: route.method as HTTPMethods,

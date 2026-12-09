@@ -23,6 +23,11 @@ try {
   );
   console.log(`Job roles: ${result.jobRoles} ensured.`);
   console.log(
+    result.departments === 'created'
+      ? 'Departments: Development, Graphics and Editing created with their job roles.'
+      : 'Departments: already exist (unchanged).',
+  );
+  console.log(
     result.allowlist === 'created'
       ? 'Restricted mode: settings and the starting Mac apps and websites created (mode On).'
       : 'Restricted mode: settings already exist (Mac apps and websites unchanged).',

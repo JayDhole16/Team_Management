@@ -67,6 +67,8 @@ export const JobRoleSchema = z.object({
   id: IdSchema,
   key: z.string(),
   label: z.string(),
+  /** Phase 13: the department this role belongs to (null: none yet). */
+  departmentId: IdSchema.nullable(),
 });
 export type JobRole = z.infer<typeof JobRoleSchema>;
 
@@ -78,6 +80,8 @@ export const CreateJobRoleBodySchema = z
       .toLowerCase()
       .regex(/^[a-z][a-z0-9_]{1,39}$/, 'Use lowercase letters, digits and _'),
     label: z.string().trim().min(2).max(60),
+    /** Phase 13: the department it belongs to. */
+    departmentId: IdSchema.nullable().optional(),
   })
   .strict();
 export type CreateJobRoleBody = z.infer<typeof CreateJobRoleBodySchema>;

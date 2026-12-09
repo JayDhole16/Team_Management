@@ -22,6 +22,7 @@ describe('runSeed', () => {
     const data = createDataAccess(testPrisma());
     expect(await runSeed(data, input, now)).toEqual({
       jobRoles: 6,
+      departments: 'created',
       allowlist: 'created',
       windowsApps: 'added',
       ownLaptops: 'turned-on',
@@ -29,6 +30,7 @@ describe('runSeed', () => {
     });
     expect(await runSeed(data, input, now)).toEqual({
       jobRoles: 6,
+      departments: 'exists',
       allowlist: 'exists',
       windowsApps: 'exists',
       ownLaptops: 'unchanged',

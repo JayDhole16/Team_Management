@@ -11,6 +11,32 @@ import type { ServiceContext } from '../services/context';
 
 export const OWNER_ROOM = 'owner';
 export const userRoom = (userId: string) => `user:${userId}`;
+/** Phase 13: the sub-admins of one department. */
+export const departmentRoom = (departmentId: string) => `dept:${departmentId}`;
+/** Phase 13: every sub-admin (for payloads without data, such as `alert:acked`). */
+export const MANAGERS_ROOM = 'managers';
+
+/** The rooms of an employee who is a sub-admin, from their (not archived) grants. */
+async function teamRooms(ctx: ServiceContext, userId: string): Promise<string[]> {
+  const managed = await ctx.data.repos.departments.managedBy(userId);
+  return managed.length === 0
+    ? []
+    : [MANAGERS_ROOM, ...managed.map((m) => departmentRoom(m.department.id))];
+}
+
+/** Leaves the team rooms that are no longer granted and joins the granted ones. */
+function setTeamRooms(
+  socket: { rooms: Set<string>; leave(room: string): unknown; join(rooms: string[]): unknown },
+  rooms: string[],
+): void {
+  const wanted = new Set(rooms);
+  for (const room of [...socket.rooms]) {
+    if ((room === MANAGERS_ROOM || room.startsWith('dept:')) && !wanted.has(room)) {
+      socket.leave(room);
+    }
+  }
+  if (rooms.length > 0) socket.join(rooms);
+}
 
 interface SocketData {
   userId: string;
@@ -53,7 +79,8 @@ const MAX_CLIENT_MESSAGE_BYTES = 4096;
 /**
  * Socket.IO on the API's HTTP server (ARCHITECTURE section 8). Same login rules as REST
  * (plugins/auth.ts): a valid access token in `auth.token`, the user re-read and ACTIVE.
- * Every failure gives the same UNAUTHORIZED error. Rooms: `owner`, `user:<id>`.
+ * Every failure gives the same UNAUTHORIZED error. Rooms: `owner`, `user:<id>`, and for
+ * sub-admins (Phase 13) `managers` plus `dept:<id>` per department.
  *
  * - A socket is closed when its access token expires; the web app reconnects with a fresh one.
  * - Deactivating an employee, or any sign-out everywhere (password reset, token reuse), closes
@@ -94,12 +121,18 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
       if (claims.tokenVersion !== user.tokenVersion) return unauthorized();
       socket.data.userId = user.id;
       socket.data.expiresAt = claims.expiresAt;
-      await socket.join(user.role === 'OWNER' ? OWNER_ROOM : userRoom(user.id));
+      await socket.join(
+        user.role === 'OWNER'
+          ? [OWNER_ROOM]
+          : [userRoom(user.id), ...(await teamRooms(ctx, user.id))],
+      );
       // Deactivated between the check above and the join? Its disconnect may have missed this
       // socket, so look again now that it is in the room.
       const again = await ctx.data.repos.users.findById(user.id);
       if (again?.status !== 'ACTIVE') return unauthorized();
       if (claims.tokenVersion !== again.tokenVersion) return unauthorized();
+      // The same for sub-admin access granted or removed meanwhile (Phase 13).
+      if (user.role !== 'OWNER') setTeamRooms(socket, await teamRooms(ctx, user.id));
       next();
     })().catch(() => unauthorized());
   });
@@ -115,14 +148,31 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
   );
 
   const owner = io.to(OWNER_ROOM);
+  /** The owner plus the sub-admins of this department (none when it is null). */
+  const ownerAndTeam = (departmentId: string | null) =>
+    io.to(departmentId ? [OWNER_ROOM, departmentRoom(departmentId)] : [OWNER_ROOM]);
   const off = [
-    ctx.bus.on('status:changed', (e) => owner.emit('status:changed', e)),
+    ctx.bus.on('status:changed', (e) =>
+      ownerAndTeam(e.departmentId).emit('status:changed', {
+        userId: e.userId,
+        status: e.status,
+        agentRunning: e.agentRunning,
+        at: e.at,
+      }),
+    ),
     ctx.bus.on('alert:created', ({ alert }) => {
+      // Idle and restricted-mode alerts also go to the department's sub-admins, except to
+      // the employee the alert is about (a sub-admin in their own department).
+      const team = ownerAndTeam(alert.departmentId);
+      const to = alert.employeeId ? team.except(userRoom(alert.employeeId)) : team;
       if (!alert.notified) {
         // Late or outside a session: refresh the lists, no beep or toast.
-        owner.emit('alert:stored', { alertId: alert.id, at: alert.at });
+        (alert.kind === 'SECURITY' ? owner : to).emit('alert:stored', {
+          alertId: alert.id,
+          at: alert.at,
+        });
       } else if (alert.kind === 'IDLE' && alert.employeeId && alert.idleReason) {
-        owner.emit('idle:alert', {
+        to.emit('idle:alert', {
           alertId: alert.id,
           userId: alert.employeeId,
           name: alert.employeeName ?? 'An employee',
@@ -132,7 +182,7 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
       } else if (alert.kind === 'TAMPER' && alert.employeeId) {
         const kind = TamperKindSchema.safeParse(alert.tamperKind);
         if (kind.success) {
-          owner.emit('tamper:alert', {
+          to.emit('tamper:alert', {
             alertId: alert.id,
             userId: alert.employeeId,
             name: alert.employeeName ?? 'An employee',
@@ -149,7 +199,23 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
         });
       }
     }),
-    ctx.bus.on('alert:acked', (e) => owner.emit('alert:acked', e)),
+    // No data in it, so every sub-admin's list may refresh too.
+    ctx.bus.on('alert:acked', (e) => io.to([OWNER_ROOM, MANAGERS_ROOM]).emit('alert:acked', e)),
+    // The owner changed this employee's sub-admin access: move their sockets to the right
+    // rooms and tell their pages.
+    // One lane, so two quick changes (grant then revoke) are applied in order, each reading
+    // the grants as they are when it runs.
+    ctx.bus.on('team:access-changed', ({ userId }) => {
+      ctx.background.run(
+        'update team rooms',
+        async () => {
+          const rooms = await teamRooms(ctx, userId);
+          for (const s of await io.in(userRoom(userId)).fetchSockets()) setTeamRooms(s, rooms);
+          io.to(userRoom(userId)).emit('team:access-changed', { at: ctx.clock().toISOString() });
+        },
+        'team-rooms',
+      );
+    }),
     ctx.bus.on('employee:registered', (e) => {
       // Name, role and device type only (no email or phone over the socket).
       ctx.background.spawn('announce registration', async () => {

@@ -135,6 +135,7 @@ describe('push subscriptions and alert pushes', () => {
       kind: 'TAMPER',
       employeeId: '22222222-2222-4222-8222-222222222222',
       employeeName: 'Rahul Sharma',
+      departmentId: null,
       idleReason: null,
       score: null,
       securityKind: null,
@@ -146,6 +147,7 @@ describe('push subscriptions and alert pushes', () => {
       notified: true,
       employeeAckAt: null,
       ownerAckAt: null,
+      ackByName: null,
     });
     expect(payload).toMatchObject({
       title: 'Restricted mode alert',

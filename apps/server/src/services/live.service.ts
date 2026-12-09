@@ -8,6 +8,7 @@ interface EmployeeStatus extends LiveStatusResult {
   userId: string;
   name: string;
   jobRole: string | null;
+  departmentId: string | null;
   openStartedAt: Date | null;
   /** Null: the desktop agent has not run in the open session yet (its time does not count). */
   openCountedFrom: Date | null;
@@ -66,6 +67,7 @@ async function loadStatuses(ctx: ServiceContext, userIds?: string[]): Promise<Em
       userId: e.id,
       name: e.name,
       jobRole: e.jobRole?.label ?? null,
+      departmentId: e.jobRole?.departmentId ?? null,
       openStartedAt: session?.startedAt ?? null,
       openCountedFrom: session?.countedFrom ?? null,
       lastIdle: idle ? { reason: idle.idleReason, at: idle.at } : null,
@@ -74,12 +76,13 @@ async function loadStatuses(ctx: ServiceContext, userIds?: string[]): Promise<Em
 }
 
 /**
- * O-6: the owner's live board. Hours today and this month come from services/hours.ts with
- * sessions only (worked time; idle time is on the hours report), in one batch for everyone.
+ * O-6: the owner's live board (or a sub-admin's, Phase 13: only `userIds`). Hours today and
+ * this month come from services/hours.ts with sessions only (worked time; idle time is on the
+ * hours report), in one batch for everyone.
  */
-export async function listLive(ctx: ServiceContext): Promise<LiveList> {
+export async function listLive(ctx: ServiceContext, userIds?: string[]): Promise<LiveList> {
   const now = ctx.clock();
-  const statuses = await loadStatuses(ctx);
+  const statuses = await loadStatuses(ctx, userIds);
   const range = istMonthRange(istMonthString(now));
   const sessions = await ctx.data.repos.sessions.listOverlappingForUsers(
     statuses.map((s) => s.userId),
@@ -98,6 +101,7 @@ export async function listLive(ctx: ServiceContext): Promise<LiveList> {
       userId: s.userId,
       name: s.name,
       jobRole: s.jobRole,
+      departmentId: s.departmentId,
       status: s.status,
       agentRunning: s.agentRunning,
       session: s.openStartedAt
@@ -133,7 +137,10 @@ export interface LiveTracker {
  * queue, one refresh at a time.
  */
 export function createLiveTracker(ctx: ServiceContext): LiveTracker {
-  const last = new Map<string, { status: LiveStatus; agentRunning: boolean }>();
+  const last = new Map<
+    string,
+    { status: LiveStatus; agentRunning: boolean; departmentId: string | null }
+  >();
   const dirty = new Set<string>();
   let flushQueued = false;
   let allQueued = false;
@@ -168,10 +175,21 @@ export function createLiveTracker(ctx: ServiceContext): LiveTracker {
       for (const s of statuses) {
         seen.add(s.userId);
         const before = last.get(s.userId);
-        if (before?.status === s.status && before.agentRunning === s.agentRunning) continue;
-        last.set(s.userId, { status: s.status, agentRunning: s.agentRunning });
+        if (
+          before?.status === s.status &&
+          before.agentRunning === s.agentRunning &&
+          before.departmentId === s.departmentId
+        ) {
+          continue;
+        }
+        last.set(s.userId, {
+          status: s.status,
+          agentRunning: s.agentRunning,
+          departmentId: s.departmentId,
+        });
         ctx.bus.emit('status:changed', {
           userId: s.userId,
+          departmentId: s.departmentId,
           status: s.status,
           agentRunning: s.agentRunning,
           at,
@@ -179,9 +197,16 @@ export function createLiveTracker(ctx: ServiceContext): LiveTracker {
       }
       // Deactivated (or removed) employees leave the board as Offline.
       for (const userId of userIds ?? [...last.keys()]) {
-        if (seen.has(userId) || !last.has(userId)) continue;
+        const before = last.get(userId);
+        if (seen.has(userId) || !before) continue;
         last.delete(userId);
-        ctx.bus.emit('status:changed', { userId, status: 'OFFLINE', agentRunning: false, at });
+        ctx.bus.emit('status:changed', {
+          userId,
+          departmentId: before.departmentId,
+          status: 'OFFLINE',
+          agentRunning: false,
+          at,
+        });
       }
     },
   };

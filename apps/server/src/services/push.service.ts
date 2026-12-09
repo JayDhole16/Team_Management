@@ -11,7 +11,7 @@ import {
 import { AppError, badRequest } from '../lib/errors';
 import type { ServiceContext } from './context';
 
-/** Subscriptions per owner (browsers and phones). */
+/** Subscriptions per user (browsers and phones of the owner or a sub-admin). */
 export const MAX_PUSH_SUBSCRIPTIONS = 10;
 
 /**
@@ -48,7 +48,7 @@ export function pushConfig(ctx: ServiceContext): PushConfig {
 
 export async function subscribePush(
   ctx: ServiceContext,
-  ownerId: string,
+  userId: string,
   body: PushSubscribeBody,
 ): Promise<PushConfig> {
   if (!ctx.push) throw pushDisabled();
@@ -57,8 +57,8 @@ export async function subscribePush(
   }
   const { repos } = ctx.data;
   const existing = await repos.pushSubscriptions.findByEndpoint(body.endpoint);
-  if (existing?.userId !== ownerId) {
-    if ((await repos.pushSubscriptions.countForUser(ownerId)) >= MAX_PUSH_SUBSCRIPTIONS) {
+  if (existing?.userId !== userId) {
+    if ((await repos.pushSubscriptions.countForUser(userId)) >= MAX_PUSH_SUBSCRIPTIONS) {
       throw badRequest(
         `At most ${MAX_PUSH_SUBSCRIPTIONS} devices can get notifications. Turn one off first.`,
         'PUSH_LIMIT',
@@ -66,7 +66,7 @@ export async function subscribePush(
     }
   }
   await repos.pushSubscriptions.upsert({
-    userId: ownerId,
+    userId: userId,
     endpoint: body.endpoint,
     p256dh: body.keys.p256dh,
     auth: body.keys.auth,
@@ -76,10 +76,10 @@ export async function subscribePush(
 
 export async function unsubscribePush(
   ctx: ServiceContext,
-  ownerId: string,
+  userId: string,
   body: PushUnsubscribeBody,
 ): Promise<{ removed: boolean }> {
-  const removed = await ctx.data.repos.pushSubscriptions.deleteForUser(ownerId, body.endpoint);
+  const removed = await ctx.data.repos.pushSubscriptions.deleteForUser(userId, body.endpoint);
   return { removed: removed > 0 };
 }
 
@@ -102,7 +102,10 @@ const alertTime = (iso: string) =>
  * details are on the Alerts page. All carry the alert's time, because a phone that was off can
  * get it up to 24 hours later.
  */
-export function alertPushPayload(alert: Alert): PushPayload {
+/** Where a sub-admin's notification opens (Phase 13). */
+export const TEAM_ALERTS_URL = '/me/team/alerts';
+
+export function alertPushPayload(alert: Alert, url = '/owner/alerts'): PushPayload {
   const kind = SecurityAlertKindSchema.safeParse(alert.securityKind);
   const body =
     alert.kind === 'IDLE' || alert.kind === 'TAMPER'
@@ -116,14 +119,15 @@ export function alertPushPayload(alert: Alert): PushPayload {
   return {
     title: titles[alert.kind],
     body,
-    url: '/owner/alerts',
+    url,
     tag: alert.id,
   };
 }
 
 /**
- * Sends an alert to every owner device. A subscription the browser has dropped (404/410) is
- * deleted. Endpoints and keys are never logged.
+ * Sends an alert to every owner device and (Phase 13) to the devices of the sub-admins of the
+ * employee's department. A subscription the browser has dropped (404/410) is deleted.
+ * Endpoints and keys are never logged.
  */
 export async function pushAlert(
   ctx: ServiceContext,
@@ -133,13 +137,30 @@ export async function pushAlert(
   // A quiet alert (reported late, or outside a work session) is not pushed.
   if (!sender || !alert.notified) return { sent: 0, failed: 0, removed: 0 };
   const { repos } = ctx.data;
-  const payload = JSON.stringify(alertPushPayload(alert));
-  const subs = await repos.pushSubscriptions.listForOwners();
+  const ownerPayload = JSON.stringify(alertPushPayload(alert));
+  const teamPayload = JSON.stringify(alertPushPayload(alert, TEAM_ALERTS_URL));
+  // Never to the employee the alert is about (a sub-admin in their own department).
+  const managerIds =
+    alert.departmentId && (alert.kind === 'IDLE' || alert.kind === 'TAMPER')
+      ? (await repos.departments.managerIdsOf(alert.departmentId)).filter(
+          (id) => id !== alert.employeeId,
+        )
+      : [];
+  const subs = [
+    ...(await repos.pushSubscriptions.listForOwners()).map((sub) => ({
+      sub,
+      payload: ownerPayload,
+    })),
+    ...(await repos.pushSubscriptions.listForUsers(managerIds)).map((sub) => ({
+      sub,
+      payload: teamPayload,
+    })),
+  ];
   let sent = 0;
   let failed = 0;
   let removed = 0;
   await Promise.all(
-    subs.map(async (sub) => {
+    subs.map(async ({ sub, payload }) => {
       const result = await sender.send(
         { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
         payload,

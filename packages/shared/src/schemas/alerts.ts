@@ -112,6 +112,8 @@ export const AlertSchema = z.object({
   /** IDLE: the employee. */
   employeeId: IdSchema.nullable(),
   employeeName: z.string().nullable(),
+  /** Phase 13: the employee's department (from their job role) when the alert was read. */
+  departmentId: IdSchema.nullable(),
   idleReason: IdleReasonSchema.nullable(),
   score: z.number().nullable(),
   securityKind: z.string().nullable(),
@@ -129,6 +131,8 @@ export const AlertSchema = z.object({
   /** IDLE: when the employee dismissed "Are you there?" on the laptop. */
   employeeAckAt: z.iso.datetime().nullable(),
   ownerAckAt: z.iso.datetime().nullable(),
+  /** Phase 13: who acknowledged it (the owner or a sub-admin of the employee's department). */
+  ackByName: z.string().nullable(),
 });
 export type Alert = z.infer<typeof AlertSchema>;
 

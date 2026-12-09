@@ -1,8 +1,9 @@
-import type { Employee, JobRole, LiveEmployee, UserStatus } from '@lk/shared';
-import { useQuery } from '@tanstack/react-query';
+import type { Department, Employee, JobRole, LiveEmployee, UserStatus } from '@lk/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { listEmployees } from '../../api/employees';
+import { listDepartments } from '../../api/departments';
+import { listEmployees, reactivateEmployee } from '../../api/employees';
 import { listJobRoles } from '../../api/jobRoles';
 import { useLive } from '../../components/AlertViews';
 import {
@@ -10,10 +11,12 @@ import {
   Button,
   EmptyState,
   ErrorBox,
+  Notice,
   PageHeader,
   SelectField,
   Spinner,
 } from '../../components/ui';
+import { departmentNameOf } from '../../lib/departments';
 import { DEVICE_MODE_LABEL, roleLabel } from '../../lib/labels';
 import { LIVE_STATUS } from '../../lib/liveStatus';
 import { formatHours } from '../../lib/time';
@@ -21,10 +24,17 @@ import { AddEmployeeModal } from './AddEmployeeModal';
 
 export function EmployeesPage() {
   const [roleId, setRoleId] = useState('');
+  const [departmentId, setDepartmentId] = useState('');
   const [status, setStatus] = useState<UserStatus | ''>('ACTIVE');
   const [adding, setAdding] = useState(false);
   const roles = useQuery({ queryKey: ['job-roles'], queryFn: listJobRoles });
-  const filter = { jobRoleId: roleId || undefined, status: status || undefined };
+  const departments = useQuery({ queryKey: ['departments'], queryFn: listDepartments });
+  const filter = {
+    jobRoleId: roleId || undefined,
+    departmentId: departmentId || undefined,
+    status: status || undefined,
+  };
+  const removedOnly = status === 'DEACTIVATED';
   const employees = useQuery({
     queryKey: ['employees', filter],
     queryFn: () => listEmployees(filter),
@@ -49,7 +59,21 @@ export function EmployeesPage() {
           </>
         }
       />
-      <div className="mb-4 grid grid-cols-2 gap-3 md:max-w-md">
+      <div className="mb-4 grid grid-cols-2 gap-3 md:max-w-2xl md:grid-cols-3">
+        <SelectField
+          label="Department"
+          value={departmentId}
+          onChange={(e) => setDepartmentId(e.target.value)}
+        >
+          <option value="">All departments</option>
+          {departments.data
+            ?.filter((d) => !d.archived)
+            .map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+        </SelectField>
         <SelectField label="Role" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
           <option value="">All roles</option>
           {roles.data?.map((role) => (
@@ -64,18 +88,31 @@ export function EmployeesPage() {
           onChange={(e) => setStatus(e.target.value as UserStatus | '')}
         >
           <option value="ACTIVE">Active</option>
-          <option value="DEACTIVATED">Deactivated</option>
+          <option value="DEACTIVATED">Removed</option>
           <option value="">All</option>
         </SelectField>
       </div>
+      {!removedOnly && (
+        <Button variant="ghost" className="mb-2 -ml-2" onClick={() => setStatus('DEACTIVATED')}>
+          Removed employees
+        </Button>
+      )}
       {employees.isPending && <Spinner label="Loading employees…" />}
-      <ErrorBox error={employees.error ?? live.error} />
-      {employees.data?.length === 0 && (
+      <ErrorBox error={employees.error ?? live.error ?? departments.error} />
+      {removedOnly && employees.data && (
+        <RemovedList
+          employees={employees.data}
+          roles={roles.data}
+          departments={departments.data}
+          onBack={() => setStatus('ACTIVE')}
+        />
+      )}
+      {!removedOnly && employees.data?.length === 0 && (
         <EmptyState title="No employees here yet">
           Press &ldquo;Add new employee&rdquo; to create a code for a new person.
         </EmptyState>
       )}
-      {employees.data && employees.data.length > 0 && (
+      {!removedOnly && employees.data && employees.data.length > 0 && (
         <>
           {/* Phones: cards. */}
           <ul className="space-y-2 md:hidden">
@@ -84,6 +121,7 @@ export function EmployeesPage() {
                 <EmployeeCard
                   employee={emp}
                   roles={roles.data}
+                  departments={departments.data}
                   live={liveById.get(emp.id)}
                   loaded={live.data !== undefined}
                 />
@@ -96,6 +134,7 @@ export function EmployeesPage() {
               <tr>
                 <th className="px-3 py-2">Name</th>
                 <th className="px-3 py-2">Role</th>
+                <th className="px-3 py-2">Department</th>
                 <th className="px-3 py-2">Device</th>
                 <th className="px-3 py-2">Status</th>
                 <th className="px-3 py-2">Idle check</th>
@@ -115,6 +154,9 @@ export function EmployeesPage() {
                     </Link>
                   </td>
                   <td className="px-3 py-2">{roleLabel(roles.data, emp.jobRoleId)}</td>
+                  <td className="px-3 py-2">
+                    {departmentNameOf(emp.jobRoleId, roles.data, departments.data)}
+                  </td>
                   <td className="px-3 py-2">
                     {emp.deviceMode ? DEVICE_MODE_LABEL[emp.deviceMode] : '—'}
                   </td>
@@ -139,7 +181,7 @@ export function EmployeesPage() {
   );
 }
 
-/** Deactivated, or (active) the live status: Working, Idle, On break, Offline. */
+/** Removed, or (active) the live status: Working, Idle, On break, Offline. */
 export function StatusBadge({
   status,
   live,
@@ -147,7 +189,7 @@ export function StatusBadge({
   status: UserStatus;
   live?: LiveEmployee | undefined;
 }) {
-  if (status !== 'ACTIVE') return <Badge tone="grey">Deactivated</Badge>;
+  if (status !== 'ACTIVE') return <Badge tone="grey">Removed</Badge>;
   if (!live) return <Badge tone="green">Active</Badge>;
   const s = LIVE_STATUS[live.status];
   return <Badge tone={s.tone}>{s.label}</Badge>;
@@ -166,11 +208,13 @@ function hoursText(
 function EmployeeCard({
   employee,
   roles,
+  departments,
   live,
   loaded,
 }: {
   employee: Employee;
   roles: JobRole[] | undefined;
+  departments: Department[] | undefined;
   live: LiveEmployee | undefined;
   loaded: boolean;
 }) {
@@ -185,11 +229,93 @@ function EmployeeCard({
       </div>
       <p className="mt-1 text-sm text-gray-600">
         {roleLabel(roles, employee.jobRoleId)} ·{' '}
+        {departmentNameOf(employee.jobRoleId, roles, departments)} ·{' '}
         {employee.deviceMode ? DEVICE_MODE_LABEL[employee.deviceMode] : '—'}
       </p>
       <p className="mt-1 text-sm text-gray-800">
         Today {hoursText(live, 'todaySec', loaded)} · Month {hoursText(live, 'monthSec', loaded)}
       </p>
     </Link>
+  );
+}
+
+/** Phase 13: "Remove employee" hides people from every list; they are kept here. */
+function RemovedList({
+  employees,
+  roles,
+  departments,
+  onBack,
+}: {
+  employees: Employee[];
+  roles: JobRole[] | undefined;
+  departments: Department[] | undefined;
+  onBack: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [broughtBack, setBroughtBack] = useState<string | null>(null);
+  const restore = useMutation({
+    mutationFn: (emp: Employee) => reactivateEmployee(emp.id),
+    onSuccess: async (emp) => {
+      setBroughtBack(emp.name);
+      queryClient.setQueryData(['employee', emp.id], emp);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['employees'] }),
+        queryClient.invalidateQueries({ queryKey: ['live'] }),
+        queryClient.invalidateQueries({ queryKey: ['departments'] }),
+      ]);
+    },
+  });
+  return (
+    <section className="space-y-2" aria-labelledby="removed-heading">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="removed-heading" className="font-semibold">
+          Removed employees
+        </h2>
+        <Button variant="ghost" onClick={onBack}>
+          Show active employees
+        </Button>
+      </div>
+      {broughtBack && (
+        <Notice tone="green">
+          {broughtBack} is back and can log in again. Their face scan was deleted when they were
+          removed: open their page and issue a face re-scan code.
+        </Notice>
+      )}
+      <ErrorBox error={restore.error} />
+      {employees.length === 0 && (
+        <EmptyState title="No removed employees">
+          Employees you remove are listed here. Their hours and history are kept.
+        </EmptyState>
+      )}
+      <ul className="space-y-2">
+        {employees.map((emp) => (
+          <li
+            key={emp.id}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm"
+          >
+            <span className="min-w-0">
+              <Link
+                to={`/owner/employees/${emp.id}`}
+                className="font-medium break-words text-blue-800 underline-offset-2 hover:underline"
+              >
+                {emp.name}
+              </Link>
+              <span className="block text-sm text-gray-600">
+                {roleLabel(roles, emp.jobRoleId)} ·{' '}
+                {departmentNameOf(emp.jobRoleId, roles, departments)}
+              </span>
+            </span>
+            <Button
+              variant="secondary"
+              loading={restore.isPending && restore.variables.id === emp.id}
+              disabled={restore.isPending}
+              onClick={() => restore.mutate(emp)}
+            >
+              Bring back
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

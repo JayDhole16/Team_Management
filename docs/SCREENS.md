@@ -35,7 +35,7 @@ Alerts: "Enable alerts" turns on the in-page beep (works only while the page is 
 Toasts: new task assigned.
 
 ### Sub-admin (an employee with access to one or more departments, Phase 13)
-Extra menu items, only while the owner has given access: **Team live** (the Live status cards for their departments), **Team alerts** (alerts for their departments' employees, with Acknowledge, beep and push), **Team hours** (hours per employee of their departments, click through to the month). On a phone they sit under More. No device mode, face data, profile photos, salaries or edits. Later: Projects and tasks for their departments and Completion (Phase 14).
+Extra menu items, only while the owner has given access: **Team live** (the Live status cards for their departments), **Team alerts** (alerts for their departments' employees, with Acknowledge, beep and push), **Team hours** (hours per employee of their departments, click through to the month). Each team page has Live · Alerts · Hours buttons at the top. On a phone the tab bar becomes My Day, My tasks, Updates, **Team** (open-alert badge) and **More** (My hours, Profile, Team alerts, Team hours, Log out). No phone numbers, device mode, face data, profile photos, salaries or edits. When the owner removes the access, the team pages say "No team access" at once. Later: Projects and tasks for their departments and Completion (Phase 14).
 
 ## 3. Desktop agent (no website; small native windows)
 - **Tray icon and menu** — session timer, Start day / Stop session (break) / Resume work / End day / Start work again (End day and Start work again ask first), Open dashboard, status line (Connected / Offline, restricted mode on/off), version.

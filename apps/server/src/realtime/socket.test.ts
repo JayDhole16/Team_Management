@@ -176,6 +176,7 @@ describe('Socket.IO realtime', () => {
         kind: 'TAMPER',
         employeeId: employee.userId,
         employeeName: 'Rahul Sharma',
+        departmentId: null,
         idleReason: null,
         score: null,
         securityKind: null,
@@ -187,6 +188,7 @@ describe('Socket.IO realtime', () => {
         notified: true,
         employeeAckAt: null,
         ownerAckAt: null,
+        ackByName: null,
       },
     });
     expect(await tamper).toEqual({
@@ -336,6 +338,63 @@ describe('Socket.IO realtime', () => {
       userId: me.json<{ data: { id: string } }>().data.id,
     });
     expect(await closed).toBe('io server disconnect');
+  });
+
+  it('Phase 13: a sub-admin gets their departments’ alerts and status, never their own or others, until revoked', async () => {
+    const owner = employee.ownerToken;
+    const inject = (
+      method: 'GET' | 'PUT' | 'POST',
+      path: string,
+      token: string,
+      payload?: object,
+    ) => h.app.inject({ method, url: `/api/v1${path}`, headers: bearer(token), payload });
+    const depts = (await inject('GET', '/departments', owner)).json<{
+      data: { id: string; name: string }[];
+    }>().data;
+    const deptId = (name: string) => depts.find((d) => d.name === name)?.id ?? '';
+    const priya = await h.registerEmployee({
+      email: 'priya@example.com',
+      body: { name: 'Priya Patel', jobRoleId: h.role('editor').id },
+    });
+    const sam = await h.registerEmployee({
+      email: 'sam@example.com',
+      body: { name: 'Sam Rao', jobRoleId: h.role('graphic_designer').id },
+    });
+    const idle = async (token: string) => {
+      await inject('POST', '/sessions/start', token);
+      const res = await inject('POST', '/agent/idle-event', token, {
+        at: h.clock.now().toISOString(),
+        reason: 'NO_FACE',
+      });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    // Rahul (Development) is a sub-admin of Development and Editing.
+    const granted = await inject('PUT', `/employees/${employee.userId}/sub-admin`, owner, {
+      departmentIds: [deptId('Development'), deptId('Editing')],
+    });
+    expect(granted.statusCode, granted.body).toBe(200);
+    const lead = open(employee.accessToken);
+    const ownerSocket = open(owner);
+    await Promise.all([connected(lead), connected(ownerSocket)]);
+
+    // In order: Sam (Graphics), Rahul himself, Priya (Editing). The first idle alert the
+    // sub-admin gets must be Priya's.
+    const first = next<{ userId: string; name: string }>(lead, 'idle:alert');
+    await idle(sam.accessToken);
+    await idle(employee.accessToken);
+    await idle(priya.accessToken);
+    expect(await first).toMatchObject({ userId: priya.userId, name: 'Priya Patel' });
+
+    // Revoke: the page is told, and Editing's live status no longer reaches the socket.
+    const told = next(lead, 'team:access-changed');
+    await inject('PUT', `/employees/${employee.userId}/sub-admin`, owner, { departmentIds: [] });
+    await told;
+    const got = record(lead);
+    const ownerSaw = next<{ userId: string }>(ownerSocket, 'status:changed');
+    await inject('POST', '/sessions/stop', priya.accessToken);
+    expect((await ownerSaw).userId).toBe(priya.userId);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(got).not.toContain('status:changed');
   });
 
   it('closes a socket when its access token expires', async () => {

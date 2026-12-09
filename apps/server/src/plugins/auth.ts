@@ -6,8 +6,14 @@ import { forbidden, unauthorized } from '../lib/errors';
 import { authenticateDevice } from '../services/agent.service';
 import type { ServiceContext } from '../services/context';
 
+/**
+ * `'MANAGER'` (Phase 13): an employee who is a sub-admin of at least one (not archived)
+ * department. Read from the database on every request, so the owner's revoke works at once.
+ */
+export type RouteRole = UserRole | 'MANAGER';
+
 /** Every route must say who may call it: `'public'` or a list of roles. */
-export type RouteAuth = 'public' | readonly UserRole[];
+export type RouteAuth = 'public' | readonly RouteRole[];
 
 export interface RouteAuthEntry {
   method: string;
@@ -27,6 +33,8 @@ declare module 'fastify' {
     authUser: User | null;
     /** Set when the request came from the desktop agent with its device token. */
     authDevice: Device | null;
+    /** On a `'MANAGER'` route called by a sub-admin: the departments they may see. */
+    teamDepartmentIds: string[] | null;
   }
   interface FastifyInstance {
     /** Every registered route and its auth rule (used by the RBAC tests). */
@@ -46,6 +54,7 @@ export function registerAuth(app: FastifyInstance, ctx: ServiceContext) {
   app.decorate('routeAuthTable', [] as RouteAuthEntry[]);
   app.decorateRequest('authUser', null);
   app.decorateRequest('authDevice', null);
+  app.decorateRequest('teamDepartmentIds', null);
 
   app.addHook('onRoute', (route) => {
     const auth = route.config?.auth;
@@ -53,7 +62,7 @@ export function registerAuth(app: FastifyInstance, ctx: ServiceContext) {
       throw new Error(`Route ${String(route.method)} ${route.url} must declare config.auth`);
     }
     const device = route.config?.device === true;
-    if (device && (auth === 'public' || auth.includes('OWNER'))) {
+    if (device && (auth === 'public' || auth.includes('OWNER') || auth.includes('MANAGER'))) {
       throw new Error(`Route ${route.url}: device tokens are for employee routes only`);
     }
     for (const method of [route.method].flat()) {
@@ -92,9 +101,25 @@ export function registerAuth(app: FastifyInstance, ctx: ServiceContext) {
     if (!user || user.status !== 'ACTIVE') throw unauthorized();
     // Signed out everywhere since this token was issued (password reset, token reuse).
     if (claims.tokenVersion !== user.tokenVersion) throw unauthorized();
-    if (!auth.includes(user.role)) throw forbidden();
-    request.authUser = user;
+    if (auth.includes(user.role)) {
+      request.authUser = user;
+      return;
+    }
+    if (user.role === 'EMPLOYEE' && auth.includes('MANAGER')) {
+      const managed = await ctx.data.repos.departments.managedBy(user.id);
+      if (managed.length === 0) throw forbidden();
+      request.authUser = user;
+      request.teamDepartmentIds = managed.map((m) => m.department.id);
+      return;
+    }
+    throw forbidden();
   });
+}
+
+/** A sub-admin's departments on a `'MANAGER'` route (the onRequest hook guarantees them). */
+export function currentTeamDepartments(request: FastifyRequest): string[] {
+  if (!request.teamDepartmentIds) throw forbidden();
+  return request.teamDepartmentIds;
 }
 
 /** The signed-in user on a non-public route (the onRequest hook guarantees it). */

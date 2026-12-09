@@ -2,18 +2,25 @@ import { createBrowserRouter, Navigate } from 'react-router';
 import { homeFor } from '../auth/access';
 import { useAuth } from '../auth/AuthProvider';
 import { RequireAccess } from '../auth/guards';
+import { TeamGuard } from '../components/TeamViews';
 import { FullPageSpinner } from '../components/ui';
 import { EmployeeLayout } from '../layouts/EmployeeLayout';
 import { OwnerLayout } from '../layouts/OwnerLayout';
+import { EmployeeMorePage } from '../pages/employee/MorePage';
 import { MyDayPage } from '../pages/employee/MyDayPage';
 import { MyHoursPage } from '../pages/employee/MyHoursPage';
 import { MyTasksPage } from '../pages/employee/MyTasksPage';
 import { ProfilePage } from '../pages/employee/ProfilePage';
+import { TeamAlertsPage } from '../pages/employee/team/TeamAlertsPage';
+import { TeamHoursPage } from '../pages/employee/team/TeamHoursPage';
+import { TeamLivePage } from '../pages/employee/team/TeamLivePage';
+import { TeamMemberPage } from '../pages/employee/team/TeamMemberPage';
 import { UpdatesPage as MyUpdatesPage } from '../pages/employee/UpdatesPage';
 import { HealthPage } from '../pages/HealthPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { AccessRulesPage } from '../pages/owner/AccessRulesPage';
 import { AlertsPage } from '../pages/owner/AlertsPage';
+import { DepartmentsPage } from '../pages/owner/DepartmentsPage';
 import { EmployeeDetailPage } from '../pages/owner/EmployeeDetailPage';
 import { EmployeesPage } from '../pages/owner/EmployeesPage';
 import { InvitesPage } from '../pages/owner/InvitesPage';
@@ -60,6 +67,7 @@ export const router = createBrowserRouter([
           { path: 'employees', element: <EmployeesPage /> },
           { path: 'employees/:id', element: <EmployeeDetailPage /> },
           { path: 'invites', element: <InvitesPage /> },
+          { path: 'departments', element: <DepartmentsPage /> },
           { path: 'access-rules', element: <AccessRulesPage /> },
           { path: 'projects', element: <ProjectsPage /> },
           { path: 'projects/new', element: <NewProjectPage /> },
@@ -83,6 +91,18 @@ export const router = createBrowserRouter([
           { path: 'updates', element: <MyUpdatesPage /> },
           { path: 'hours', element: <MyHoursPage /> },
           { path: 'profile', element: <ProfilePage /> },
+          { path: 'more', element: <EmployeeMorePage /> },
+          // Phase 13: sub-admins only (the server checks the departments on every request).
+          {
+            path: 'team',
+            element: <TeamGuard />,
+            children: [
+              { index: true, element: <TeamLivePage /> },
+              { path: 'alerts', element: <TeamAlertsPage /> },
+              { path: 'hours', element: <TeamHoursPage /> },
+              { path: 'members/:id', element: <TeamMemberPage /> },
+            ],
+          },
         ],
       },
     ],

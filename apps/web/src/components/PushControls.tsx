@@ -16,7 +16,7 @@ const PUSH_STATE_KEY = ['push-state'] as const;
  * even when the page is closed. On iPhone it works only for the installed app, so the hint
  * comes first.
  */
-export function PushControls() {
+export function PushControls({ team = false }: { team?: boolean }) {
   const queryClient = useQueryClient();
   const support = pushSupportFrom(currentPushEnvironment());
   const config = useQuery({
@@ -51,7 +51,9 @@ export function PushControls() {
     <Card className="space-y-2">
       <h2 className="font-semibold">Phone notifications</h2>
       <p className="text-sm text-gray-700">
-        Get idle and security alerts on this device even when this page is closed.
+        {team
+          ? 'Get idle and restricted mode alerts of your team on this device even when this page is closed.'
+          : 'Get idle and security alerts on this device even when this page is closed.'}
       </p>
       {support === 'ios-install' && (
         <Notice tone="amber">

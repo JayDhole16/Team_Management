@@ -16,6 +16,7 @@ function emp(overrides: Partial<LiveEmployee>): LiveEmployee {
     userId: '11111111-1111-4111-8111-111111111111',
     name: 'A',
     jobRole: null,
+    departmentId: null,
     status: 'OFFLINE',
     agentRunning: false,
     session: null,

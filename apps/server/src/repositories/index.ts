@@ -5,6 +5,7 @@ import { createAuditRepository } from './audit.repository';
 import { createBlockedAttemptRepository } from './blocked-attempt.repository';
 import { createConsentRepository } from './consent.repository';
 import { createDayEndRepository } from './day-end.repository';
+import { createDepartmentRepository } from './department.repository';
 import { createDeviceRepository } from './device.repository';
 import { createJobRoleRepository } from './job-role.repository';
 import { createProgressUpdateRepository } from './progress-update.repository';
@@ -27,6 +28,7 @@ export function createRepos(db: Db) {
   return {
     users: createUserRepository(db),
     jobRoles: createJobRoleRepository(db),
+    departments: createDepartmentRepository(db),
     accessCodes: createAccessCodeRepository(db),
     refreshTokens: createRefreshTokenRepository(db),
     devices: createDeviceRepository(db),

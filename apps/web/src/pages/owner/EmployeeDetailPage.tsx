@@ -4,6 +4,7 @@ import {
   RESTRICTION_SCOPE_LABELS,
   RESTRICTION_STATE_LABELS,
   type CodeCreated,
+  type Department,
   type DeviceView,
   type DeviceMode,
   type Employee,
@@ -14,7 +15,6 @@ import { buildEmployeePatch } from './employeePatch';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
-import { serverNow } from '../../api/clock';
 import { createFaceRescanCode, createPasswordResetCode, revokeCode } from '../../api/codes';
 import {
   deactivateEmployee,
@@ -25,6 +25,7 @@ import {
   updateEmployee,
 } from '../../api/employees';
 import { listAlerts } from '../../api/alerts';
+import { listDepartments, setSubAdminDepartments } from '../../api/departments';
 import { listJobRoles } from '../../api/jobRoles';
 import { AlertCard, useLive } from '../../components/AlertViews';
 import { ALERTS_KEY } from '../../realtime/effects';
@@ -33,9 +34,8 @@ import { listUpdates } from '../../api/updates';
 import { InboxLink, RecentUpdates } from '../../components/UpdateViews';
 import { TaskStatusBadge } from '../../components/TaskViews';
 import { sortTasks } from '../../lib/tasks';
-import { fetchMonthHours, fetchTodayHours } from '../../api/reports';
 import { CodePanel } from '../../components/CodePanel';
-import { MonthHoursView, MonthPicker, SessionList, Stat } from '../../components/HoursViews';
+import { UserHoursCard } from '../../components/HoursViews';
 import {
   Button,
   Card,
@@ -47,14 +47,17 @@ import {
   SelectField,
   Spinner,
 } from '../../components/ui';
+import { departmentNameOf, sameIds, subAdminChoices, toggleId } from '../../lib/departments';
 import { DEVICE_MODE_LABEL, roleLabel } from '../../lib/labels';
-import { formatDateTime, formatDay, formatHours, istMonth } from '../../lib/time';
+import { formatDateTime, formatDay } from '../../lib/time';
+import { NoDepartmentsNotice } from './DepartmentsPage';
 import { StatusBadge } from './EmployeesPage';
 
 export function EmployeeDetailPage() {
   const { id = '' } = useParams();
   const employee = useQuery({ queryKey: ['employee', id], queryFn: () => getEmployee(id) });
   const roles = useQuery({ queryKey: ['job-roles'], queryFn: listJobRoles });
+  const departments = useQuery({ queryKey: ['departments'], queryFn: listDepartments });
   const live = useLive().data?.employees.find((e) => e.userId === id);
 
   if (employee.isPending) return <Spinner label="Loading…" />;
@@ -70,20 +73,36 @@ export function EmployeeDetailPage() {
         ‹ All employees
       </Link>
       <PageHeader title={emp.name} actions={<StatusBadge status={emp.status} live={live} />} />
-      <Profile emp={emp} roles={roles.data} />
-      <Hours userId={emp.id} />
+      <Profile emp={emp} roles={roles.data} departments={departments.data} />
+      <UserHoursCard userId={emp.id} />
       <Tasks userId={emp.id} />
       <Updates userId={emp.id} />
       <IdleEvents userId={emp.id} />
       <Devices userId={emp.id} companyMac={emp.deviceMode === 'COMPANY_MACBOOK'} />
       <TamperEvents userId={emp.id} />
       {emp.status === 'ACTIVE' && <Settings key={emp.id} emp={emp} roles={roles.data ?? []} />}
+      {emp.status === 'ACTIVE' && (
+        <SubAdminAccess
+          key={`sub-admin:${emp.id}`}
+          emp={emp}
+          departments={departments.data}
+          error={departments.error}
+        />
+      )}
       <Actions emp={emp} />
     </div>
   );
 }
 
-function Profile({ emp, roles }: { emp: Employee; roles: JobRole[] | undefined }) {
+function Profile({
+  emp,
+  roles,
+  departments,
+}: {
+  emp: Employee;
+  roles: JobRole[] | undefined;
+  departments: Department[] | undefined;
+}) {
   const rows: [string, string][] = [
     ['Email', emp.email],
     ['Phone', emp.phone ?? '—'],
@@ -92,6 +111,7 @@ function Profile({ emp, roles }: { emp: Employee; roles: JobRole[] | undefined }
       [emp.emergencyContactName, emp.emergencyContactPhone].filter(Boolean).join(', ') || '—',
     ],
     ['Job role', roleLabel(roles, emp.jobRoleId)],
+    ['Department', departmentNameOf(emp.jobRoleId, roles, departments)],
     ['Device type', emp.deviceMode ? DEVICE_MODE_LABEL[emp.deviceMode] : '—'],
     ['Idle check', `every ${emp.idleIntervalMin} min`],
     ['Joined', formatDay(emp.joiningDate)],
@@ -156,43 +176,6 @@ function ProfilePhoto({ emp }: { emp: Employee }) {
     />
   ) : (
     <div className="h-32 w-32 shrink-0 animate-pulse rounded-xl bg-gray-100" aria-hidden />
-  );
-}
-
-function Hours({ userId }: { userId: string }) {
-  const [month, setMonth] = useState(() => istMonth(serverNow()));
-  const today = useQuery({
-    queryKey: ['hours-today', userId],
-    queryFn: () => fetchTodayHours({ userId }),
-    refetchInterval: 60_000,
-  });
-  const monthly = useQuery({
-    queryKey: ['hours-month', userId, month],
-    queryFn: () => fetchMonthHours({ userId, month }),
-  });
-  return (
-    <Card>
-      <h2 className="mb-2 font-semibold">Hours</h2>
-      <dl className="mb-4 grid grid-cols-2 gap-2">
-        <Stat label="Today" value={today.data ? formatHours(today.data.todaySec) : '…'} />
-        <Stat label="This month" value={today.data ? formatHours(today.data.monthSec) : '…'} />
-      </dl>
-      <div className="mb-3">
-        <MonthPicker month={month} maxMonth={istMonth(serverNow())} onChange={setMonth} />
-      </div>
-      <ErrorBox error={today.error ?? monthly.error} />
-      {monthly.data && (
-        <div className="space-y-4">
-          <MonthHoursView data={monthly.data} />
-          <details>
-            <summary className="flex min-h-11 cursor-pointer items-center text-sm text-blue-800">
-              Sessions and breaks
-            </summary>
-            <SessionList data={monthly.data} />
-          </details>
-        </div>
-      )}
-    </Card>
   );
 }
 
@@ -388,6 +371,8 @@ function Settings({ emp, roles }: { emp: Employee; roles: JobRole[] }) {
     onSuccess: (updated) => {
       queryClient.setQueryData(['employee', emp.id], updated);
       void queryClient.invalidateQueries({ queryKey: ['employees'] });
+      // A new job role can mean a new department (its employee count).
+      void queryClient.invalidateQueries({ queryKey: ['departments'] });
     },
   });
 
@@ -501,19 +486,21 @@ function Actions({ emp }: { emp: Employee }) {
   const refresh = (updated: Employee) => {
     queryClient.setQueryData(['employee', emp.id], updated);
     void queryClient.invalidateQueries({ queryKey: ['employees'] });
-    // Deactivation closes the open work session.
+    // Removing closes the open work session.
     void queryClient.invalidateQueries({ queryKey: ['hours-today', emp.id] });
     void queryClient.invalidateQueries({ queryKey: ['hours-month', emp.id] });
+    // Remove takes sub-admin access away and changes the department counts.
+    void queryClient.invalidateQueries({ queryKey: ['departments'] });
   };
 
   const issue = (name: string, create: (id: string) => Promise<CodeCreated>) =>
     run(name, async () => setCode(await create(emp.id)));
 
-  function deactivate() {
+  function remove() {
     const ok = window.confirm(
-      `Deactivate ${emp.name}? They are signed out everywhere, their work session ends and their face scan is deleted. Their hours and history are kept.`,
+      `Remove ${emp.name}? They are signed out everywhere, their work session ends, their face scan is deleted and any sub-admin access is taken away. Their hours and history are kept, and you can bring them back from "Removed employees".`,
     );
-    if (ok) void run('deactivate', async () => refresh(await deactivateEmployee(emp.id)));
+    if (ok) void run('remove', async () => refresh(await deactivateEmployee(emp.id)));
   }
 
   return (
@@ -536,15 +523,16 @@ function Actions({ emp }: { emp: Employee }) {
           >
             Issue face re-scan code
           </Button>
-          <Button variant="danger" loading={busy === 'deactivate'} onClick={deactivate}>
-            Deactivate
+          <Button variant="danger" loading={busy === 'remove'} onClick={remove}>
+            Remove employee
           </Button>
         </div>
       ) : (
         <div className="mt-2 space-y-2">
           <p className="text-sm text-gray-700">
-            They can log in again after reactivating. Their face scan was deleted, so also give them
-            a face re-scan code (they enter it on their Profile page).
+            Removed. Their hours and history are kept. If you bring them back they can log in again;
+            their face scan was deleted, so also give them a face re-scan code (they enter it on
+            their Profile page). Sub-admin access is not given back by itself.
           </p>
           <Button
             loading={busy === 'reactivate'}
@@ -552,7 +540,7 @@ function Actions({ emp }: { emp: Employee }) {
               void run('reactivate', async () => refresh(await reactivateEmployee(emp.id)))
             }
           >
-            Reactivate
+            Bring back
           </Button>
         </div>
       )}
@@ -565,6 +553,85 @@ function Actions({ emp }: { emp: Employee }) {
           />
         )}
       </Modal>
+    </Card>
+  );
+}
+
+/**
+ * Phase 13: the departments this employee is a sub-admin of. Sub-admins see live status,
+ * alerts and working hours of the employees in those departments; they cannot change
+ * settings, see profile photos or add or remove employees.
+ */
+function SubAdminAccess({
+  emp,
+  departments,
+  error,
+}: {
+  emp: Employee;
+  departments: Department[] | undefined;
+  error: unknown;
+}) {
+  const queryClient = useQueryClient();
+  const [ticked, setTicked] = useState<string[]>(emp.managedDepartmentIds);
+  const save = useMutation({
+    mutationFn: () => setSubAdminDepartments(emp.id, ticked),
+    onSuccess: (updated) => {
+      setTicked(updated.managedDepartmentIds);
+      queryClient.setQueryData(['employee', emp.id], updated);
+      void queryClient.invalidateQueries({ queryKey: ['departments'] });
+    },
+  });
+  const choices = departments ? subAdminChoices(departments, emp.managedDepartmentIds) : [];
+  const changed = !sameIds(ticked, emp.managedDepartmentIds);
+
+  return (
+    <Card>
+      <h2 className="mb-1 font-semibold">Sub-admin access</h2>
+      <p className="mb-3 text-sm text-gray-700">
+        A sub-admin sees live status, alerts and working hours of the employees in the ticked
+        departments. They cannot change settings, see profile photos or add or remove employees.
+      </p>
+      <ErrorBox error={error} />
+      {departments && choices.length === 0 && <NoDepartmentsNotice />}
+      {choices.length > 0 && (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          <fieldset className="space-y-1">
+            <legend className="sr-only">Departments {emp.name} is a sub-admin of</legend>
+            {choices.map((d) => (
+              <label
+                key={d.id}
+                className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-gray-50"
+              >
+                <input
+                  type="checkbox"
+                  className="h-5 w-5"
+                  checked={ticked.includes(d.id)}
+                  onChange={(e) => setTicked(toggleId(ticked, d.id, e.target.checked))}
+                />
+                <span className="break-words">
+                  {d.name}
+                  {d.archived && ' (archived: gives no access)'}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <ErrorBox error={save.error} />
+          {save.isSuccess && !changed && (
+            <Notice tone="green">
+              Saved. {emp.name} sees the change at once (the page refreshes by itself).
+            </Notice>
+          )}
+          <Button type="submit" loading={save.isPending} disabled={!changed}>
+            Save sub-admin access
+          </Button>
+        </form>
+      )}
     </Card>
   );
 }
