@@ -84,6 +84,35 @@ Tags: [DECISION] ask the client · [SETUP] install or configure · [TEST] check 
 - [TEST] Check the default Windows apps' program files and publishers on a real laptop (Task Manager > Details > Properties > Digital Signatures) and add the missing publishers.
 - [DECISION] (answered 2026-12-09: Own laptops starts On, all consents are taken.) Watch "Blocked apps and websites" for the first days and allow what people need; switch Own laptops to Log only if too much is blocked.
 
+## Client change requests (Phases 13-17, built before Phase 11)
+- [PAID][DECISION] Agree price and timeline with the client: salary slips (payroll) and field-worker location were outside the original quotation (PRD section 4).
+- [DECISION] Optionally let Claude update docs/PRD.md and CLAUDE.md with the new roles (sub-admin, field worker, freelancer) and rules for location privacy and salary confidentiality. Claude does not edit them unless you ask.
+
+## Phase 13 Departments, sub-admins, remove employee
+- [DECISION] Check the starting departments: Development (frontend, backend, AI, full-stack), Graphics (graphic designer), Editing (editor). You can change them later on the Departments page.
+- [SETUP] After pulling: `pnpm db:migrate`, then `pnpm db:seed` (adds the departments once).
+- [TEST] As the owner, give a test employee sub-admin access to one department. Sign in as them (a private window): Team live, Team alerts and Team hours list only that department. Remove that access: the Team pages are gone at the next click.
+- [TEST] Remove an employee: they disappear from the lists and cannot sign in; "Bring back" restores them (their face scan needs a re-scan code, as before).
+
+## Phase 14 Projects and tasks for sub-admins, Completion tab
+- [TEST] Give a project to a sub-admin; as the sub-admin assign its tasks to employees of their department; check the Completion page as owner, sub-admin and employee (desktop and phone).
+
+## Phase 15 Work types: field workers and freelancers
+- [LEGAL][BLOCKER for real use] Get consent v6 approved by the client (field workers' location at Start day, check-ins and End day, used for travelling allowance, kept 13 months). The paper form must say the same.
+- [SETUP] Field workers need the HTTPS address (Cloudflare Tunnel, Phase 11 dry run) because phones allow location only over HTTPS.
+- [TEST] On a real phone as a field worker: Start day, two check-ins at different places, End day; the owner sees the visits and km. Try once with location denied.
+- [TEST] As a freelancer on the desktop agent: nothing is blocked; pick a task with "Working on"; the hours appear on that task.
+
+## Phase 16 Breaks, holidays, paid leave, working-hours alerts
+- [DECISION] Confirm the defaults: reminder when the break time is up, owner alert 5 minutes later; "day ended short" also checked at 00:05 for days never ended.
+- [SETUP] Add this year's company holidays on the Holidays page.
+- [TEST] On the agent and the web: take lunch, tea, tea; the next Break suggests End day; an extra break alerts the owner; overrun a tea break by 5 minutes; check the 8 h and 9 h notices (Claude gives a quick way to test without waiting 9 hours).
+
+## Phase 17 Salary slips and freelancer statements
+- [SETUP] Enter each employee's monthly salary and the rate per km in the app (owner only).
+- [TEST] Check one slip by hand with a calculator (a full month, and one with holidays and paid leave). Download the PDF on a computer and on a phone.
+- [DECISION] Tell employees that slips appear on the 12th for the previous month.
+
 ## Phase 11 Packaging and deployment (prepare on your laptop)
 - [SETUP] Claude builds the Mac and Windows installers, install scripts and the deploy/ folder.
 - [TEST] Dry-run production deployment on your laptop (production compose file plus a Cloudflare quick tunnel). Log in from the MacBook and your phone over HTTPS.

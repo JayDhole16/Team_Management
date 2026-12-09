@@ -16,6 +16,11 @@ Update this at the end of every phase (the `/phase` command does it).
 | 9 | Face scan, idle detection and verification | done | 2026-10-23 | Human face library (spike), guided face scan with photo confirm and glasses option, duplicate check, re-scan, encrypted photo; agent idle checks with camera window, "Are you there?", offline event queue. See "Phase 9" below. |
 | 10 | Restricted mode | done (Mac checks pending) | 2026-12-08 | Access rules page (Off / Learn / On, apps, websites, blocked attempts), agent website filter and app guard on company MacBooks, admin setup and emergency unblock scripts, tamper and device-mismatch alerts, consent v3. Built and tested on Windows; the real Mac checks are manual. Follow-up the same day: blocking only during work sessions, mode On from the start, Google search / PowerPoint / WhatsApp on the default list, consent v4, rule 5 changed for a later personal-laptop phase (10b). See "Phase 10" below and docs/RESTRICTED_MODE.md. |
 | 10b | Restricted mode on own laptops | done (test-account checks pending) | 2026-12-09 | "Own laptops: Off / Log only / On" switch (starts On since 2026-12-09; the stricter of it and the main mode; Off until the employee accepts consent v5), shared lists plus Allowed Windows apps (program file and publisher), Windows WinINET proxy through a PowerShell helper with a crash guard and RunOnce, personal-Mac networksetup with a watcher, AGENT_CLOSED and PROXY_NOT_SET alerts, `scripts/win-unblock.ps1`, `mac-unblock.sh --own`, consent v5. Built and checked read-only on this laptop; blocking on a Windows test account and a spare Mac user is manual. See "Phase 10b" below and docs/RESTRICTED_MODE.md section 9. |
+| 13 | Departments, sub-admins, remove employee | todo | | Client change request 2026-12-09; built before 11 and 12. |
+| 14 | Projects and tasks for sub-admins, Completion tab | todo | | |
+| 15 | Work types: field workers and freelancers | todo | | |
+| 16 | Breaks, holidays, paid leave, working-hours alerts | todo | | |
+| 17 | Salary slips and freelancer statements | todo | | |
 | 11 | Packaging and deployment | todo | | |
 | 12 | Hardening and handover | todo | | |
 
@@ -911,6 +916,13 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - Q19: phone push alerts wanted.
 - Q20: "do whatever is best": standard (non-admin) macOS accounts for company MacBook users.
 - 2026-12-08: work time counts only while the desktop agent runs; a web start counts from the start if the agent joins within 3 minutes, otherwise from the agent's first heartbeat (PRD not edited).
+- 2026-12-09, client change requests (Phases 13-17, docs/BUILD_PLAN.md), the user's answers:
+  - Departments group job roles; an employee's department follows from their job role. Sub-admins (owner grants per department, several allowed) give tasks and projects in their departments and see completion, live status, alerts and working hours there; not salaries, not adding or removing employees.
+  - Remove employee = deactivate and hide, history kept, with a "Removed employees" list and "Bring back".
+  - Salary = monthly salary x share of expected hours (Mon-Sat, 8 h a day), no overtime pay; holidays and per-employee paid leave set by the owner; owner bonus and deduction lines; slips visible to the owner on the 10th and to the employee on the 12th; real PDF download (pdf-lib, new dependency approved).
+  - Breaks: 1 hour a day (lunch 30, tea 15, tea 15, or all at once); after the hour, Break suggests End day, an extra break is allowed and alerts the owner. Alerts: employee "8 h done"; owner "day ended short"; owner "break ran over" plus an employee reminder; employee and owner "day past 9 h".
+  - Field workers: phone only, no agent, hours from Start day, location at Start day, check-ins and End day; travelling allowance = straight-line km x rate.
+  - Freelancers: fixed price per task, hours per task shown, desktop agent without blocking, monthly statement.
 - 2026-12-09: all consents are taken (client approved consent v2026-12-v5); the Own laptops switch starts On.
 - Phase 10b (2026-12-08): own laptops restricted during work sessions for all employees (no per-employee setting), built with an "Own laptops" switch that starts Off; one shared list plus Windows apps; agent quit or crash in a session gives the internet back and alerts the owner; consent v2026-12-v5.
 - Phase 10 follow-up (2026-12-08): blocking only during work sessions (company Macs too); mode On from the start, no learn period; hosting domains and Terminal stay; Google search, PowerPoint, Excel and WhatsApp on the default list; employees' own laptops to be restricted during work sessions in a later phase 10b (CLAUDE.md rule 5 changed); consent v2026-12-v4.

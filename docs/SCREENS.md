@@ -19,6 +19,8 @@ Build the pages that exist in each phase; later phases fill in the rest. Status 
 8. **Alerts** — history of idle and security alerts (employee, reason, time, acknowledged), acknowledge button.
 9. **Access rules** — for company MacBooks: allowed apps and websites (add, remove, enable), learn mode toggle, log of attempted blocked items, tamper events.
 10. **Settings** — LLM health (Ollama online, model name, Test button), default idle interval, owner profile and password, agent download links.
+11. **Departments** (Phase 13) — departments with their job roles; add, rename, archive (only when nobody is in it); move a job role to another department; add a job role to a department. Employee page gains a **Sub-admin access** card (one checkbox per department) and the action **Remove employee** (was Deactivate; history kept). Employees page: department filter and a **Removed employees** list with **Bring back**.
+12. (Later phases, outline) **Completion** (14): projects with percent done and tasks with completed dates. **Field visits** (15): per field worker and day, the check-ins and km. **Holidays** (16): company holidays; paid leave on the employee page. **Salary** (17): month overview with the total, slips per employee (draft from the 10th, add bonus/deduction lines, published on the 12th), PDF download.
 
 ### Owner on a phone
 Same pages, same address, from anywhere. Below 768 px wide: bottom tab bar (Overview, Live, Alerts, Tasks, More), tables turn into cards, buttons at least 44 px tall, forms single column. Overview, Live status, Alerts and Updates are designed phone-first. "Add new employee" works on a phone (code shown large with Copy).
@@ -31,6 +33,9 @@ Alerts: "Enable alerts" turns on the in-page beep (works only while the page is 
 4. **My hours** — today, month total, per-day list, session list with breaks.
 5. **Profile** — name, role, change password, enter a face re-scan code, download the desktop agent, device info.
 Toasts: new task assigned.
+
+### Sub-admin (an employee with access to one or more departments, Phase 13)
+Extra menu items, only while the owner has given access: **Team live** (the Live status cards for their departments), **Team alerts** (alerts for their departments' employees, with Acknowledge, beep and push), **Team hours** (hours per employee of their departments, click through to the month). On a phone they sit under More. No device mode, face data, profile photos, salaries or edits. Later: Projects and tasks for their departments and Completion (Phase 14).
 
 ## 3. Desktop agent (no website; small native windows)
 - **Tray icon and menu** — session timer, Start day / Stop session (break) / Resume work / End day / Start work again (End day and Start work again ask first), Open dashboard, status line (Connected / Offline, restricted mode on/off), version.
