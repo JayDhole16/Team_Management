@@ -210,7 +210,7 @@ test('access rules: lists, mode switch, blocked attempts with Allow, tamper aler
   await expect(on).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('a company MacBook employee signed in on Windows: mismatch alert, own-laptop rules Off', async ({
+test('a company MacBook employee signed in on Windows: mismatch alert, own-laptop rules On', async ({
   page,
   request,
 }, testInfo) => {
@@ -218,8 +218,8 @@ test('a company MacBook employee signed in on Windows: mismatch alert, own-lapto
   const name = `Win ${tag}`;
   const employee = await createEmployeeViaApi(request, { name, deviceMode: 'COMPANY_MACBOOK' });
   const agent = await agentLogin(request, { ...employee, tag, os: 'windows' });
-  // Another computer follows the own-laptop switch, which starts Off (Phase 10b).
-  expect(agent.config.restriction?.ownMode).toBe('OFF');
+  // Another computer follows the own-laptop switch, which starts On (decided 2026-12-09).
+  expect(agent.config.restriction?.ownMode).toBe('ENFORCE');
   await agent.report({
     status: {
       platform: 'windows',
@@ -227,7 +227,7 @@ test('a company MacBook employee signed in on Windows: mismatch alert, own-lapto
       companySetup: false,
       userListed: false,
       dryRun: false,
-      state: 'OFF',
+      state: 'PAUSED',
       proxyOk: null,
     },
   });
@@ -241,7 +241,7 @@ test('a company MacBook employee signed in on Windows: mismatch alert, own-lapto
   await expect(alert.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
 });
 
-test('own laptops: Log only then On, a Windows app with publisher, agent-closed alert, Allow', async ({
+test('own laptops: starts On, Off, Log only, On again, a Windows app with publisher, agent-closed alert, Allow', async ({
   page,
   request,
 }, testInfo) => {
@@ -252,11 +252,13 @@ test('own laptops: Log only then On, a Windows app with publisher, agent-closed 
     await stubAudio(page);
     await openAccessRules(page, testInfo.project.name === 'phone');
 
-    // Starts Off; Log only needs no confirm, On does.
+    // Starts On; Off and Log only need no confirm, On does.
     const own = page.getByRole('group', { name: 'Own laptops' });
     const ownOff = own.getByRole('button', { name: 'Off' });
     const ownLog = own.getByRole('button', { name: 'Log only' });
     const ownOn = own.getByRole('button', { name: 'On (block)' });
+    await expect(ownOn).toHaveAttribute('aria-pressed', 'true');
+    await ownOff.click();
     await expect(ownOff).toHaveAttribute('aria-pressed', 'true');
     await ownLog.click();
     await expect(ownLog).toHaveAttribute('aria-pressed', 'true');
@@ -340,11 +342,10 @@ test('own laptops: Log only then On, a Windows app with publisher, agent-closed 
     await closed.first().getByRole('button', { name: 'Acknowledge' }).click();
     await expect(closed.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
 
-    // Back to Off (no confirm needed): the default the other tests expect.
-    await ownOff.click();
-    await expect(ownOff).toHaveAttribute('aria-pressed', 'true');
+    // Left On: the default the other tests expect.
+    await expect(ownOn).toHaveAttribute('aria-pressed', 'true');
     await expectNoSideScroll(page);
   } finally {
-    await setOwnModeViaApi(request, 'OFF');
+    await setOwnModeViaApi(request, 'ENFORCE');
   }
 });

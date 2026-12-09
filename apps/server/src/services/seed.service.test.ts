@@ -23,11 +23,15 @@ describe('runSeed', () => {
     expect(await runSeed(data, input, now)).toEqual({
       jobRoles: 6,
       allowlist: 'created',
+      windowsApps: 'added',
+      ownLaptops: 'turned-on',
       owner: 'created',
     });
     expect(await runSeed(data, input, now)).toEqual({
       jobRoles: 6,
       allowlist: 'exists',
+      windowsApps: 'exists',
+      ownLaptops: 'unchanged',
       owner: 'exists',
     });
     const db = testPrisma();
@@ -61,7 +65,7 @@ describe('runSeed', () => {
       DEFAULT_ALLOWED_WINDOWS_APPS.length,
     );
     expect(await db.restrictionSettings.findFirst()).toMatchObject({
-      ownMode: 'OFF',
+      ownMode: 'ENFORCE',
       windowsDefaultsAdded: true,
     });
     // A removed one is never added back.
@@ -83,6 +87,39 @@ describe('runSeed', () => {
       DEFAULT_ALLOWED_WINDOWS_APPS.length,
     );
     expect(await db.allowlistEntry.count({ where: { value: 'github.com' } })).toBe(0);
+  });
+
+  it('turns Own laptops On once only: an owner who switched it Off keeps it Off', async () => {
+    const data = createDataAccess(testPrisma());
+    await runSeed(data, input, now);
+    const db = testPrisma();
+    await db.restrictionSettings.update({ where: { id: 1 }, data: { ownMode: 'OFF' } });
+    await runSeed(data, input, now);
+    expect(await db.restrictionSettings.findFirst()).toMatchObject({ ownMode: 'OFF' });
+  });
+
+  it('leaves Own laptops Off on an older install whose website list is empty', async () => {
+    const data = createDataAccess(testPrisma());
+    await runSeed(data, input, now);
+    const db = testPrisma();
+    // A Phase 10 install: no Windows apps yet, and the owner switched every website off.
+    await db.allowlistEntry.deleteMany({ where: { kind: 'WIN_APP' } });
+    await db.allowlistEntry.updateMany({ where: { kind: 'DOMAIN' }, data: { enabled: false } });
+    await db.restrictionSettings.update({
+      where: { id: 1 },
+      data: { ownMode: 'OFF', windowsDefaultsAdded: false },
+    });
+    expect(await runSeed(data, input, now)).toMatchObject({
+      windowsApps: 'added',
+      ownLaptops: 'unchanged',
+    });
+    expect(await db.restrictionSettings.findFirst()).toMatchObject({
+      ownMode: 'OFF',
+      windowsDefaultsAdded: true,
+    });
+    expect(await db.allowlistEntry.count({ where: { kind: 'WIN_APP' } })).toBe(
+      DEFAULT_ALLOWED_WINDOWS_APPS.length,
+    );
   });
 
   it('never overwrites an existing owner password', async () => {

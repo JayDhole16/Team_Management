@@ -75,14 +75,14 @@ Tags: [DECISION] ask the client · [SETUP] install or configure · [TEST] check 
 - [PAID][DECISION] Tell the client that without an MDM service the blocking is best-effort. MDM is a paid subscription if they want it stronger.
 
 ## Phase 10b Restricted mode on own laptops (work sessions only)
-- [LEGAL][BLOCKER for real use] Get consent v2026-12-v5 approved by the client (own laptops restricted during work sessions; the owner is told when the agent is closed during a session). The paper form must say the same.
-- [SETUP][BLOCKER for the real test] A separate Windows test account (Settings > Accounts > Other users) and a spare Mac test user. NEVER your daily account (CLAUDE.md rule 6). A packaged agent is needed: the dev agent never touches the system. Quit your own dev agent while testing on the other Windows account (both use port 28100).
-- [SETUP] After pulling: `pnpm db:migrate` (adds the Own laptops switch, Off), then `pnpm db:seed` once (adds the default Windows apps, only the first time).
-- [TEST] Windows test account: Own laptops Log only, then On; Start day → a non-allowed app closes after 30 s and a non-allowed site is refused; Stop and End day → everything works; quit the agent and end it from Task Manager during a session → internet back within a few seconds, the owner gets "agent closed"; restart the PC during a session → internet back after sign-in.
+- [LEGAL] (done 2026-12-09: the client approved consent v2026-12-v5 and the consents are taken.) The paper form must say the same as the agent's text.
+- [SETUP][BLOCKER before employees get the agent] A separate Windows test account (Settings > Accounts > Other users) and a spare Mac test user. NEVER your daily account (CLAUDE.md rule 6). A packaged agent is needed: the dev agent never touches the system. Quit your own dev agent while testing on the other Windows account (both use port 28100).
+- [SETUP] After pulling: `pnpm db:migrate` (adds the Own laptops switch and the Windows apps list to the database), then `pnpm db:seed` (adds the default Windows apps and switches Own laptops On, only the first time). Done on the dev laptop's database on 2026-12-09.
+- [TEST][BLOCKER before employees get the agent] Windows test account, Own laptops On: Start day → a non-allowed app closes after 30 s and a non-allowed site is refused; Stop and End day → everything works; quit the agent and end it from Task Manager during a session → internet back within a few seconds, the owner gets "agent closed"; restart the PC during a session → internet back after sign-in.
 - [TEST] Spare Mac test user (not set up as a company MacBook): the same checks; note whether macOS lets the agent set the proxy for a standard user.
 - [TEST] Emergency scripts: `scripts\win-unblock.ps1` (with `-Print` first) and `scripts/mac-unblock.sh --own`.
 - [TEST] Check the default Windows apps' program files and publishers on a real laptop (Task Manager > Details > Properties > Digital Signatures) and add the missing publishers.
-- [DECISION] When to switch Own laptops to Log only, then On (it starts Off).
+- [DECISION] (answered 2026-12-09: Own laptops starts On, all consents are taken.) Watch "Blocked apps and websites" for the first days and allow what people need; switch Own laptops to Log only if too much is blocked.
 
 ## Phase 11 Packaging and deployment (prepare on your laptop)
 - [SETUP] Claude builds the Mac and Windows installers, install scripts and the deploy/ folder.

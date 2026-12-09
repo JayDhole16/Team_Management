@@ -47,7 +47,10 @@ import { toAlert } from './mappers';
 
 /** Without a settings row (before the seed) the mode is Learn: nothing is ever blocked. */
 const DEFAULT_MODE: RestrictionMode = 'LEARN';
-/** Own laptops start Off (Phase 10b: built Off, switched on by the owner when ready). */
+/**
+ * Used only when the settings row is missing (the lists are empty then, so On would close every
+ * program). A seeded install starts On (decided 2026-12-09); see seedRestriction.
+ */
 const DEFAULT_OWN_MODE: RestrictionMode = 'OFF';
 const DAY_MS = 24 * 60 * 60_000;
 /** A repeat of an open tamper alert of the same kind on the same computer within this window

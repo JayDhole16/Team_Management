@@ -443,7 +443,7 @@ function Settings({ emp, roles }: { emp: Employee; roles: JobRole[] }) {
           label="Device type"
           value={deviceMode}
           onChange={(e) => edited(setDeviceMode)(e.target.value as DeviceMode)}
-          hint="A Company MacBook is restricted once an admin has set it up. Own laptops follow the Own laptops switch on Access rules (Off unless you turn it on)."
+          hint="A Company MacBook is restricted once an admin has set it up. Own laptops follow the Own laptops switch on Access rules (On unless you turn it off)."
         >
           {(Object.keys(DEVICE_MODE_LABEL) as DeviceMode[]).map((mode) => (
             <option key={mode} value={mode}>

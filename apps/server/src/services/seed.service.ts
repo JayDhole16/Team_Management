@@ -17,9 +17,13 @@ export interface SeedInput {
 
 export interface SeedResult {
   jobRoles: number;
-  /** Restricted mode: settings (learn mode) and the starting allowlist, created only once, so
-   *  entries the owner removed are never added back. */
+  /** Restricted mode: settings and the starting allowlist, created only once, so entries the
+   *  owner removed are never added back. */
   allowlist: 'created' | 'exists';
+  /** The default Windows apps: added once per install. */
+  windowsApps: 'added' | 'exists';
+  /** Own laptops switched On in that same once-only step (not when a list is empty). */
+  ownLaptops: 'turned-on' | 'unchanged';
   owner: 'created' | 'exists' | 'skipped-other-owner-exists';
 }
 
@@ -43,8 +47,7 @@ export async function runSeed(data: DataAccess, input: SeedInput, now: Date): Pr
   }
 
   for (const role of DEFAULT_JOB_ROLES) await data.repos.jobRoles.upsertByKey(role.key, role.label);
-  const allowlist = (await seedRestriction(data)) ? 'created' : 'exists';
-  const base = { jobRoles: DEFAULT_JOB_ROLES.length, allowlist } as const;
+  const base = { jobRoles: DEFAULT_JOB_ROLES.length, ...(await seedRestriction(data)) };
 
   const existing = await data.repos.users.findByEmail(email.data);
   if (existing) {
@@ -80,12 +83,18 @@ export async function runSeed(data: DataAccess, input: SeedInput, now: Date): Pr
 /**
  * Mode On plus the starting allowlist, only when the settings row does not exist yet. On from
  * the start, no learn period (decided 2026-12-08); a Mac still blocks only once its admin setup
- * ran with --enforce and only during a work session. Own laptops start Off (Phase 10b).
+ * ran with --enforce and only during a work session.
  *
  * The default Windows apps are added once per install, also on an install seeded before Phase
- * 10b; a default the owner removes is never added back.
+ * 10b; a default the owner removes is never added back. In the same once-only step the Own
+ * laptops switch is turned On (decided 2026-12-09: consent v5 is approved), but only when the
+ * Mac app, Windows app and website lists all have an enabled entry, as the switch itself
+ * requires. Later seeds never turn it On again, so an owner who switched it Off keeps it Off.
+ * Employees still get own-laptop rules only after accepting consent v5.
  */
-async function seedRestriction(data: DataAccess): Promise<boolean> {
+async function seedRestriction(
+  data: DataAccess,
+): Promise<Pick<SeedResult, 'allowlist' | 'windowsApps' | 'ownLaptops'>> {
   return data.transaction(async (repos) => {
     const created = await repos.restriction.createSettingsIfMissing('ENFORCE');
     if (created) {
@@ -94,11 +103,19 @@ async function seedRestriction(data: DataAccess): Promise<boolean> {
         ...DEFAULT_ALLOWED_DOMAINS.map((e) => ({ kind: 'DOMAIN' as const, ...e })),
       ]);
     }
-    if (await repos.restriction.claimWindowsDefaults()) {
-      await repos.restriction.createEntries(
-        DEFAULT_ALLOWED_WINDOWS_APPS.map((e) => ({ kind: 'WIN_APP' as const, ...e })),
-      );
+    const allowlist = created ? 'created' : 'exists';
+    if (!(await repos.restriction.claimWindowsDefaults())) {
+      return { allowlist, windowsApps: 'exists', ownLaptops: 'unchanged' };
     }
-    return created;
+    await repos.restriction.createEntries(
+      DEFAULT_ALLOWED_WINDOWS_APPS.map((e) => ({ kind: 'WIN_APP' as const, ...e })),
+    );
+    for (const kind of ['APP', 'WIN_APP', 'DOMAIN'] as const) {
+      if ((await repos.restriction.countEnabled(kind)) === 0) {
+        return { allowlist, windowsApps: 'added', ownLaptops: 'unchanged' };
+      }
+    }
+    await repos.restriction.turnOwnLaptopsOn();
+    return { allowlist, windowsApps: 'added', ownLaptops: 'turned-on' };
   });
 }

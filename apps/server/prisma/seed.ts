@@ -24,9 +24,16 @@ try {
   console.log(`Job roles: ${result.jobRoles} ensured.`);
   console.log(
     result.allowlist === 'created'
-      ? 'Restricted mode: settings and the starting allowlist created (own laptops Off).'
-      : 'Restricted mode: settings already exist (allowlist unchanged).',
+      ? 'Restricted mode: settings and the starting Mac apps and websites created (mode On).'
+      : 'Restricted mode: settings already exist (Mac apps and websites unchanged).',
   );
+  if (result.windowsApps === 'added') {
+    console.log(
+      result.ownLaptops === 'turned-on'
+        ? 'Default Windows apps added and Own laptops switched On (once only).'
+        : 'Default Windows apps added. Own laptops left as they were: an allow list is empty.',
+    );
+  }
   console.log(
     {
       created: 'Owner account created from OWNER_EMAIL / OWNER_PASSWORD.',

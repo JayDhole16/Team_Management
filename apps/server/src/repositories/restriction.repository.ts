@@ -40,6 +40,10 @@ export function createRestrictionRepository(db: Db) {
       return count === 1;
     },
 
+    /** Seed only: turns the Own laptops switch On (the seed checks the lists first). */
+    turnOwnLaptopsOn: () =>
+      db.restrictionSettings.updateMany({ where: { id: 1 }, data: { ownMode: 'ENFORCE' } }),
+
     /** Seed only: returns false when the row already existed. */
     async createSettingsIfMissing(mode: RestrictionMode): Promise<boolean> {
       const { count } = await db.restrictionSettings.createMany({

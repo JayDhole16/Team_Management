@@ -3,8 +3,8 @@ import { z } from 'zod';
 /** Bump the version whenever the text changes; employees accept a specific version. */
 export const CONSENT_VERSION = '2026-12-v5';
 
-// Draft wording. Replace with the client's approved text (PRD open question 6). v5 (Phase 10b):
-// own laptops are restricted during work sessions too.
+// Approved and accepted by the client (confirmed 2026-12-09, PRD open question 6). v5 (Phase
+// 10b): own laptops are restricted during work sessions too. Bump CONSENT_VERSION on any change.
 export const CONSENT_TEXT = [
   'Leaders Key uses this system to track working time and activity on the device you use for work.',
   'What is recorded: when you start and stop work, whether you are active or idle, your tasks and the updates you send.',

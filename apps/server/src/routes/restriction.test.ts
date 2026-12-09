@@ -99,8 +99,8 @@ describe('restricted mode', () => {
           'WIN_APP:code.exe',
         ]),
       );
-      // Own laptops start Off (Phase 10b).
-      expect(s.ownMode).toBe('OFF');
+      // Own laptops start On too (decided 2026-12-09, consent v5 approved).
+      expect(s.ownMode).toBe('ENFORCE');
       expect(s.ownDevices).toEqual({
         total: 0,
         enforcing: 0,
@@ -238,10 +238,10 @@ describe('restricted mode', () => {
       ['PERSONAL', 'macos'],
       ['PERSONAL', 'windows'],
     ] as const)(
-      'a %s employee on %s gets the list too, with own laptops Off until the owner turns them on',
+      'a %s employee on %s gets the list too, with own laptops On',
       async (deviceMode, os) => {
         const { config } = await employeeWithAgent({ deviceMode, os });
-        expect(config.restriction).toMatchObject({ mode: 'ENFORCE', ownMode: 'OFF' });
+        expect(config.restriction).toMatchObject({ mode: 'ENFORCE', ownMode: 'ENFORCE' });
         expect(config.restriction?.windowsApps).toContainEqual({
           name: 'code.exe',
           publisher: 'Microsoft Corporation',
@@ -691,7 +691,7 @@ describe('restricted mode', () => {
           })
         ).map((a) => a.meta),
       ).toEqual([
-        { from: 'OFF', to: 'LEARN' },
+        { from: 'ENFORCE', to: 'LEARN' },
         { from: 'LEARN', to: 'ENFORCE' },
         { from: 'ENFORCE', to: 'OFF' },
       ]);
@@ -741,6 +741,8 @@ describe('restricted mode', () => {
       const own = async () =>
         data(await call('GET', '/api/v1/agent/config', agent.deviceToken), AgentConfigSchema)
           .restriction?.ownMode;
+      expect(await own()).toBe('ENFORCE');
+      await patchModes({ ownMode: 'OFF' });
       expect(await own()).toBe('OFF');
       await patchModes({ ownMode: 'ENFORCE' });
       expect(await own()).toBe('ENFORCE');
@@ -790,7 +792,8 @@ describe('restricted mode', () => {
         { ...win('x.exe'), kind: 'APP' as const, value: 'com.spotify.client' },
         { ...win('x.exe'), kind: 'DOMAIN' as const, value: 'youtube.com', label: undefined },
       ];
-      // Off (the start): nothing stored, no mismatch for a personal laptop.
+      // Off: nothing stored, no mismatch for a personal laptop.
+      await patchModes({ ownMode: 'OFF' });
       await report(agent.deviceToken, { status: WIN_STATUS, attempts });
       expect(await h.db.blockedAttempt.count()).toBe(0);
 

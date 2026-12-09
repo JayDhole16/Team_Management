@@ -184,6 +184,11 @@ test.describe('desktop agent', () => {
     await expect(card).toBeVisible({ timeout: 20_000 });
     // Acknowledge it, so later tests start without open alerts.
     await card.getByRole('button', { name: 'Acknowledge' }).click();
+
+    // Sign out ends the session first: with Own laptops On (the default), closing the agent in a
+    // session would tell the owner "the desktop agent was closed during a work session".
+    await agent.getByRole('button', { name: 'Sign out' }).click();
+    await expect(agent.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
 
   test('a company MacBook employee on this (Windows) agent: nothing restricted, owner alerted', async ({
@@ -216,9 +221,9 @@ test.describe('desktop agent', () => {
     await agent.getByLabel('Password').fill(password);
     await agent.getByRole('button', { name: 'Sign in' }).click();
     await expect(agent.getByText('Signed in as Mac On Windows')).toBeVisible();
-    // Another computer follows the own-laptop switch, which is Off (Phase 10b).
+    // Another computer follows the own-laptop switch, which starts On: paused until Start day.
     await expect(agent.getByTestId('restricted-line')).toContainText(
-      'Restricted mode: off on this laptop.',
+      'Restricted mode: paused (no work session) on this laptop.',
     );
 
     // The agent reported at sign-in: the owner sees a device mismatch.
@@ -285,7 +290,8 @@ test.describe('desktop agent', () => {
       await agent.getByRole('button', { name: 'Sign out' }).click();
       await expect(agent.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     } finally {
-      await setOwnModeViaApi(request, 'OFF');
+      // Back to the default (On).
+      await setOwnModeViaApi(request, 'ENFORCE');
     }
     expect(windowsProxySettings()).toEqual(proxyBefore);
   });

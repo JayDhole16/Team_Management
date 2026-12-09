@@ -75,7 +75,7 @@ function useInvalidateRules() {
 /**
  * O-9: which apps and websites work during work sessions (restricted mode): on company MacBooks
  * prepared with the setup script, and from Phase 10b on employees' own Windows and Mac laptops
- * (their own switch, Off until the owner turns it on).
+ * (their own switch, On from the start since consent v5 was approved on 2026-12-09).
  */
 export function AccessRulesPage() {
   const settings = useQuery({

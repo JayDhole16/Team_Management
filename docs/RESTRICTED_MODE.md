@@ -3,7 +3,7 @@
 Restricted mode lets only approved apps and websites work **during a work session** (PRD A-6, A-7, O-9). On a break, before Start day and after End day nothing is restricted. It works in two ways:
 
 - **Company MacBooks** (sections 1 to 8): set up once by an admin; websites stop while the agent is closed (fail-closed).
-- **Employees' own laptops, Windows and Mac** (section 9, Phase 10b, approved 2026-12-08, CLAUDE.md rule 5): no setup; the agent changes the laptop's proxy settings only during a session and always puts them back, so the laptop is never left without internet. Controlled by the **Own laptops** switch on Access rules, which starts **Off**.
+- **Employees' own laptops, Windows and Mac** (section 9, Phase 10b, approved 2026-12-08, CLAUDE.md rule 5): no setup; the agent changes the laptop's proxy settings only during a session and always puts them back, so the laptop is never left without internet. Controlled by the **Own laptops** switch on Access rules, which starts **On** (decided 2026-12-09).
 
 Read this whole page before running any script. **Never try either on your own daily account** (CLAUDE.md rule 6). Use a spare Mac with a test user, or a separate Windows test account, first.
 
@@ -207,7 +207,7 @@ On Stop (break), End day, sign-out, Quit, Own laptops Off → the old proxy sett
 
 - **Who:** every employee, on any Windows or Mac computer that is not a set-up company MacBook (decided 2026-12-08: no per-employee setting).
 - **Which rules:** the same lists as the company MacBooks: websites, Mac apps (bundle ids), and **Allowed Windows apps** (program file, for example `code.exe`, and optionally the publisher that signed it).
-- **When it blocks:** during a work session, when the **Own laptops** switch is **On**, the main switch is On, and the employee has accepted consent **v2026-12-v5** in the agent (after the agent update it shows the consent again and asks them to sign in again). Until then that laptop is Off. What applies is the stricter of the two switches: main **Off** turns own laptops off too, main **Learn** makes them log only.
+- **When it blocks:** during a work session, when the **Own laptops** switch is **On** (it starts On: decided 2026-12-09, consent v5 is approved), the main switch is On, and the employee has accepted consent **v2026-12-v5** in the agent (after the agent update it shows the consent again and asks them to sign in again). Until they accept, that laptop is Off. The owner can switch Own laptops to Log only or Off at any time. What applies is the stricter of the two switches: main **Off** turns own laptops off too, main **Learn** makes them log only.
 - **Log only:** the proxy is pointed at the filter during the session, nothing is blocked, and what is not on the lists is listed under "Blocked apps and websites" as "Would be blocked".
 - **Windows:** the proxy is the per-user Windows setting (the one under Settings > Network & internet > Proxy). No admin rights are needed. Browsers that follow it (Chrome, Edge, and Firefox with its default "Use system proxy settings") are filtered. Local addresses (`localhost`, `127.0.0.1`, names without a dot) are not sent to the filter.
 - **Windows apps:** allowed are programs on the list (and signed by the listed publisher, when one is given), everything under `C:\Windows` (Explorer, Settings, Task Manager, Store apps' window host; not the folders there that any user can write to, such as `C:\Windows\Temp`) and the agent. Others get the same notice and are asked to close after 30 s (5 s if reopened within 10 minutes), then ended 5 s later if they are still running, also when they only hid in the tray.
@@ -219,11 +219,12 @@ On Stop (break), End day, sign-out, Quit, Own laptops Off → the old proxy sett
 
 ### Rolling it out on own laptops
 
-1. **Test first** on a separate Windows test account and a spare Mac test user (section 9 checks in docs/PROGRESS.md), with a packaged agent. Never on your daily account.
-2. Get **consent v2026-12-v5** approved by the client. Each employee accepts it in the agent.
-3. Check the **Allowed Windows apps** list with the employees: the program file names and publishers (see below). Add the missing ones.
-4. Switch **Own laptops** to **Log only** for a few days. Read "Blocked apps and websites" and tap **Allow** on what people need.
-5. Switch **Own laptops** to **On**. It cannot be switched On while no Windows app, Mac app or website is enabled.
+**Own laptops** starts **On** (decided 2026-12-09: the client approved consent v2026-12-v5). The seed switches it On once, when it adds the default Windows apps, and only if the Mac app, Windows app and website lists each have an enabled entry. It never switches it On again, so an owner who chose Off or Log only keeps that.
+
+1. **Test first** on a separate Windows test account and a spare Mac test user (section 9 checks in docs/PROGRESS.md), with a packaged agent, **before employees get the agent**. Never on your daily account.
+2. Check the **Allowed Windows apps** list with the employees: the program file names and publishers (see below). Add the missing ones.
+3. Hand out the agent. Each employee accepts consent v2026-12-v5 in it; from then on their laptop is restricted during work sessions.
+4. **Watch "Blocked apps and websites" closely for the first days** and tap **Allow** on what people need. If too much is blocked, switch **Own laptops** to **Log only** for a while. On cannot be chosen while no Windows app, Mac app or website is enabled.
 
 ### Finding a Windows program's file and publisher
 
