@@ -16,7 +16,7 @@ import {
   Spinner,
 } from '../../components/ui';
 import { roleLabel } from '../../lib/labels';
-import { filterAssignees } from '../../lib/tasks';
+import { filterAssignees, formatRupees } from '../../lib/tasks';
 import type { WorkScope } from '../../lib/workScope';
 
 /**
@@ -124,6 +124,13 @@ function AssignForm({ task, scope, onDone }: { task: Task; scope: WorkScope; onD
       )}
       {task.project && (
         <Notice>The project summary of “{task.project.title}” is sent with the task.</Notice>
+      )}
+      {/* Phase 15: a price is agreed with one person (only the owner sees prices here). */}
+      {task.assigneeId && task.price !== null && (
+        <Notice>
+          The price ({formatRupees(task.price)}) was agreed with {task.assigneeName ?? 'them'}. It
+          is cleared when you send the task to someone else: set it again for the new person.
+        </Notice>
       )}
       <ErrorBox error={send.error} />
       <Button

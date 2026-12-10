@@ -19,6 +19,19 @@ export const CHECK_IN_MAX_PER_DAY = 50;
  */
 export const FIELD_START_END_MAX_PER_DAY = 10;
 
+/**
+ * km rules (decided with the user 2026-12-10, used for travelling allowance in Phase 17): a
+ * point less accurate than this (metres) is not used; a trip faster than this (km/h) is not
+ * counted. No daily cap. Days split at midnight (IST); a trip across midnight inside one work
+ * session counts on the new day.
+ */
+export const KM_MAX_ACCURACY_M = 750;
+export const KM_MAX_SPEED_KMH = 150;
+
+/** Why a located point adds no km: too inaccurate, or the trip to it was impossibly fast. */
+export const KmNoteSchema = z.enum(['LOW_ACCURACY', 'TOO_FAST']);
+export type KmNote = z.infer<typeof KmNoteSchema>;
+
 export const FieldPointKindSchema = z.enum(['START', 'CHECK_IN', 'END']);
 export type FieldPointKind = z.infer<typeof FieldPointKindSchema>;
 
@@ -94,12 +107,17 @@ export const FieldPointSchema = z.object({
   lng: z.number().nullable(),
   accuracyM: z.number().nullable(),
   placeName: z.string().nullable(),
+  /** Set when this located point adds no km (see KM_MAX_ACCURACY_M, KM_MAX_SPEED_KMH). */
+  kmNote: KmNoteSchema.nullable(),
 });
 export type FieldPoint = z.infer<typeof FieldPointSchema>;
 
 export const FieldVisitDaySchema = z.object({
   date: DateOnlySchema,
-  /** Straight-line km between consecutive located points of the day, rounded to 0.1. */
+  /**
+   * Straight-line km of the day's trips between consecutive usable points, rounded to 0.1
+   * (the km rules above).
+   */
   km: z.number().min(0),
   points: z.array(FieldPointSchema),
 });

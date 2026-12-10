@@ -62,3 +62,26 @@ test('log out ends the session: a reload stays signed out', async ({ page }) => 
   await page.goto('/owner');
   await expect(page).toHaveURL(/\/login$/);
 });
+
+test('a refresh whose answer never arrived (a reload cut it off) keeps the user signed in', async ({
+  page,
+  request,
+}) => {
+  const employee = await createEmployeeViaApi(request);
+  await loginAs(page, employee.email, employee.password, '/me');
+  const context = page.context();
+  const before = (await context.cookies()).find((c) => c.name === 'lk_refresh');
+  if (!before) throw new Error('no refresh cookie');
+  // The server replaces the token, but the browser never stores the answer: the old cookie
+  // stays (what a reload in the middle of a refresh does).
+  const refreshCookie = async () =>
+    (await context.cookies()).find((c) => c.name === 'lk_refresh')?.value;
+  expect((await context.request.post('/api/v1/auth/refresh')).status()).toBe(200);
+  expect(await refreshCookie()).not.toBe(before.value);
+  await context.addCookies([before]);
+  expect(await refreshCookie()).toBe(before.value);
+  await page.reload();
+  // Still signed in (before the grace period this signed out every login of the user).
+  await expect(page.getByRole('button', { name: 'Start day' })).toBeVisible();
+  await expect(page).toHaveURL(/\/me$/);
+});

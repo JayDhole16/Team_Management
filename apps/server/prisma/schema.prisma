@@ -349,13 +349,20 @@ model RefreshToken {
   tokenHash    String    @unique @map("token_hash")
   /// The user's tokenVersion when it was issued; refused once that changes.
   tokenVersion Int       @default(0) @map("token_version")
+  /// Every token of one sign-in shares the family of its first token; rotation keeps it, and
+  /// logout revokes the whole family.
+  familyId     String    @map("family_id") @db.Uuid
   expiresAt    DateTime  @map("expires_at")
   revokedAt    DateTime? @map("revoked_at")
+  /// Set when it was replaced by rotation (not by logout or sign-out everywhere). Sent again
+  /// within the grace period (a reload cut off the answer), it is not treated as reuse.
+  rotatedAt    DateTime? @map("rotated_at")
   createdAt    DateTime  @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id])
 
   @@index([userId])
+  @@index([familyId])
   @@map("refresh_tokens")
 }
 

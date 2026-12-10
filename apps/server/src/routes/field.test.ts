@@ -169,6 +169,26 @@ describe('field workers (Phase 15)', () => {
     expect(kinds).toEqual(['START', 'END', 'START']);
   });
 
+  it('leaves inaccurate points and impossible jumps out of the km', async () => {
+    await start(field.accessToken, { location: at(OFFICE) });
+    await jump(30);
+    // A poor reading (900 m): kept and shown, not used for km.
+    await checkIn(field.accessToken, { location: { status: 'OK', ...CLIENT_B, accuracyM: 900 } });
+    await jump(1);
+    await checkIn(field.accessToken, { location: at(CLIENT_B) });
+    await jump(1);
+    // About 12.7 km back in one minute: a jump, not counted.
+    await endDay(field.accessToken, { location: at(OFFICE) });
+    const day = (await visits()).days[0];
+    expect(day?.points.map((p) => [p.kind, p.kmNote])).toEqual([
+      ['START', null],
+      ['CHECK_IN', 'LOW_ACCURACY'],
+      ['CHECK_IN', null],
+      ['END', 'TOO_FAST'],
+    ]);
+    expect(day?.km).toBe(roundKm(haversineKm(OFFICE, CLIENT_B)));
+  });
+
   it('stores one END point when End day arrives twice at once', async () => {
     await start(field.accessToken, { location: at(OFFICE) });
     await jump(10);

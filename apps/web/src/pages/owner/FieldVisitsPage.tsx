@@ -1,8 +1,11 @@
 import {
+  KM_MAX_ACCURACY_M,
+  KM_MAX_SPEED_KMH,
   MonthSchema,
   type FieldLocationStatus,
   type FieldPointKind,
   type FieldVisitDay,
+  type KmNote,
 } from '@lk/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
@@ -27,11 +30,18 @@ const NOT_LOCATED: Record<Exclude<FieldLocationStatus, 'OK'>, string> = {
   NOT_SENT: 'Location not available (not sent)',
 };
 
+/** Why a located point adds no km (the km rules decided 2026-12-10). */
+const KM_NOTE: Record<KmNote, string> = {
+  LOW_ACCURACY: `Not counted in km: less accurate than ${KM_MAX_ACCURACY_M} m`,
+  TOO_FAST: `Trip to here not counted in km: faster than ${KM_MAX_SPEED_KMH} km/h`,
+};
+
 const mapLink = 'inline-flex min-h-11 items-center text-sm font-medium text-blue-800 underline';
 
 /**
  * Phase 15, owner only: a field worker's visits for a month. Locations are saved only at Start
- * day, "Check in here" and End day; km is the straight-line sum between a day's located points.
+ * day, "Check in here" and End day; km is the straight-line sum of the day's trips between
+ * located points (not a point less accurate than 750 m, not a trip faster than 150 km/h).
  * "Open in map" links go to Google Maps only when the owner clicks them.
  */
 export function FieldVisitsPage() {
@@ -139,6 +149,7 @@ function DayCard({ day }: { day: FieldVisitDay }) {
                 >
                   Open in map
                 </a>
+                {p.kmNote && <span className="text-amber-800">{KM_NOTE[p.kmNote]}</span>}
               </p>
             ) : (
               <p className="text-amber-800">

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dayKm, haversineKm, kmPerDay, roundKm } from './field-distance';
+import { KM_MAX_ACCURACY_M } from '@lk/shared';
+import { dayKm, haversineKm, kmPerDay, roundKm, tooFast } from './field-distance';
 
 // Mumbai landmarks (rounded); expected distances from the haversine formula.
 const CST = { lat: 18.9398, lng: 72.8355 };
@@ -70,5 +71,75 @@ describe('kmPerDay', () => {
     expect(roundKm(1.25)).toBe(1.3);
     expect(roundKm(1.24)).toBe(1.2);
     expect(roundKm(0)).toBe(0);
+  });
+});
+
+describe('km rules (decided 2026-12-10)', () => {
+  it(`does not use a point less accurate than ${KM_MAX_ACCURACY_M} m`, () => {
+    const points = [
+      { at: at('2026-12-10T04:00:00Z'), ...CST, accuracyM: 20 },
+      // A poor indoor reading near Bandra: not used, so no trip to it and back.
+      { at: at('2026-12-10T05:00:00Z'), ...BANDRA, accuracyM: 751 },
+      { at: at('2026-12-10T06:00:00Z'), ...GATEWAY, accuracyM: KM_MAX_ACCURACY_M },
+    ];
+    const [day] = kmPerDay(points);
+    expect(day?.km).toBe(roundKm(haversineKm(CST, GATEWAY)));
+    expect(day?.points.map((p) => p.kmNote)).toEqual([null, 'LOW_ACCURACY', null]);
+  });
+
+  it('does not count a trip faster than 150 km/h, and goes on from where it ended', () => {
+    const points = [
+      { at: at('2026-12-10T04:00:00Z'), ...CST },
+      // About 12.7 km in 2 minutes (380 km/h): a jump.
+      { at: at('2026-12-10T04:02:00Z'), ...BANDRA },
+      // Back to the Gateway an hour later: about 14.7 km/h, counted.
+      { at: at('2026-12-10T05:02:00Z'), ...GATEWAY },
+    ];
+    const [day] = kmPerDay(points);
+    expect(day?.km).toBe(roundKm(haversineKm(BANDRA, GATEWAY)));
+    expect(day?.points.map((p) => p.kmNote)).toEqual([null, 'TOO_FAST', null]);
+  });
+
+  it('tells a fast trip from a slow one at exactly 150 km/h', () => {
+    expect(tooFast(150, 3_600_000)).toBe(false);
+    expect(tooFast(150.1, 3_600_000)).toBe(true);
+    expect(tooFast(0, 0)).toBe(false);
+    expect(tooFast(0.01, 0)).toBe(true);
+  });
+
+  it('has no daily cap', () => {
+    // Up and down between CST and Bandra every 2 hours: about 12.75 km each, all counted.
+    const points = Array.from({ length: 6 }, (_, i) => ({
+      at: new Date(at('2026-12-10T00:00:00Z').getTime() + i * 2 * 3_600_000),
+      ...(i % 2 === 0 ? CST : BANDRA),
+    }));
+    expect(dayKm(points)).toBeCloseTo(5 * haversineKm(CST, BANDRA), 10);
+  });
+
+  it('counts a trip across midnight on the new day when it is one work session', () => {
+    const points = [
+      // 23:30 IST at CST, then 00:30 IST at Bandra in the same session.
+      { at: at('2026-12-10T18:00:00Z'), ...CST, sessionId: 's1' },
+      { at: at('2026-12-10T19:00:00Z'), ...BANDRA, sessionId: 's1' },
+    ];
+    const days = kmPerDay(points);
+    expect(days.map((d) => [d.date, d.km])).toEqual([
+      ['2026-12-10', 0],
+      ['2026-12-11', roundKm(haversineKm(CST, BANDRA))],
+    ]);
+  });
+
+  it('starts a new day fresh when the points are not of one session', () => {
+    const points = [
+      { at: at('2026-12-10T12:00:00Z'), ...CST, sessionId: 's1' },
+      // The next morning, a new Start day.
+      { at: at('2026-12-11T04:00:00Z'), ...BANDRA, sessionId: 's2' },
+      { at: at('2026-12-11T05:00:00Z'), ...GATEWAY, sessionId: 's2' },
+    ];
+    const days = kmPerDay(points);
+    expect(days.map((d) => [d.date, d.km])).toEqual([
+      ['2026-12-10', 0],
+      ['2026-12-11', roundKm(haversineKm(BANDRA, GATEWAY))],
+    ]);
   });
 });

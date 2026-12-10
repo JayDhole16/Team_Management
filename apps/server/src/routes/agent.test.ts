@@ -12,6 +12,7 @@ import {
 import type { HTTPMethods } from 'fastify';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { keyedHash } from '../lib/crypto';
+import { REFRESH_ROTATION_GRACE_SEC } from '../services/auth.service';
 import { bearer, createHarness, EMPLOYEE_PASSWORD, OWNER, type Harness } from '../test/helpers';
 
 const INSTALL_ID = '7d0c1f8e-3f0a-4b2c-9a51-0c6f2b8d4e11';
@@ -373,6 +374,8 @@ describe('desktop agent: device tokens', () => {
         cookies: { lk_refresh: cookie.value },
       });
     expect((await refresh()).statusCode).toBe(200);
+    // Past the grace period for a lost answer: now it is reuse.
+    h.clock.advanceMs((REFRESH_ROTATION_GRACE_SEC + 1) * 1000);
     expect((await refresh()).statusCode).toBe(401);
     expect((await call('GET', '/api/v1/agent/config', deviceToken)).statusCode).toBe(401);
   });

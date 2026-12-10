@@ -137,8 +137,13 @@ test('a field worker: invite, register, a day with check-ins, and the owner sees
     'href',
     /^https:\/\/www\.google\.com\/maps\/dir\//,
   );
-  // Office -> client -> office: about 25 km in a straight line.
-  await expect(day.getByText(/^2\d\.\d km$/)).toBeVisible();
+  // Office -> client -> office (about 25 km) within seconds here: faster than 150 km/h, so the
+  // km rules leave both trips out and say why (the 25 km sum is in the server's field tests,
+  // which move the clock).
+  await expect(day.getByText(/^0\.0 km$/)).toBeVisible();
+  await expect(day.getByText('Trip to here not counted in km: faster than 150 km/h')).toHaveCount(
+    2,
+  );
   if (testInfo.project.name === 'phone') await expectNoSideScroll(page);
 });
 

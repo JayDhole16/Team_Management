@@ -203,8 +203,12 @@ export async function fieldVisits(
   const range = istMonthRange(query.month);
   const first = istDateString(range.start);
   const last = istDateString(new Date(range.end.getTime() - 1));
-  const points = await ctx.data.repos.fieldPoints.listForUserDays(user.id, first, last);
-  const days = kmPerDay(points).reverse();
+  // From the day before: a trip across midnight into the 1st (one work session) counts on it.
+  const dayBefore = istDateString(new Date(range.start.getTime() - 1));
+  const points = await ctx.data.repos.fieldPoints.listForUserDays(user.id, dayBefore, last);
+  const days = kmPerDay(points)
+    .filter((d) => d.date >= first)
+    .reverse();
   return {
     userId: user.id,
     month: query.month,
@@ -221,6 +225,7 @@ export async function fieldVisits(
         lng: p.lng,
         accuracyM: p.accuracyM,
         placeName: p.placeName,
+        kmNote: p.kmNote,
       })),
     })),
   };

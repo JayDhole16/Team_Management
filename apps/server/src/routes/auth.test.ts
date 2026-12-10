@@ -1,5 +1,6 @@
 import { ApiErrorSchema, AuthTokenResponseSchema } from '@lk/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { REFRESH_ROTATION_GRACE_SEC } from '../services/auth.service';
 import { bearer, createHarness, EMPLOYEE_PASSWORD, OWNER, type Harness } from '../test/helpers';
 
 function refreshCookie(res: { cookies: { name: string; value: string; secure?: boolean }[] }) {
@@ -109,6 +110,8 @@ describe('auth', () => {
     const second = refreshCookie(refreshed);
     expect(second.value).not.toBe(first.value);
 
+    // Past the grace period for a lost answer (see the next test).
+    h.clock.advanceMs((REFRESH_ROTATION_GRACE_SEC + 1) * 1000);
     const reuse = await h.app.inject({
       method: 'POST',
       url: '/api/v1/auth/refresh',
@@ -125,6 +128,65 @@ describe('auth', () => {
     // Both the stolen token and the (now revoked) new one count as reuse.
     expect(new Set(h.events.alerts.map((a) => a.kind))).toEqual(new Set(['REFRESH_TOKEN_REUSE']));
     expect(await h.db.auditLog.count({ where: { action: 'auth.refresh_token_reuse' } })).toBe(2);
+  });
+
+  it('a just-rotated token sent again (a reload cut off the answer) is not theft', async () => {
+    const refreshWith = (value: string) =>
+      h.app.inject({ method: 'POST', url: '/api/v1/auth/refresh', cookies: { lk_refresh: value } });
+    const first = refreshCookie(await loginReq(OWNER.email, OWNER.password));
+    const lost = await refreshWith(first.value);
+    expect(lost.statusCode).toBe(200);
+    // The browser never stored the answer and sends the old token again, within the grace.
+    h.clock.advanceMs((REFRESH_ROTATION_GRACE_SEC - 1) * 1000);
+    const again = await refreshWith(first.value);
+    expect(again.statusCode, again.body).toBe(200);
+    const kept = refreshCookie(again);
+    expect(kept.value).not.toBe(first.value);
+    // Both new tokens work; nobody was signed out and nothing was raised.
+    expect((await refreshWith(kept.value)).statusCode).toBe(200);
+    expect((await refreshWith(refreshCookie(lost).value)).statusCode).toBe(200);
+    expect(h.events.alerts).toHaveLength(0);
+    expect(await h.db.auditLog.count({ where: { action: 'auth.refresh_token_reuse' } })).toBe(0);
+  });
+
+  it('several refreshes with the same token at once all succeed', async () => {
+    const first = refreshCookie(await loginReq(OWNER.email, OWNER.password));
+    const both = await Promise.all(
+      [1, 2, 3, 4].map(() =>
+        h.app.inject({
+          method: 'POST',
+          url: '/api/v1/auth/refresh',
+          cookies: { lk_refresh: first.value },
+        }),
+      ),
+    );
+    expect(both.map((r) => r.statusCode)).toEqual([200, 200, 200, 200]);
+    expect(h.events.alerts).toHaveLength(0);
+  });
+
+  it('the grace never brings back a logged-out or signed-out-everywhere login', async () => {
+    const refreshWith = (value: string) =>
+      h.app.inject({ method: 'POST', url: '/api/v1/auth/refresh', cookies: { lk_refresh: value } });
+    // Logout ends every token of that sign-in: the older one is refused right away.
+    const first = refreshCookie(await loginReq(OWNER.email, OWNER.password));
+    const second = refreshCookie(await refreshWith(first.value));
+    await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/logout',
+      cookies: { lk_refresh: second.value },
+    });
+    expect((await refreshWith(first.value)).statusCode).toBe(401);
+
+    // A sign-out everywhere (here: a password reset's version bump and revoke) too.
+    const { userId, email } = await h.registerEmployee();
+    const a = refreshCookie(await loginReq(email, EMPLOYEE_PASSWORD));
+    expect((await refreshWith(a.value)).statusCode).toBe(200);
+    await h.db.user.update({ where: { id: userId }, data: { tokenVersion: { increment: 1 } } });
+    await h.db.refreshToken.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: h.clock.now() },
+    });
+    expect((await refreshWith(a.value)).statusCode).toBe(401);
   });
 
   it('refresh without a cookie or after expiry gets 401', async () => {

@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import type { LoginBody, Me } from '@lk/shared';
-import type { User } from '../generated/prisma/client';
+import type { RefreshToken, User } from '../generated/prisma/client';
 import { signAccessToken } from '../lib/access-token';
 import { keyedHash, randomToken } from '../lib/crypto';
 import { AppError, rateLimited } from '../lib/errors';
@@ -24,7 +25,23 @@ const invalidRefresh = () =>
 export const accountDeactivated = () =>
   new AppError(403, 'ACCOUNT_DEACTIVATED', 'Your account is deactivated. Contact the owner.');
 
-async function issueSession(ctx: ServiceContext, user: User): Promise<IssuedSession> {
+/**
+ * A refresh token replaced by rotation this recently may be sent once more without counting as
+ * theft (decided with the user 2026-12-10): a page reload or a lost connection can cut off the
+ * answer that carried the new token, so the browser still holds the old one. Same idea as the
+ * "reuse interval" of common identity providers. After it, reuse signs the user out everywhere.
+ */
+export const REFRESH_ROTATION_GRACE_SEC = 30;
+
+/**
+ * `familyId`: the sign-in the new token belongs to (a refresh keeps it; a login starts one).
+ */
+async function issueSession(
+  ctx: ServiceContext,
+  user: User,
+  familyId: string = randomUUID(),
+  repos: Repos = ctx.data.repos,
+): Promise<IssuedSession> {
   const now = ctx.clock();
   const refreshToken = randomToken();
   const refreshTokenExpiresAt = new Date(
@@ -32,10 +49,11 @@ async function issueSession(ctx: ServiceContext, user: User): Promise<IssuedSess
   );
   // `user` was read before the password check / refresh: if a sign-out everywhere ran
   // meanwhile, these tokens carry the old version and are refused.
-  await ctx.data.repos.refreshTokens.create({
+  await repos.refreshTokens.create({
     userId: user.id,
     tokenHash: keyedHash(ctx.env.REFRESH_TOKEN_SECRET, refreshToken),
     tokenVersion: user.tokenVersion,
+    familyId,
     expiresAt: refreshTokenExpiresAt,
   });
   const access = await signAccessToken(
@@ -112,16 +130,32 @@ export async function login(
   return issueSession(ctx, await verifyCredentials(ctx, input));
 }
 
-/** Rotates the refresh token: the old one stops working, a new one is issued. */
+/**
+ * True when `token` was replaced by rotation at most REFRESH_ROTATION_GRACE_SEC ago and its
+ * sign-in still has a usable token (so not after a logout or a sign-out everywhere).
+ */
+async function inRotationGrace(repos: Repos, token: RefreshToken, now: Date): Promise<boolean> {
+  if (!token.rotatedAt) return false;
+  const age = now.getTime() - token.rotatedAt.getTime();
+  if (age < 0 || age > REFRESH_ROTATION_GRACE_SEC * 1000) return false;
+  return repos.refreshTokens.familyActive(token.familyId, now);
+}
+
+/**
+ * Rotates the refresh token: the old one stops working, a new one is issued. The old one sent
+ * again within REFRESH_ROTATION_GRACE_SEC gets another new token; later, it counts as theft.
+ */
 export async function refresh(ctx: ServiceContext, refreshToken: string): Promise<IssuedSession> {
   const now = ctx.clock();
   const repos = ctx.data.repos;
-  const stored = await repos.refreshTokens.findByHash(
-    keyedHash(ctx.env.REFRESH_TOKEN_SECRET, refreshToken),
-  );
+  const tokenHash = keyedHash(ctx.env.REFRESH_TOKEN_SECRET, refreshToken);
+  const stored = await repos.refreshTokens.findByHash(tokenHash);
   if (!stored || stored.expiresAt <= now) throw invalidRefresh();
 
-  if (stored.revokedAt) {
+  if (stored.revokedAt && (await inRotationGrace(repos, stored, now))) {
+    // Just rotated and sent again (the answer with the new token never arrived): not theft.
+    // A new token of the same sign-in is issued below; the one already issued stays valid.
+  } else if (stored.revokedAt) {
     // A revoked token being reused means it may have been stolen: end every session.
     await ctx.data.transaction(async (tx) => {
       await signOutEverywhere(tx, stored.userId, now);
@@ -140,13 +174,21 @@ export async function refresh(ctx: ServiceContext, refreshToken: string): Promis
     });
     throw invalidRefresh();
   }
-  if ((await repos.refreshTokens.revoke(stored.id, now)) !== 1) throw invalidRefresh();
 
-  const user = await repos.users.findById(stored.userId);
-  if (!user || user.status !== 'ACTIVE') throw invalidRefresh();
-  // Issued before a sign-out everywhere that did not reach this row yet.
-  if (stored.tokenVersion !== user.tokenVersion) throw invalidRefresh();
-  return issueSession(ctx, user);
+  // The rotation and the new token in one transaction: a parallel refresh with the same token
+  // waits on the row, then finds it rotated with the new token already there (so its sign-in
+  // is still active and the grace applies), never a moment in between.
+  return ctx.data.transaction(async (tx) => {
+    if (!stored.revokedAt && (await tx.refreshTokens.rotate(stored.id, now)) !== 1) {
+      const again = await tx.refreshTokens.findByHash(tokenHash);
+      if (!again || !(await inRotationGrace(tx, again, now))) throw invalidRefresh();
+    }
+    const user = await tx.users.findById(stored.userId);
+    if (!user || user.status !== 'ACTIVE') throw invalidRefresh();
+    // Issued before a sign-out everywhere that did not reach this row yet.
+    if (stored.tokenVersion !== user.tokenVersion) throw invalidRefresh();
+    return issueSession(ctx, user, stored.familyId, tx);
+  });
 }
 
 export async function logout(ctx: ServiceContext, refreshToken: string | undefined): Promise<void> {
@@ -158,6 +200,8 @@ export async function logout(ctx: ServiceContext, refreshToken: string | undefin
   const now = ctx.clock();
   // Only a still-valid login ends the work session (an old cookie just gets cleared).
   const revoked = await ctx.data.repos.refreshTokens.revoke(stored.id, now);
+  // Every token of this sign-in, so an older one cannot come back within the grace period.
+  await ctx.data.repos.refreshTokens.revokeFamily(stored.familyId, now);
   if (revoked === 1 && stored.expiresAt > now) {
     const closed = await ctx.data.transaction((repos) =>
       closeOpenSession(repos, stored.userId, now, 'LOGOUT'),
