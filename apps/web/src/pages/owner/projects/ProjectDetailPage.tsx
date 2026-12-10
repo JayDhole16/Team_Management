@@ -10,6 +10,8 @@ import { deleteTask } from '../../../api/tasks';
 import {
   PlainText,
   PriorityBadge,
+  SetPriceForm,
+  TaskPriceTime,
   TaskStatusBadge,
   useInvalidateTasks,
 } from '../../../components/TaskViews';
@@ -117,6 +119,15 @@ export function ProjectDetailPage({ scope = 'owner' }: { scope?: WorkScope }) {
                 <p className="rounded-lg bg-red-50 p-2 text-sm text-red-800">
                   Blocked: {task.blockedReason}
                 </p>
+              )}
+              <TaskPriceTime price={task.price} trackedMs={task.trackedMs} />
+              {scope === 'owner' && (
+                <details>
+                  <summary className="min-h-11 cursor-pointer content-center text-sm text-blue-800">
+                    {task.price === null ? 'Set price' : 'Change price'}
+                  </summary>
+                  <SetPriceForm task={task} />
+                </details>
               )}
               <div className="flex flex-wrap gap-2">
                 {open && (

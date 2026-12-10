@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DeviceModeSchema, IdSchema } from './common';
+import { DeviceModeSchema, IdSchema, WorkTypeSchema } from './common';
 
 /** No 0/O and no 1/I/L: easy to read aloud and type. 31 symbols. */
 export const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -29,13 +29,26 @@ export type CodeStatus = z.infer<typeof CodeStatusSchema>;
 /** Accepts any short string; the server decides validity and answers with one generic error. */
 export const CodeInputSchema = z.string().max(32).transform(normalizeCode);
 
+/**
+ * Phase 15: the work type defaults to OFFICE. A field worker has no desktop agent, so the owner
+ * does not choose a device type for them (the server stores PERSONAL); everyone else needs one.
+ */
 export const InviteBodySchema = z
   .object({
-    deviceMode: DeviceModeSchema,
+    workType: WorkTypeSchema.optional(),
+    deviceMode: DeviceModeSchema.optional(),
     presetJobRoleId: IdSchema.optional(),
     note: z.string().trim().max(120).optional(),
   })
-  .strict();
+  .strict()
+  .refine((b) => b.workType !== 'FIELD' || b.deviceMode === undefined, {
+    message: 'A field worker has no device type',
+    path: ['deviceMode'],
+  })
+  .refine((b) => b.workType === 'FIELD' || b.deviceMode !== undefined, {
+    message: 'Choose the device type',
+    path: ['deviceMode'],
+  });
 export type InviteBody = z.infer<typeof InviteBodySchema>;
 
 /** Returned once, at creation. The plain code is never stored or shown again. */
@@ -52,6 +65,8 @@ export const CodeListItemSchema = z.object({
   purpose: CodePurposeSchema,
   status: CodeStatusSchema,
   deviceMode: DeviceModeSchema.nullable(),
+  /** INVITE only (Phase 15). */
+  workType: WorkTypeSchema.nullable(),
   presetJobRoleId: IdSchema.nullable(),
   note: z.string().nullable(),
   targetUserId: IdSchema.nullable(),

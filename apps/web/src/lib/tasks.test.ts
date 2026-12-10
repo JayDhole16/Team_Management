@@ -1,6 +1,6 @@
 import type { Employee, TaskPriority, TaskStatus } from '@lk/shared';
 import { describe, expect, it } from 'vitest';
-import { filterAssignees, nextTask, sortTasks } from './tasks';
+import { filterAssignees, formatRupees, nextTask, parsePrice, sortTasks } from './tasks';
 
 const task = (
   id: string,
@@ -78,5 +78,24 @@ describe('filterAssignees', () => {
     expect(filterAssignees(team, { jobRoleId: '', query: 'lena@' }).map((e) => e.id)).toEqual([
       'l',
     ]);
+  });
+});
+
+describe('task prices (freelancers)', () => {
+  it('shows rupees with Indian grouping', () => {
+    expect(formatRupees(5000)).toBe('₹5,000');
+    expect(formatRupees(150000)).toBe('₹1,50,000');
+    expect(formatRupees(0)).toBe('₹0');
+  });
+
+  it('reads whole rupees up to 1 crore; empty clears the price', () => {
+    expect(parsePrice('5000')).toEqual({ ok: true, price: 5000 });
+    expect(parsePrice(' 1,50,000 ')).toEqual({ ok: true, price: 150000 });
+    expect(parsePrice('₹2,000')).toEqual({ ok: true, price: 2000 });
+    expect(parsePrice('')).toEqual({ ok: true, price: null });
+    expect(parsePrice('10000000')).toEqual({ ok: true, price: 10_000_000 });
+    for (const bad of ['10000001', '99.5', '-5', 'abc', '1e3']) {
+      expect(parsePrice(bad)).toEqual({ ok: false });
+    }
   });
 });

@@ -39,7 +39,7 @@ export function testEnv(overrides: Record<string, string> = {}): Env {
 
 export async function resetDb(): Promise<void> {
   await testPrisma().$executeRawUnsafe(
-    'TRUNCATE users, job_roles, devices, access_codes, refresh_tokens, consent_records, audit_log, work_sessions, heartbeats, work_session_gaps, projects, tasks, task_status_events, progress_updates, alerts, push_subscriptions, work_day_ends, profile_photos, restriction_settings, allowlist_entries, blocked_attempts, tamper_events, departments, department_managers CASCADE',
+    'TRUNCATE users, job_roles, devices, access_codes, refresh_tokens, consent_records, audit_log, work_sessions, heartbeats, work_session_gaps, projects, tasks, task_status_events, progress_updates, alerts, push_subscriptions, work_day_ends, profile_photos, restriction_settings, allowlist_entries, blocked_attempts, tamper_events, departments, department_managers, field_points, task_time_entries CASCADE',
   );
 }
 
@@ -175,7 +175,8 @@ export async function createHarness(options: HarnessOptions = {}) {
         method: 'POST',
         url: '/api/v1/codes/invite',
         headers: { authorization: `Bearer ${ownerToken}` },
-        payload: { deviceMode: 'PERSONAL', ...body },
+        // A field worker's invite has no device type (Phase 15).
+        payload: body.workType === 'FIELD' ? body : { deviceMode: 'PERSONAL', ...body },
       });
       if (res.statusCode !== 201) throw new Error(`invite failed: ${res.statusCode} ${res.body}`);
       return res.json<{ data: CodeCreated }>().data;

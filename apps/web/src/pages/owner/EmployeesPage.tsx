@@ -17,7 +17,7 @@ import {
   Spinner,
 } from '../../components/ui';
 import { departmentNameOf } from '../../lib/departments';
-import { DEVICE_MODE_LABEL, roleLabel } from '../../lib/labels';
+import { DEVICE_MODE_LABEL, roleLabel, WORK_TYPE_BADGE } from '../../lib/labels';
 import { LIVE_STATUS } from '../../lib/liveStatus';
 import { formatHours } from '../../lib/time';
 import { AddEmployeeModal } from './AddEmployeeModal';
@@ -158,12 +158,14 @@ export function EmployeesPage() {
                     {departmentNameOf(emp.jobRoleId, roles.data, departments.data)}
                   </td>
                   <td className="px-3 py-2">
-                    {emp.deviceMode ? DEVICE_MODE_LABEL[emp.deviceMode] : '—'}
+                    <DeviceText emp={emp} />
                   </td>
                   <td className="px-3 py-2">
                     <StatusBadge status={emp.status} live={liveById.get(emp.id)} />
                   </td>
-                  <td className="px-3 py-2">every {emp.idleIntervalMin} min</td>
+                  <td className="px-3 py-2">
+                    {emp.workType === 'FIELD' ? '—' : `every ${emp.idleIntervalMin} min`}
+                  </td>
                   <td className="px-3 py-2">
                     {hoursText(liveById.get(emp.id), 'todaySec', live.data !== undefined)}
                   </td>
@@ -178,6 +180,21 @@ export function EmployeesPage() {
       )}
       <AddEmployeeModal open={adding} onClose={() => setAdding(false)} />
     </div>
+  );
+}
+
+/** The device, or none for a field worker, with a Field / Freelancer badge (Phase 15). */
+function DeviceText({ emp }: { emp: Employee }) {
+  const badge = WORK_TYPE_BADGE[emp.workType];
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      {emp.workType === 'FIELD'
+        ? 'No computer'
+        : emp.deviceMode
+          ? DEVICE_MODE_LABEL[emp.deviceMode]
+          : '—'}
+      {badge && <Badge tone="grey">{badge}</Badge>}
+    </span>
   );
 }
 
@@ -229,8 +246,7 @@ function EmployeeCard({
       </div>
       <p className="mt-1 text-sm text-gray-600">
         {roleLabel(roles, employee.jobRoleId)} ·{' '}
-        {departmentNameOf(employee.jobRoleId, roles, departments)} ·{' '}
-        {employee.deviceMode ? DEVICE_MODE_LABEL[employee.deviceMode] : '—'}
+        {departmentNameOf(employee.jobRoleId, roles, departments)} · <DeviceText emp={employee} />
       </p>
       <p className="mt-1 text-sm text-gray-800">
         Today {hoursText(live, 'todaySec', loaded)} · Month {hoursText(live, 'monthSec', loaded)}

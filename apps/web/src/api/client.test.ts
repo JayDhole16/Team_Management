@@ -29,6 +29,7 @@ const me: AuthTokenResponse['user'] = {
   status: 'ACTIVE',
   jobRoleId: null,
   deviceMode: 'PERSONAL',
+  workType: 'OFFICE',
   idleIntervalMin: 20,
   faceEnrolled: false,
 };

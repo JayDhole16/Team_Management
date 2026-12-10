@@ -1,15 +1,17 @@
 import {
   MyTaskSchema,
   TaskSchema,
+  WorkingOnSchema,
   type DirectTaskBody,
   type MyTask,
   type Task,
   type TaskListQuery,
   type TaskPatchBody,
   type TaskStatusBody,
+  type WorkingOn,
 } from '@lk/shared';
 import { z } from 'zod';
-import { apiDelete, apiGet, apiPatch, apiPost } from './client';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from './client';
 import { toQuery } from './query';
 
 const path = (id: string) => `/tasks/${encodeURIComponent(id)}`;
@@ -34,3 +36,13 @@ export const assignTask = (id: string, assigneeId: string): Promise<Task> =>
 
 export const setTaskStatus = (id: string, body: TaskStatusBody): Promise<MyTask> =>
   apiPost(`${path(id)}/status`, MyTaskSchema, body);
+
+/** Owner only: a price in whole rupees, or null to clear it (Phase 15, freelancers). */
+export const setTaskPrice = (id: string, price: number | null): Promise<Task> =>
+  apiPut(`${path(id)}/price`, TaskSchema, { price });
+
+/** A freelancer's "Working on" task and the tasks they may pick. */
+export const getWorkingOn = (): Promise<WorkingOn> => apiGet('/me/working-on', WorkingOnSchema);
+
+export const setWorkingOn = (taskId: string | null): Promise<WorkingOn> =>
+  apiPut('/me/working-on', WorkingOnSchema, { taskId });

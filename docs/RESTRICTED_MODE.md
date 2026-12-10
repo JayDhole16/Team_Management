@@ -5,6 +5,8 @@ Restricted mode lets only approved apps and websites work **during a work sessio
 - **Company MacBooks** (sections 1 to 8): set up once by an admin; websites stop while the agent is closed (fail-closed).
 - **Employees' own laptops, Windows and Mac** (section 9, Phase 10b, approved 2026-12-08, CLAUDE.md rule 5): no setup; the agent changes the laptop's proxy settings only during a session and always puts them back, so the laptop is never left without internet. Controlled by the **Own laptops** switch on Access rules, which starts **On** (decided 2026-12-09).
 
+**Not for every work type (Phase 15):** a **freelancer** is never restricted, on any computer. The server sends them `mode: OFF, ownMode: OFF`; a company MacBook that was set up keeps its website filter running but lets everything through, and the agent says "Restricted mode: not used (freelancer)". A **field worker** has no desktop agent at all (the website on their phone), so nothing is ever restricted for them. Switching someone to Freelancer turns restricted mode off at their agent's next sync.
+
 Read this whole page before running any script. **Never try either on your own daily account** (CLAUDE.md rule 6). Use a spare Mac with a test user, or a separate Windows test account, first.
 
 ## 1. How it works

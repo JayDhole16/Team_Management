@@ -1,5 +1,5 @@
 import type { AgentViewState } from '../shared/ipc-contract';
-import { RESTRICTION_LINE } from '../shared/restriction-text';
+import { RESTRICTION_LINE, restrictionLine } from '../shared/restriction-text';
 import { formatDuration, sessionSeconds, viewDayStatus } from '../shared/timer';
 
 export type TrayAction =
@@ -15,10 +15,25 @@ export type TrayAction =
   | 'imHere'
   | 'quit';
 
+/** One radio item of the "Working on" submenu (freelancers): a task id, or null for none. */
+export interface TrayTaskChoice {
+  taskId: string | null;
+  label: string;
+  checked: boolean;
+}
+
 export type TrayItem =
   | { kind: 'label'; label: string }
   | { kind: 'action'; id: TrayAction; label: string; enabled: boolean }
+  | { kind: 'workingOn'; label: string; enabled: boolean; choices: TrayTaskChoice[] }
   | { kind: 'separator' };
+
+/** A tray menu stays short: the rest are on the agent window and the website. */
+export const TRAY_TASK_MAX = 15;
+const TRAY_TITLE_MAX = 50;
+
+const shorten = (text: string) =>
+  text.length > TRAY_TITLE_MAX ? `${text.slice(0, TRAY_TITLE_MAX - 1)}…` : text;
 
 export interface TrayModel {
   /** macOS menu-bar text next to the icon (Windows has none). */
@@ -66,9 +81,40 @@ export function buildTrayModel(
     if (state.idlePrompt) {
       items.push({ kind: 'action', id: 'imHere', label: "Are you there? I'm here", enabled: true });
     }
-    items.push({ kind: 'label', label: RESTRICTION_LINE[state.restricted.state] });
-    items.push({ kind: 'separator' });
+    items.push({ kind: 'label', label: restrictionLine(state) });
     const canAct = state.connection !== 'offline' && !state.busy;
+    // Freelancers (Phase 15): which task the time goes to, changeable from the tray.
+    if (state.workingOn && status === 'WORKING') {
+      const current = state.workingOn.current;
+      items.push({
+        kind: 'label',
+        label: `Working on: ${current ? shorten(current.title) : 'not on a task'}`,
+      });
+      const choices = state.workingOn.choices.slice(0, TRAY_TASK_MAX);
+      // The current task is always offered, even past the limit.
+      if (current && !choices.some((c) => c.id === current.taskId)) {
+        choices.push({
+          id: current.taskId,
+          title: current.title,
+          status: 'IN_PROGRESS',
+          projectTitle: null,
+        });
+      }
+      items.push({
+        kind: 'workingOn',
+        label: 'Change task',
+        enabled: canAct,
+        choices: [
+          { taskId: null, label: 'Not on a task', checked: current === null },
+          ...choices.map((c) => ({
+            taskId: c.id,
+            label: shorten(c.title),
+            checked: current?.taskId === c.id,
+          })),
+        ],
+      });
+    }
+    items.push({ kind: 'separator' });
     const act = (id: TrayAction, label: string): TrayItem => ({
       kind: 'action',
       id,

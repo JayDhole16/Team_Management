@@ -10,6 +10,7 @@ export * from './schemas/consent';
 export * from './schemas/departments';
 export * from './schemas/employees';
 export * from './schemas/face';
+export * from './schemas/field';
 export * from './schemas/health';
 export * from './schemas/live';
 export * from './schemas/password';

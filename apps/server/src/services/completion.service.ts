@@ -8,6 +8,7 @@ import type { User } from '../generated/prisma/client';
 import { taskScopeWhere, type CompletionTaskRow } from '../repositories/task.repository';
 import { buildCompletion, type CompletionRow } from './completion';
 import type { ServiceContext } from './context';
+import { trackedForTasks } from './task-time.service';
 import { resolveTaskViewer, type TaskViewer } from './viewer';
 
 function toRow(task: CompletionTaskRow): CompletionRow {
@@ -53,11 +54,20 @@ export async function getCompletion(
 ): Promise<CompletionResult> {
   const viewer = await resolveTaskViewer(ctx, user);
   const rows = (await ctx.data.repos.tasks.listForCompletion(taskScopeWhere(viewer))).map(toRow);
+  const built = buildCompletion(rows, query, {
+    limit: COMPLETION_TASK_LIMIT,
+    team: viewer.kind !== 'employee',
+  });
+  // Phase 15: the hours per task (only the listed ones; an employee sees their own time).
+  const tracked = await trackedForTasks(
+    ctx.data.repos,
+    built.tasks.map((t) => t.id),
+    ctx.clock(),
+    viewer.kind === 'employee' ? user.id : undefined,
+  );
   return {
     viewer: VIEWER_NAME[viewer.kind],
-    ...buildCompletion(rows, query, {
-      limit: COMPLETION_TASK_LIMIT,
-      team: viewer.kind !== 'employee',
-    }),
+    ...built,
+    tasks: built.tasks.map((t) => ({ ...t, trackedMs: tracked(t.id) })),
   };
 }

@@ -18,6 +18,8 @@ function trayIcon() {
 export function createAgentTray(options: {
   getState: () => AgentViewState;
   onAction: (action: TrayAction) => void;
+  /** Freelancers: a "Working on" pick from the tray. */
+  onWorkingOn: (taskId: string | null) => void;
   devMenu: boolean;
 }): { refresh: () => void; destroy: () => void } {
   const tray = new Tray(trayIcon());
@@ -40,6 +42,17 @@ export function createAgentTray(options: {
             label: item.label,
             enabled: item.enabled,
             click: () => options.onAction(item.id),
+          };
+        case 'workingOn':
+          return {
+            label: item.label,
+            enabled: item.enabled,
+            submenu: item.choices.map((choice) => ({
+              type: 'radio' as const,
+              label: choice.label,
+              checked: choice.checked,
+              click: () => options.onWorkingOn(choice.taskId),
+            })),
           };
       }
     });

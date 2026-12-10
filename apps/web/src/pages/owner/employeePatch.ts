@@ -4,11 +4,14 @@ import {
   type DeviceMode,
   type Employee,
   type EmployeePatchBody,
+  type WorkType,
 } from '@lk/shared';
 
 export interface SettingsForm {
   /** '' means "no role". */
   jobRoleId: string;
+  workType: WorkType;
+  /** Not shown for a field worker (no desktop agent), so never sent for one. */
   deviceMode: DeviceMode | '';
   /** As typed in the number field. */
   idle: string;
@@ -33,7 +36,9 @@ export function buildEmployeePatch(emp: Employee, form: SettingsForm): PatchResu
   }
   const body: EmployeePatchBody = {};
   if ((emp.jobRoleId ?? '') !== form.jobRoleId) body.jobRoleId = form.jobRoleId || null;
-  if (form.deviceMode && form.deviceMode !== emp.deviceMode) body.deviceMode = form.deviceMode;
+  if (form.workType !== emp.workType) body.workType = form.workType;
+  if (form.workType !== 'FIELD' && form.deviceMode && form.deviceMode !== emp.deviceMode)
+    body.deviceMode = form.deviceMode;
   if (idle !== emp.idleIntervalMin) body.idleIntervalMin = idle;
   if (form.joiningDate && form.joiningDate !== emp.joiningDate) body.joiningDate = form.joiningDate;
   return { ok: true, body };

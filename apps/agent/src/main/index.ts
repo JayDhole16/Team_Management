@@ -394,6 +394,7 @@ async function main(): Promise<void> {
   const tray = createAgentTray({
     getState: () => core.getState(),
     devMenu: !app.isPackaged,
+    onWorkingOn: (taskId) => void core.setWorkingOn(taskId),
     onAction: (action: TrayAction) => {
       switch (action) {
         case 'start':

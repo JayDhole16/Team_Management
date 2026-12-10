@@ -5,6 +5,7 @@ import {
   IPC,
   LoginInputSchema,
   NoInputSchema,
+  SetWorkingOnInputSchema,
 } from './ipc-contract';
 
 describe('IPC contract', () => {
@@ -45,5 +46,13 @@ describe('IPC contract', () => {
     expect(AcceptConsentInputSchema.safeParse({ version: '' }).success).toBe(false);
     expect(NoInputSchema.safeParse(undefined).success).toBe(true);
     expect(NoInputSchema.safeParse({ any: 1 }).success).toBe(false);
+  });
+
+  it('working on: one task id or null, nothing else', () => {
+    const id = '44444444-4444-4444-8444-444444444444';
+    expect(SetWorkingOnInputSchema.safeParse({ taskId: id }).success).toBe(true);
+    expect(SetWorkingOnInputSchema.safeParse({ taskId: null }).success).toBe(true);
+    expect(SetWorkingOnInputSchema.safeParse({ taskId: 'logo' }).success).toBe(false);
+    expect(SetWorkingOnInputSchema.safeParse({ taskId: id, price: 1 }).success).toBe(false);
   });
 });

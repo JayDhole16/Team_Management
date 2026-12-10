@@ -83,6 +83,8 @@ export async function createEmployeeViaApi(
     roleKey?: string;
     person?: number;
     deviceMode?: 'PERSONAL' | 'COMPANY_MACBOOK';
+    /** Phase 15. A field worker gets no device type. */
+    workType?: 'OFFICE' | 'FIELD' | 'FREELANCER';
   } = {},
 ) {
   const login = await request.post('/api/v1/auth/login', { data: E2E_OWNER });
@@ -91,7 +93,14 @@ export async function createEmployeeViaApi(
 
   const invite = await request.post('/api/v1/codes/invite', {
     headers: { authorization: `Bearer ${token}` },
-    data: { deviceMode: opts.deviceMode ?? 'PERSONAL', note: 'api employee' },
+    data:
+      opts.workType === 'FIELD'
+        ? { workType: 'FIELD', note: 'api field worker' }
+        : {
+            deviceMode: opts.deviceMode ?? 'PERSONAL',
+            ...(opts.workType ? { workType: opts.workType } : {}),
+            note: 'api employee',
+          },
   });
   expect(invite.status()).toBe(201);
   const code = ((await invite.json()) as { data: { code: string } }).data.code;
@@ -184,5 +193,28 @@ export async function blockedAttemptsViaApi(request: APIRequestContext) {
     expect(res.ok(), `blocked attempts: ${res.status()}`).toBeTruthy();
     return ((await res.json()) as { data: { kind: string; value: string; blocked: boolean }[] })
       .data;
+  });
+}
+
+/** A direct task from the owner to an employee (by email); returns its id. */
+export async function createDirectTaskViaApi(
+  request: APIRequestContext,
+  assigneeEmail: string,
+  title: string,
+) {
+  const assigneeId = await employeeIdViaApi(request, assigneeEmail);
+  return asOwner(request, async (token) => {
+    const res = await request.post('/api/v1/tasks/direct', {
+      headers: { authorization: `Bearer ${token}` },
+      data: {
+        assigneeId,
+        textOriginal: `${title} banao`,
+        title,
+        descriptionTechnical: `${title}.`,
+        priority: 'MEDIUM',
+      },
+    });
+    expect(res.status(), `direct task: ${res.status()}`).toBe(201);
+    return ((await res.json()) as { data: { id: string } }).data.id;
   });
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DeviceModeSchema, EmailSchema, IdSchema, safeText } from './common';
+import { DeviceModeSchema, EmailSchema, IdSchema, safeText, WorkTypeSchema } from './common';
 import { PasswordSchema } from './password';
 import {
   AgentRestrictionPolicySchema,
@@ -111,6 +111,9 @@ export const AgentConfigSchema = z.object({
   deviceId: IdSchema,
   /** Owner-only setting. A company MacBook is restricted through its admin setup. */
   deviceMode: DeviceModeSchema,
+  /** Phase 15 (owner-only). A FREELANCER is never restricted; a FIELD worker cannot sign in.
+   *  A server from before Phase 15 sends none: read as OFFICE. */
+  workType: WorkTypeSchema.default('OFFICE'),
   /**
    * Restricted-mode rules for this computer (null for another OS). The agent decides which part
    * applies: the company-MacBook mode on a Mac with the admin setup for this account, otherwise

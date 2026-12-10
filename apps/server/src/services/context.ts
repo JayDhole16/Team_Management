@@ -21,6 +21,8 @@ export const IDLE_EVENTS_PER_USER = 20;
 /** Restricted-mode reports per agent in the window. A real agent sends at most one per sync
  *  (30 s), so about 30. */
 export const RESTRICTION_REPORTS_PER_DEVICE = 60;
+/** "Working on" changes per freelancer in the window (Phase 15); a person picks a few a day. */
+export const WORKING_ON_PER_USER = 120;
 
 export interface Limiters {
   /** Failed logins per IP. */
@@ -40,6 +42,8 @@ export interface Limiters {
   idleEvents: FailureLimiter;
   /** Every restricted-mode report, per device. */
   restrictionReports: FailureLimiter;
+  /** Every "Working on" change, per freelancer. */
+  workingOn: FailureLimiter;
 }
 
 export function createLimiters(env: Pick<Env, 'CLAIM_GLOBAL_FAILURE_CAP'>, now: Clock): Limiters {
@@ -54,6 +58,7 @@ export function createLimiters(env: Pick<Env, 'CLAIM_GLOBAL_FAILURE_CAP'>, now: 
     updates: perKey(UPDATES_PER_USER),
     idleEvents: perKey(IDLE_EVENTS_PER_USER),
     restrictionReports: perKey(RESTRICTION_REPORTS_PER_DEVICE),
+    workingOn: perKey(WORKING_ON_PER_USER),
   };
 }
 

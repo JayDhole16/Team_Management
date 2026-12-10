@@ -222,6 +222,8 @@ describe('desktop agent: device tokens', () => {
     expect(deviceRoutes.map((r) => `${r.method} ${r.url}`).sort()).toEqual([
       'GET /api/v1/agent/config',
       'GET /api/v1/agent/face-template',
+      // Phase 15: freelancers' "Working on" from the agent.
+      'GET /api/v1/me/working-on',
       'GET /api/v1/sessions/current',
       'POST /api/v1/agent/heartbeat',
       'POST /api/v1/agent/idle-event',
@@ -231,6 +233,7 @@ describe('desktop agent: device tokens', () => {
       'POST /api/v1/sessions/end-day',
       'POST /api/v1/sessions/start',
       'POST /api/v1/sessions/stop',
+      'PUT /api/v1/me/working-on',
     ]);
     for (const r of deviceRoutes) expect(r.auth).toEqual(['EMPLOYEE']);
   });

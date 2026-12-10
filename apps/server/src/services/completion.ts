@@ -127,8 +127,11 @@ function lastActivity(row: CompletionRow): number {
   return (row.completedAt ?? row.assignedAt ?? row.createdAt).getTime();
 }
 
+/** A listed task before its "Working on" time is added (completion.service.ts, Phase 15). */
+export type CompletionTaskBase = Omit<CompletionTask, 'trackedMs'>;
+
 /** Newest activity first, at most `limit`. */
-export function taskRows(rows: readonly CompletionRow[], limit: number): CompletionTask[] {
+export function taskRows(rows: readonly CompletionRow[], limit: number): CompletionTaskBase[] {
   return [...rows]
     .sort((a, b) => lastActivity(b) - lastActivity(a) || a.id.localeCompare(b.id))
     .slice(0, limit)
@@ -175,7 +178,7 @@ export function buildCompletion(
   rows: readonly CompletionRow[],
   query: CompletionQuery,
   opts: { limit: number; team: boolean },
-): Omit<CompletionResult, 'viewer'> {
+): Omit<CompletionResult, 'viewer' | 'tasks'> & { tasks: CompletionTaskBase[] } {
   const { month, ...filters } = query;
   const range = month ? istMonthRange(month) : null;
   const filtered = rows.filter((row) => matchesFilters(row, { ...filters, range }));

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { IdleReasonSchema } from './alerts';
-import { IdSchema } from './common';
+import { IdSchema, WorkTypeSchema } from './common';
 
 /** Owner live status (PRD O-6). */
 
@@ -21,6 +21,8 @@ export const LiveEmployeeSchema = z.object({
   jobRole: z.string().nullable(),
   /** Phase 13: from the job role. */
   departmentId: IdSchema.nullable(),
+  /** Phase 15: a FIELD worker has no desktop agent, so "Agent not running" never applies. */
+  workType: WorkTypeSchema,
   status: LiveStatusSchema,
   /** False while a session is open but no agent heartbeat arrives ("Agent not running"). */
   agentRunning: z.boolean(),

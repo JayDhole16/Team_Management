@@ -14,6 +14,7 @@ import type { Repos } from '../repositories';
 import { projectScopeWhere } from '../repositories/project.repository';
 import type { ServiceContext } from './context';
 import { emptyTaskCounts, toProject, toTask } from './mappers';
+import { trackedForTasks } from './task-time.service';
 import type { WorkViewer } from './viewer';
 
 /** Every job role id that is set must exist. */
@@ -47,12 +48,23 @@ async function findProject(repos: Repos, viewer: WorkViewer, id: string) {
 }
 
 /** The whole project, every task included (a sub-admin's project too, decided 2026-12-10). */
-async function projectDetail(repos: Repos, viewer: WorkViewer, id: string): Promise<ProjectDetail> {
+async function projectDetail(
+  repos: Repos,
+  viewer: WorkViewer,
+  id: string,
+  now: Date,
+): Promise<ProjectDetail> {
   const project = await findProject(repos, viewer, id);
   const tasks = await repos.tasks.listByProject(id);
+  // Phase 15: the counted "Working on" time per task.
+  const tracked = await trackedForTasks(
+    repos,
+    tasks.map((t) => t.id),
+    now,
+  );
   return {
     ...toProject(project, countStatuses(tasks), viewer),
-    tasks: tasks.map((t) => toTask(t, viewer)),
+    tasks: tasks.map((t) => toTask(t, viewer, tracked(t.id))),
   };
 }
 
@@ -95,7 +107,7 @@ export async function createProject(
         createdAt: new Date(now.getTime() + index),
       });
     }
-    return projectDetail(repos, viewer, project.id);
+    return projectDetail(repos, viewer, project.id, now);
   });
   announceWork(ctx, null, detail.id);
   return detail;
@@ -114,7 +126,7 @@ export function getProject(
   viewer: WorkViewer,
   id: string,
 ): Promise<ProjectDetail> {
-  return projectDetail(ctx.data.repos, viewer, id);
+  return projectDetail(ctx.data.repos, viewer, id, ctx.clock());
 }
 
 export async function updateProject(
@@ -139,7 +151,7 @@ export async function updateProject(
     }
   });
   announceWork(ctx, null, id);
-  return projectDetail(ctx.data.repos, viewer, id);
+  return projectDetail(ctx.data.repos, viewer, id, ctx.clock());
 }
 
 /** The owner or the project's sub-admin adds a task by hand. It starts unsent. */
@@ -158,7 +170,7 @@ export async function addProjectTask(
     createdAt: ctx.clock(),
   });
   announceWork(ctx, task.id, projectId);
-  return toTask(task, viewer);
+  return toTask(task, viewer, 0);
 }
 
 /**
@@ -196,7 +208,10 @@ export async function setProjectManager(
         at: now,
       });
     }
-    return { before: project.managerId, detail: await projectDetail(repos, owner, id) };
+    return {
+      before: project.managerId,
+      detail: await projectDetail(repos, owner, id, ctx.clock()),
+    };
   });
   for (const userId of new Set([before, body.managerId])) {
     if (userId && before !== body.managerId) ctx.bus.emit('team:access-changed', { userId });

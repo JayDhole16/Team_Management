@@ -1,7 +1,8 @@
 import {
   ALERT_RETENTION_MONTHS,
   BLOCKED_ATTEMPT_RETENTION_DAYS,
-  CONSENT_VERSION,
+  consentAtLeast,
+  OWN_LAPTOP_MIN_CONSENT,
   effectiveOwnMode,
   hostMatchesDomain,
   IDLE_ALERT_LATE_AFTER_MS,
@@ -31,7 +32,7 @@ import type {
   Device,
   User,
 } from '../generated/prisma/client';
-import { dateOnlyToDb } from '../lib/clock';
+import { dateOnlyToDb, monthsBefore } from '../lib/clock';
 import { badRequest, conflict, notFound, rateLimited } from '../lib/errors';
 import { isUniqueViolation, type Repos } from '../repositories';
 import { deviceTokenAlive } from './agent.service';
@@ -93,14 +94,19 @@ function toAllowlistEntry(row: AllowlistRow): AllowlistEntry {
 
 /**
  * What applies on this employee's own laptops (Phase 10b): the stricter of the two switches,
- * and Off until the employee accepted the current consent (CLAUDE.md rule 5).
+ * and Off until the employee accepted consent v5 or later (CLAUDE.md rule 5; v6 only added the
+ * field workers' location, so v5 is still enough). Always Off for a freelancer (Phase 15).
  */
-export async function ownModeFor(repos: Repos, userId: string): Promise<RestrictionMode> {
-  const [settings, consented] = await Promise.all([
+export async function ownModeFor(
+  repos: Repos,
+  user: Pick<User, 'id' | 'workType'>,
+): Promise<RestrictionMode> {
+  if (user.workType === 'FREELANCER') return 'OFF';
+  const [settings, versions] = await Promise.all([
     repos.restriction.getSettings(),
-    repos.consent.hasVersion(userId, CONSENT_VERSION),
+    repos.consent.versionsOf(user.id),
   ]);
-  if (!consented) return 'OFF';
+  if (!versions.some((v) => consentAtLeast(v, OWN_LAPTOP_MIN_CONSENT))) return 'OFF';
   return effectiveOwnMode(settings?.mode ?? DEFAULT_MODE, settings?.ownMode ?? DEFAULT_OWN_MODE);
 }
 
@@ -110,10 +116,14 @@ export async function ownModeFor(repos: Repos, userId: string): Promise<Restrict
  * follows it only on a Mac with the admin setup for its account) and `ownMode` for any other
  * computer. A web token (no device) or another OS gets null. Nothing is ever restricted outside
  * a work session; the agent enforces that.
+ *
+ * Phase 15: a freelancer is never restricted: both modes are Off. Not null, because a company Mac
+ * with the admin setup keeps its website filter running and lets everything through when Off
+ * (without the filter that Mac would have no internet).
  */
 export async function restrictionPolicyFor(
   repos: Repos,
-  user: Pick<User, 'id'>,
+  user: Pick<User, 'id' | 'workType'>,
   device: Pick<Device, 'os'> | null,
 ): Promise<AgentRestrictionPolicy | null> {
   if (!device || (device.os !== 'macos' && device.os !== 'windows')) return null;
@@ -122,10 +132,10 @@ export async function restrictionPolicyFor(
     repos.restriction.listEnabledValues('APP'),
     repos.restriction.listEnabledWindowsApps(),
     repos.restriction.listEnabledValues('DOMAIN'),
-    ownModeFor(repos, user.id),
+    ownModeFor(repos, user),
   ]);
   return {
-    mode: settings?.mode ?? DEFAULT_MODE,
+    mode: user.workType === 'FREELANCER' ? 'OFF' : (settings?.mode ?? DEFAULT_MODE),
     ownMode,
     apps,
     windowsApps: windowsApps.map((w) => ({ name: w.value, publisher: w.publisher })),
@@ -620,13 +630,14 @@ export async function recordRestrictionReport(
   // (a scripted device token, a laptop while the switch is Off) is not stored.
   const samePlatform = device.os === body.status.platform;
   const companyRestricted =
+    user.workType !== 'FREELANCER' &&
     scope === 'COMPANY' &&
     samePlatform &&
     body.status.platform === 'macos' &&
     body.status.companySetup &&
     body.status.userListed;
   const ownRestricted =
-    scope === 'OWN' && samePlatform && (await ownModeFor(repos, user.id)) !== 'OFF';
+    scope === 'OWN' && samePlatform && (await ownModeFor(repos, user)) !== 'OFF';
   if (!companyRestricted && !ownRestricted) return { accepted: true };
   // Mac apps come only from a Mac, Windows programs only from Windows.
   const kindFits = (kind: AllowlistKind) =>
@@ -691,8 +702,7 @@ export async function pruneRestrictionLogs(
   const attemptCutoff = dateOnlyToDb(
     istDate(new Date(now.getTime() - BLOCKED_ATTEMPT_RETENTION_DAYS * DAY_MS)),
   );
-  const tamperCutoff = new Date(now);
-  tamperCutoff.setUTCMonth(tamperCutoff.getUTCMonth() - ALERT_RETENTION_MONTHS);
+  const tamperCutoff = monthsBefore(now, ALERT_RETENTION_MONTHS);
   const attempts = await repos.blockedAttempts.deleteBefore(attemptCutoff);
   const tamper = await repos.tamperEvents.deleteBefore(tamperCutoff);
   return { attempts, tamper };

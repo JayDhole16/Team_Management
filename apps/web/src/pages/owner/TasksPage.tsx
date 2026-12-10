@@ -6,7 +6,13 @@ import { listEmployees } from '../../api/employees';
 import { listJobRoles } from '../../api/jobRoles';
 import { listProjects } from '../../api/projects';
 import { listTasks } from '../../api/tasks';
-import { PlainText, PriorityBadge, TaskStatusBadge } from '../../components/TaskViews';
+import {
+  PlainText,
+  PriorityBadge,
+  SetPriceForm,
+  TaskPriceTime,
+  TaskStatusBadge,
+} from '../../components/TaskViews';
 import { useAssignees } from '../../components/useAssignees';
 import { ScopeNav } from '../../components/WorkViews';
 import {
@@ -221,6 +227,10 @@ function TaskList({
               <TaskStatusBadge status={task.status} />
               <PriorityBadge priority={task.priority} />
             </div>
+            {/* The server sends no price to a sub-admin (Phase 15). */}
+            <div className="mt-2">
+              <TaskPriceTime price={task.price} trackedMs={task.trackedMs} />
+            </div>
             {task.status === 'BLOCKED' && task.blockedReason && (
               <p className="mt-2 rounded-lg bg-red-50 p-2 text-sm text-red-800">
                 Blocked: {task.blockedReason}
@@ -242,6 +252,7 @@ function TaskList({
                   {originalLabel(task.createdBy, scope)}: {task.descriptionOriginal}
                 </p>
               )}
+              {scope === 'owner' && <SetPriceForm task={task} />}
               {task.status !== 'COMPLETED' && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button variant="secondary" onClick={() => onEdit(task)}>

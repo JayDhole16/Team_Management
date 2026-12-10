@@ -110,6 +110,19 @@ export type TaskPatchBody = z.infer<typeof TaskPatchBodySchema>;
 export const AssignBodySchema = z.object({ assigneeId: IdSchema }).strict();
 export type AssignBody = z.infer<typeof AssignBodySchema>;
 
+/** Phase 15: a task's price in whole rupees (for freelancers), up to 1 crore. */
+export const TASK_PRICE_MAX = 10_000_000;
+
+/** PUT /tasks/:id/price (owner only): the price, or null to clear it. Any task status. */
+export const TaskPriceBodySchema = z
+  .object({ price: z.number().int().min(0).max(TASK_PRICE_MAX).nullable() })
+  .strict();
+export type TaskPriceBody = z.infer<typeof TaskPriceBodySchema>;
+
+/** PUT /me/working-on (freelancers, web and agent): the task they work on now, or none. */
+export const WorkingOnBodySchema = z.object({ taskId: IdSchema.nullable() }).strict();
+export type WorkingOnBody = z.infer<typeof WorkingOnBodySchema>;
+
 /** PUT /projects/:id/manager (owner only, Phase 14): give the project to a sub-admin, or take it back. */
 export const ProjectManagerBodySchema = z.object({ managerId: IdSchema.nullable() }).strict();
 export type ProjectManagerBody = z.infer<typeof ProjectManagerBodySchema>;
@@ -176,6 +189,13 @@ export const MyTaskSchema = z.object({
   updatedAt: z.iso.datetime(),
   project: TaskProjectRefSchema.nullable(),
   createdBy: TaskCreatorSchema,
+  /**
+   * Phase 15: the price in rupees. The owner sees it; an employee only on their own tasks and
+   * only when they are a freelancer; a sub-admin never (always null).
+   */
+  price: z.number().int().nullable(),
+  /** Phase 15: counted time with this task picked under "Working on" (freelancers), in ms. */
+  trackedMs: z.number().int().min(0),
 });
 export type MyTask = z.infer<typeof MyTaskSchema>;
 
@@ -216,3 +236,29 @@ export type Project = z.infer<typeof ProjectSchema>;
 
 export const ProjectDetailSchema = ProjectSchema.extend({ tasks: z.array(TaskSchema) });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
+
+/** A task a freelancer can pick under "Working on": their own, Pending or In progress. */
+export const WorkingOnChoiceSchema = z.object({
+  id: IdSchema,
+  title: z.string(),
+  status: TaskStatusSchema,
+  projectTitle: z.string().nullable(),
+});
+export type WorkingOnChoice = z.infer<typeof WorkingOnChoiceSchema>;
+
+/** GET /me/working-on: what the freelancer works on now (only while a session is open). */
+export const WorkingOnSchema = z.object({
+  current: z
+    .object({
+      taskId: IdSchema,
+      title: z.string(),
+      since: z.iso.datetime(),
+      /** Counted time on this task so far (all sessions), in ms. */
+      trackedMs: z.number().int().min(0),
+    })
+    .nullable(),
+  /** False when no session is open: picking needs Start day (or Resume) first. */
+  sessionOpen: z.boolean(),
+  choices: z.array(WorkingOnChoiceSchema),
+});
+export type WorkingOn = z.infer<typeof WorkingOnSchema>;

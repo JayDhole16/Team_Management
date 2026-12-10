@@ -11,6 +11,7 @@ export const IPC = {
   startSession: 'agent:start-session',
   stopSession: 'agent:stop-session',
   endDay: 'agent:end-day',
+  setWorkingOn: 'agent:set-working-on',
   dismissStartPrompt: 'agent:dismiss-start-prompt',
   dismissIdlePrompt: 'agent:dismiss-idle-prompt',
   runCameraTest: 'agent:run-camera-test',

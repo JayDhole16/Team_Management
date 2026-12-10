@@ -6,6 +6,7 @@ import {
   type Task,
   type TaskListQuery,
   type TaskPatchBody,
+  type TaskPriceBody,
   type TaskStatusBody,
 } from '@lk/shared';
 import type { Prisma } from '../generated/prisma/client';
@@ -15,6 +16,7 @@ import { taskScopeWhere } from '../repositories/task.repository';
 import type { ServiceContext } from './context';
 import { toMyTask, toTask } from './mappers';
 import { assertJobRolesExist } from './project.service';
+import { trackedForTasks } from './task-time.service';
 import type { WorkViewer } from './viewer';
 
 /** The board shows every open task, plus at most this many completed ones (newest first). */
@@ -22,6 +24,14 @@ export const COMPLETED_TASK_LIMIT = 500;
 
 const changedMeanwhile = () =>
   conflict('This task was changed in the meantime. Reload and try again.', 'TASK_CHANGED');
+
+/**
+ * Phase 15: the counted "Working on" time of one task, in whole ms. With `userId` only that
+ * employee's own time (their My tasks view).
+ */
+async function trackedOne(ctx: ServiceContext, taskId: string, userId?: string): Promise<number> {
+  return (await trackedForTasks(ctx.data.repos, [taskId], ctx.clock(), userId))(taskId);
+}
 
 /** Outside the viewer's scope (Phase 14) it looks exactly like a missing task. */
 async function findTask(repos: Repos, viewer: WorkViewer, id: string) {
@@ -81,12 +91,25 @@ export async function listTasks(
     query.status && query.status !== 'COMPLETED'
       ? []
       : await repos.tasks.list({ ...where, status: 'COMPLETED' }, COMPLETED_TASK_LIMIT);
-  return [...open, ...completed].map((t) => toTask(t, viewer));
+  const rows = [...open, ...completed];
+  const tracked = await trackedForTasks(
+    repos,
+    rows.map((t) => t.id),
+    ctx.clock(),
+  );
+  return rows.map((t) => toTask(t, viewer, tracked(t.id)));
 }
 
+/** The employee's own tasks, each with their own "Working on" time (not an earlier assignee's). */
 export async function listMyTasks(ctx: ServiceContext, userId: string): Promise<MyTask[]> {
   const rows = await ctx.data.repos.tasks.list({ assigneeId: userId });
-  return rows.map(toMyTask);
+  const tracked = await trackedForTasks(
+    ctx.data.repos,
+    rows.map((t) => t.id),
+    ctx.clock(),
+    userId,
+  );
+  return rows.map((t) => toMyTask(t, tracked(t.id)));
 }
 
 /**
@@ -128,7 +151,7 @@ export async function createDirectTask(
     previousAssigneeId: null,
     at: now.toISOString(),
   });
-  return toTask(task, viewer);
+  return toTask(task, viewer, 0);
 }
 
 /** The owner (or a sub-admin, in scope) edits a task that is not completed yet. */
@@ -170,7 +193,46 @@ export async function updateTask(
     userIds: [],
     at: ctx.clock().toISOString(),
   });
-  return toTask(updated, viewer);
+  return toTask(updated, viewer, await trackedOne(ctx, id));
+}
+
+/**
+ * Phase 15, owner only (the route): a task's price in rupees for a freelancer, or none. Any
+ * status (the price may be agreed after the work). Audited without the amount.
+ */
+export async function setTaskPrice(
+  ctx: ServiceContext,
+  viewer: WorkViewer,
+  id: string,
+  body: TaskPriceBody,
+): Promise<Task> {
+  const task = await findTask(ctx.data.repos, viewer, id);
+  if (task.price === body.price) return toTask(task, viewer, await trackedOne(ctx, id));
+  const updated = await ctx.data.transaction(async (repos) => {
+    const row = await repos.tasks.updateGuarded(
+      id,
+      { status: task.status, assigneeId: task.assigneeId },
+      { price: body.price },
+    );
+    if (!row) throw changedMeanwhile();
+    await repos.audit.record({
+      actorUserId: viewer.userId,
+      action: 'task.price_changed',
+      entity: 'task',
+      entityId: id,
+      // Never the amount (like salaries): only whether there was one and is one now.
+      meta: { hadPrice: task.price !== null, hasPrice: body.price !== null },
+      at: ctx.clock(),
+    });
+    return row;
+  });
+  ctx.bus.emit('work:changed', {
+    taskId: id,
+    projectId: task.projectId,
+    userIds: [],
+    at: ctx.clock().toISOString(),
+  });
+  return toTask(updated, viewer, await trackedOne(ctx, id));
 }
 
 /** Only unsent tasks can be deleted; a sent task is part of an employee's history. */
@@ -225,9 +287,16 @@ export async function assignTask(
   if (task.status === 'COMPLETED') {
     throw conflict('A completed task cannot be sent again.', 'TASK_COMPLETED');
   }
-  if (task.assigneeId === body.assigneeId) return toTask(task, viewer); // a repeated click
+  if (task.assigneeId === body.assigneeId) {
+    return toTask(task, viewer, await trackedOne(ctx, id)); // a repeated click
+  }
 
+  // Phase 15: a price was agreed with the person it is taken from; the owner sets it again.
+  const clearPrice = task.assigneeId !== null && task.price !== null;
   const updated = await ctx.data.transaction(async (repos) => {
+    // The one it is taken from: the same lock "Working on" takes first, so a pick in flight
+    // either finishes before (and its entry is closed below) or sees the task gone.
+    if (task.assigneeId !== null) await repos.sessions.lockUser(task.assigneeId);
     await findAssignableEmployee(repos, viewer, body.assigneeId);
     const row = await repos.tasks.updateGuarded(
       id,
@@ -237,9 +306,21 @@ export async function assignTask(
         status: 'PENDING',
         blockedReason: null,
         assignedAt: now,
+        ...(clearPrice ? { price: null } : {}),
       },
     );
     if (!row) throw changedMeanwhile();
+    if (clearPrice) {
+      await repos.audit.record({
+        actorUserId: viewer.userId,
+        action: 'task.price_changed',
+        entity: 'task',
+        entityId: id,
+        // Never the amount.
+        meta: { hadPrice: true, hasPrice: false, reason: 'reassigned' },
+        at: now,
+      });
+    }
     await repos.tasks.addEvent({
       taskId: id,
       fromStatus: task.assigneeId === null ? null : task.status,
@@ -248,6 +329,8 @@ export async function assignTask(
       note: task.assigneeId === null ? null : 'Reassigned',
       at: now,
     });
+    // Phase 15: the one it was taken from is no longer working on it.
+    if (task.assigneeId !== null) await repos.taskTime.closeOpenForTask(id, now);
     return row;
   });
   ctx.bus.emit('task:assigned', {
@@ -256,7 +339,7 @@ export async function assignTask(
     previousAssigneeId: task.assigneeId,
     at: now.toISOString(),
   });
-  return toTask(updated, viewer);
+  return toTask(updated, viewer, await trackedOne(ctx, id));
 }
 
 /** E-3: only the assigned employee changes the status (decided 2026-10-20). */
@@ -270,13 +353,16 @@ export async function setTaskStatus(
   const task = await ctx.data.repos.tasks.findById(id);
   // Someone else's task looks exactly like a missing one.
   if (!task || task.assigneeId !== userId) throw notFound('Task');
-  if (task.status === body.status) return toMyTask(task); // a repeated click
+  if (task.status === body.status) return toMyTask(task, await trackedOne(ctx, id, userId)); // again
   if (!canEmployeeSetStatus(task.status, body.status)) {
     throw conflict('This status change is not possible.', 'INVALID_STATUS_CHANGE');
   }
   const reason = body.status === 'BLOCKED' ? (body.reason ?? null) : null;
 
   const updated = await ctx.data.transaction(async (repos) => {
+    // The same lock "Working on" takes first: a pick in flight cannot open an entry on a task
+    // that this change completes or blocks.
+    await repos.sessions.lockUser(userId);
     const row = await repos.tasks.updateGuarded(
       id,
       { status: task.status, assigneeId: userId },
@@ -295,6 +381,10 @@ export async function setTaskStatus(
       note: reason,
       at: now,
     });
+    // Phase 15: a completed or blocked task is no longer what a freelancer works on.
+    if (body.status === 'COMPLETED' || body.status === 'BLOCKED') {
+      await repos.taskTime.closeOpenForTask(id, now);
+    }
     return row;
   });
   ctx.bus.emit('task:status-changed', {
@@ -304,5 +394,5 @@ export async function setTaskStatus(
     to: body.status,
     at: now.toISOString(),
   });
-  return toMyTask(updated);
+  return toMyTask(updated, await trackedOne(ctx, id, userId));
 }

@@ -10,7 +10,9 @@ import {
   type Heartbeat,
   type IdleEventBody,
   type RestrictionReportInput,
+  type WorkingOn,
   type WorkSession,
+  type WorkType,
 } from '@lk/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createFakeOs, type FakeOs } from '../os/adapters';
@@ -59,6 +61,17 @@ class FakeServer implements AgentApi {
   restriction: AgentRestrictionPolicy | null = null;
   reports: RestrictionReportInput[] = [];
   rejectReports = false;
+  /** Phase 15: the work type, and a freelancer's tasks and "Working on" pick. */
+  workType: WorkType = 'OFFICE';
+  tasks = [
+    { id: '44444444-4444-4444-8444-444444444444', title: 'Logo', status: 'PENDING' as const },
+    {
+      id: '55555555-5555-4555-8555-555555555555',
+      title: 'Landing page',
+      status: 'IN_PROGRESS' as const,
+    },
+  ];
+  pickedTaskId: string | null = null;
 
   day(): DayInfo {
     const status = this.session
@@ -85,6 +98,7 @@ class FakeServer implements AgentApi {
       employee: { id: '11111111-1111-4111-8111-111111111111', name: 'Rahul Sharma' },
       deviceId: '22222222-2222-4222-8222-222222222222',
       deviceMode: 'PERSONAL',
+      workType: this.workType,
       restriction: this.restriction,
       idleIntervalMin: this.idleIntervalMin,
       heartbeatIntervalSec: 30,
@@ -155,6 +169,7 @@ class FakeServer implements AgentApi {
     this.gate('stop');
     const s = this.session;
     this.session = null;
+    this.pickedTaskId = null;
     return s;
   }
   async endDay() {
@@ -164,6 +179,7 @@ class FakeServer implements AgentApi {
     }
     this.session = null;
     this.ended = true;
+    this.pickedTaskId = null;
     return this.day();
   }
   async logout() {
@@ -190,6 +206,32 @@ class FakeServer implements AgentApi {
     if (this.rejectReports) throw new AgentApiError('rejected', 'bad report', 400, 'BAD');
     this.reports.push(body);
     return { accepted: true };
+  }
+  private workingOnNow(): WorkingOn {
+    const picked = this.tasks.find((t) => t.id === this.pickedTaskId);
+    return {
+      current: picked
+        ? {
+            taskId: picked.id,
+            title: picked.title,
+            since: this.clock().toISOString(),
+            trackedMs: 0,
+          }
+        : null,
+      sessionOpen: this.session !== null,
+      choices: this.tasks.map((t) => ({ ...t, projectTitle: null })),
+    };
+  }
+  async getWorkingOn() {
+    this.gate('getWorkingOn');
+    if (this.workType !== 'FREELANCER') throw new AgentApiError('rejected', 'no', 403);
+    return this.workingOnNow();
+  }
+  async setWorkingOn(taskId: string | null) {
+    this.gate('setWorkingOn');
+    if (!this.session) throw new AgentApiError('rejected', 'Start your day first.', 409);
+    this.pickedTaskId = taskId;
+    return this.workingOnNow();
   }
 }
 
@@ -716,6 +758,51 @@ describe('AgentCore', () => {
       startPrompt: true,
       day: { status: 'NOT_STARTED' },
     });
+  });
+
+  it('a freelancer picks the task the time goes to; a break clears it', async () => {
+    server.workType = 'FREELANCER';
+    const core = makeCore();
+    await core.acceptConsent(CONSENT);
+    await core.login({ email: 'farah@example.com', password: 'right' });
+    expect(core.getState()).toMatchObject({ workType: 'FREELANCER' });
+    await core.startSession();
+    // Fetched with the sync right after Start day.
+    expect(core.getState().workingOn).toMatchObject({ current: null, sessionOpen: true });
+    expect(core.getState().workingOn?.choices.map((c) => c.title)).toEqual([
+      'Logo',
+      'Landing page',
+    ]);
+
+    await core.setWorkingOn('44444444-4444-4444-8444-444444444444');
+    expect(core.getState().workingOn?.current?.title).toBe('Logo');
+    await tick(core);
+    expect(core.getState().workingOn?.current?.title).toBe('Logo');
+
+    await core.stopSession();
+    expect(core.getState().workingOn).toMatchObject({ current: null, sessionOpen: false });
+    // No polling while on a break.
+    const before = server.calls.filter((c) => c === 'getWorkingOn').length;
+    await tick(core);
+    expect(server.calls.filter((c) => c === 'getWorkingOn').length).toBe(before);
+  });
+
+  it('an office worker never asks for "Working on"', async () => {
+    const core = makeCore();
+    await core.acceptConsent(CONSENT);
+    await signIn(core);
+    await tick(core);
+    expect(core.getState()).toMatchObject({ workType: 'OFFICE', workingOn: null });
+    expect(server.calls).not.toContain('getWorkingOn');
+  });
+
+  it('picking without a session shows the server message', async () => {
+    server.workType = 'FREELANCER';
+    const core = makeCore();
+    await core.acceptConsent(CONSENT);
+    await core.login({ email: 'farah@example.com', password: 'right' });
+    await core.setWorkingOn('44444444-4444-4444-8444-444444444444');
+    expect(core.getState().message).toBe('Start your day first.');
   });
 
   it('actions run one at a time', async () => {

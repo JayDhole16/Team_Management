@@ -1,4 +1,12 @@
-import type { DayInfo, IdleReason, RestrictionScope, RestrictionState } from '@lk/shared';
+import {
+  IdSchema,
+  type DayInfo,
+  type IdleReason,
+  type RestrictionScope,
+  type RestrictionState,
+  type WorkingOn,
+  type WorkType,
+} from '@lk/shared';
 import { z } from 'zod';
 
 export { IPC } from './ipc-channels';
@@ -20,6 +28,10 @@ export const LoginInputSchema = z
   })
   .strict();
 export type LoginInput = z.infer<typeof LoginInputSchema>;
+
+/** A freelancer's "Working on" pick (Phase 15): one of their tasks, or null for none. */
+export const SetWorkingOnInputSchema = z.object({ taskId: IdSchema.nullable() }).strict();
+export type SetWorkingOnInput = z.infer<typeof SetWorkingOnInputSchema>;
 
 /** Channels that take no payload. */
 export const NoInputSchema = z.undefined();
@@ -65,6 +77,10 @@ export interface AgentViewState {
   cameraTest: CameraTestState;
   /** Restricted mode on this computer (company MacBooks only). */
   restricted: RestrictionView;
+  /** From the server config (Phase 15); null before sign-in. */
+  workType: WorkType | null;
+  /** Freelancers only: the task their time goes to and the ones they may pick; else null. */
+  workingOn: WorkingOn | null;
 }
 
 /** What the window and tray show about restricted mode. */
@@ -136,6 +152,8 @@ export interface AgentBridge {
   startSession(): Promise<void>;
   stopSession(): Promise<void>;
   endDay(): Promise<void>;
+  /** Freelancers: the task the time goes to now. */
+  setWorkingOn(input: SetWorkingOnInput): Promise<void>;
   dismissStartPrompt(): Promise<void>;
   /** "I'm here" on the "Are you there?" prompt. */
   dismissIdlePrompt(): Promise<void>;

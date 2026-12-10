@@ -7,6 +7,7 @@ import {
   JobRoleSchema,
   PersonNameSchema,
   PhoneSchema,
+  WorkTypeSchema,
 } from './common';
 import { FaceTemplateSchema, ProfilePhotoSchema } from './face';
 import { PasswordSchema } from './password';
@@ -14,11 +15,13 @@ import { PasswordSchema } from './password';
 export const ClaimBodySchema = z.object({ code: CodeInputSchema }).strict();
 export type ClaimBody = z.infer<typeof ClaimBodySchema>;
 
-/** Everything the wizard's details step needs. Device mode is shown read-only. */
+/** Everything the wizard's details step needs. Device mode and work type are shown read-only. */
 export const ClaimResponseSchema = z.object({
   registrationToken: z.string(),
   expiresAt: z.iso.datetime(),
   deviceMode: DeviceModeSchema,
+  /** Phase 15: set by the owner on the invite. */
+  workType: WorkTypeSchema,
   presetJobRoleId: IdSchema.nullable(),
   jobRoles: z.array(JobRoleSchema),
   faceEnrollmentRequired: z.boolean(),
@@ -34,8 +37,8 @@ const BOTH_OR_NEITHER = {
 };
 
 /**
- * Strict: unknown fields (e.g. `deviceMode`, `role`) are rejected. The server takes
- * device mode and everything else owner-only from the access code.
+ * Strict: unknown fields (e.g. `deviceMode`, `workType`, `role`) are rejected. The server takes
+ * device mode, work type and everything else owner-only from the access code.
  */
 export const RegisterCompleteBodySchema = z
   .object({
@@ -60,6 +63,7 @@ export type RegisterCompleteBody = z.infer<typeof RegisterCompleteBodySchema>;
 export const RegisterCompleteResponseSchema = z.object({
   userId: IdSchema,
   deviceMode: DeviceModeSchema,
+  workType: WorkTypeSchema,
 });
 export type RegisterCompleteResponse = z.infer<typeof RegisterCompleteResponseSchema>;
 

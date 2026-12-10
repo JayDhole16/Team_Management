@@ -4,6 +4,7 @@ import {
   type DeviceMode,
   type FaceTemplate,
   type RegisterCompleteBody,
+  type WorkType,
 } from '@lk/shared';
 import { ApiError } from '../../api/errors';
 
@@ -27,7 +28,10 @@ export interface Details {
   phone: string;
   emergencyContactName: string;
   emergencyContactPhone: string;
-  /** "This is the MacBook Leaders Key gave me" / "This is my own laptop". Never sent. */
+  /**
+   * "This is the MacBook Leaders Key gave me" / "This is my own laptop". Never sent; not asked
+   * of a field worker, who has no desktop agent.
+   */
   deviceConfirmed: boolean;
 }
 
@@ -58,6 +62,7 @@ export interface WizardState {
   face: ScannedFace | null;
   error: string | null;
   registeredDeviceMode: DeviceMode | null;
+  registeredWorkType: WorkType | null;
 }
 
 export const initialWizard: WizardState = {
@@ -68,6 +73,7 @@ export const initialWizard: WizardState = {
   face: null,
   error: null,
   registeredDeviceMode: null,
+  registeredWorkType: null,
 };
 
 export type WizardAction =
@@ -78,7 +84,7 @@ export type WizardAction =
   | { type: 'face_cleared' }
   | { type: 'back' }
   | { type: 'failed'; code: string; message: string }
-  | { type: 'registered'; deviceMode: DeviceMode };
+  | { type: 'registered'; deviceMode: DeviceMode; workType: WorkType };
 
 /** Shown when the server refused the face (it matches another employee); the code is cancelled. */
 export const FACE_REJECTED_MESSAGE =
@@ -113,7 +119,12 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       return failed(state, action.code, action.message);
     case 'registered':
       // Forget everything typed, including the password.
-      return { ...initialWizard, step: 'done', registeredDeviceMode: action.deviceMode };
+      return {
+        ...initialWizard,
+        step: 'done',
+        registeredDeviceMode: action.deviceMode,
+        registeredWorkType: action.workType,
+      };
   }
 }
 

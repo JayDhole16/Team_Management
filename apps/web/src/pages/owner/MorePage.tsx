@@ -18,6 +18,7 @@ export function MorePage() {
       {[
         { to: '/owner/updates', label: unread > 0 ? `Updates (${unread} unread)` : 'Updates' },
         { to: '/owner/employees', label: 'Employees' },
+        { to: '/owner/field-visits', label: 'Field visits' },
         { to: '/owner/departments', label: 'Departments' },
         { to: '/owner/projects', label: 'Projects' },
         { to: '/owner/completion', label: 'Completion' },

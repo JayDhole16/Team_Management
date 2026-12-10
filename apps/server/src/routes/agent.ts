@@ -38,7 +38,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: ServiceContext) {
 
   app.post('/api/v1/agent/idle-event', agent, async (request) => {
     const body = IdleEventBodySchema.parse(request.body);
-    return { data: await recordIdleEvent(ctx, currentUser(request).id, body) };
+    return { data: await recordIdleEvent(ctx, currentUser(request), body) };
   });
 
   app.post('/api/v1/agent/idle-events/:id/ack', agent, async (request) => {

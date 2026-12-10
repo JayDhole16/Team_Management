@@ -112,7 +112,12 @@ export function createUserRepository(db: Db) {
     listActiveEmployeesBrief: (ids?: string[]) =>
       db.user.findMany({
         where: { role: 'EMPLOYEE', status: 'ACTIVE', ...(ids ? { id: { in: ids } } : {}) },
-        select: { id: true, name: true, jobRole: { select: { label: true, departmentId: true } } },
+        select: {
+          id: true,
+          name: true,
+          workType: true,
+          jobRole: { select: { label: true, departmentId: true } },
+        },
         orderBy: { name: 'asc' },
       }),
   };

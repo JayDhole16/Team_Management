@@ -7,6 +7,7 @@ import { createConsentRepository } from './consent.repository';
 import { createDayEndRepository } from './day-end.repository';
 import { createDepartmentRepository } from './department.repository';
 import { createDeviceRepository } from './device.repository';
+import { createFieldPointRepository } from './field-point.repository';
 import { createJobRoleRepository } from './job-role.repository';
 import { createProgressUpdateRepository } from './progress-update.repository';
 import { createProfilePhotoRepository } from './profile-photo.repository';
@@ -18,6 +19,7 @@ import { createRestrictionRepository } from './restriction.repository';
 import { createSessionGapRepository } from './session-gap.repository';
 import { createTamperEventRepository } from './tamper-event.repository';
 import { createTaskRepository } from './task.repository';
+import { createTaskTimeRepository } from './task-time.repository';
 import { createUserRepository } from './user.repository';
 import { createWorkSessionRepository } from './work-session.repository';
 
@@ -47,6 +49,8 @@ export function createRepos(db: Db) {
     restriction: createRestrictionRepository(db),
     blockedAttempts: createBlockedAttemptRepository(db),
     tamperEvents: createTamperEventRepository(db),
+    fieldPoints: createFieldPointRepository(db),
+    taskTime: createTaskTimeRepository(db),
   };
 }
 export type Repos = ReturnType<typeof createRepos>;

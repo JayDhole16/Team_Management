@@ -26,7 +26,7 @@ import {
   writeCompletionFilters,
   type CompletionFilters,
 } from '../lib/completion';
-import { formatDateTime, formatDuration, formatMonth, istMonth } from '../lib/time';
+import { formatDateTime, formatDuration, formatHours, formatMonth, istMonth } from '../lib/time';
 
 export const COMPLETION_KEY = ['completion'] as const;
 
@@ -243,6 +243,7 @@ function CompletionBody({ data, team }: { data: CompletionResult; team: boolean 
                       .join(' · ')}
                   </p>
                   <p className="text-xs text-gray-600">{timesText(t)}</p>
+                  <TrackedTime trackedMs={t.trackedMs} />
                 </li>
               ))}
             </ul>
@@ -262,7 +263,10 @@ function CompletionBody({ data, team }: { data: CompletionResult; team: boolean 
               <tbody>
                 {data.tasks.map((t) => (
                   <tr key={t.id} data-testid="completion-row" className="border-t border-gray-100">
-                    <td className="px-3 py-2 font-medium break-words text-gray-900">{t.title}</td>
+                    <td className="px-3 py-2 break-words">
+                      <span className="font-medium text-gray-900">{t.title}</span>
+                      <TrackedTime trackedMs={t.trackedMs} />
+                    </td>
                     <td className="px-3 py-2">{t.projectTitle ?? 'Direct task'}</td>
                     {team && <td className="px-3 py-2">{t.assigneeName ?? '—'}</td>}
                     {team && <td className="px-3 py-2">{t.department ?? '—'}</td>}
@@ -292,6 +296,16 @@ function CompletionBody({ data, team }: { data: CompletionResult; team: boolean 
 function StatusBadge({ status }: { status: CompletionStatus }) {
   const { label, tone } = COMPLETION_STATUS[status];
   return <Badge tone={tone}>{label}</Badge>;
+}
+
+/** Phase 15: a freelancer's "Working on" time on the task; nothing when there is none. */
+function TrackedTime({ trackedMs }: { trackedMs: number }) {
+  if (trackedMs <= 0) return null;
+  return (
+    <span className="block text-xs text-gray-600">
+      Time on this task: {formatHours(trackedMs / 1000)}
+    </span>
+  );
 }
 
 /** The phone card's time line: sent, completed and how long it took. */

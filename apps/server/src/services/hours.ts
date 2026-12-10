@@ -5,6 +5,10 @@
 // - An open session counts up to `now`.
 // - Only time while the desktop agent runs counts (decided 2026-12-08): a session counts from
 //   `countedFrom`, set by heartbeat-merge.ts at the agent's first heartbeat; null counts nothing.
+//   Field workers (Phase 15) have no agent: their sessions are created with `countedFrom` set to
+//   the start (session.service.ts), so they count from Start day with the same rules below.
+// - Hours per task (Phase 15, freelancers' "Working on"): `taskTrackedMs`, inside the counted
+//   time of the entry's session only.
 import type { DayFlag, HeartbeatState, SessionEndReason } from '@lk/shared';
 import { istDateString } from '../lib/clock';
 
@@ -265,4 +269,41 @@ export function todayTotals(input: HoursInput): TodayTotals {
     monthSec: days.reduce((sum, d) => sum + d.workedSec, 0),
     monthIdleSec: days.reduce((sum, d) => sum + d.idleSec, 0),
   };
+}
+
+/** A freelancer's "Working on" entry (Phase 15) with the session it belongs to. */
+export interface TaskTimeSpan {
+  taskId: string;
+  startedAt: Date;
+  /** Null while it is the current one. */
+  endedAt: Date | null;
+  session: Pick<SessionSpan, 'startedAt' | 'endedAt' | 'countedFrom'>;
+}
+
+/**
+ * The counted milliseconds of one entry: from max(entry start, the session's countedFrom) to
+ * min(entry end, session end), an open end meaning `now`. So a break, End day or auto-close ends
+ * it without another write, and time the session does not count never counts for the task.
+ */
+export function taskEntryMs(entry: TaskTimeSpan, now: Date): number {
+  const { session } = entry;
+  if (!session.countedFrom) return 0;
+  const from = Math.max(
+    entry.startedAt.getTime(),
+    session.startedAt.getTime(),
+    session.countedFrom.getTime(),
+  );
+  const sessionEnd = (session.endedAt ?? now).getTime();
+  const to = Math.min((entry.endedAt ?? now).getTime(), sessionEnd, now.getTime());
+  return Math.max(0, to - from);
+}
+
+/** Counted milliseconds per task over all `entries` (tasks without time are left out). */
+export function taskTrackedMs(entries: readonly TaskTimeSpan[], now: Date): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const entry of entries) {
+    const ms = taskEntryMs(entry, now);
+    if (ms > 0) totals.set(entry.taskId, (totals.get(entry.taskId) ?? 0) + ms);
+  }
+  return totals;
 }

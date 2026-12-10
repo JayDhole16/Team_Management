@@ -9,7 +9,13 @@ import type { User } from '../generated/prisma/client';
 
 type SettingsUser = Pick<
   User,
-  'name' | 'deviceMode' | 'idleIntervalMin' | 'faceTemplate' | 'faceModelVersion' | 'faceEnrolledAt'
+  | 'name'
+  | 'deviceMode'
+  | 'workType'
+  | 'idleIntervalMin'
+  | 'faceTemplate'
+  | 'faceModelVersion'
+  | 'faceEnrolledAt'
 >;
 type SettingsEnv = Pick<
   Env,
@@ -31,6 +37,8 @@ export function agentSettings(
     name: user.name,
     // Employees always have one (set by the owner's invite).
     deviceMode: user.deviceMode ?? 'PERSONAL',
+    // Phase 15: a freelancer's agent shows that restricted mode is not used for them.
+    workType: user.workType,
     idleIntervalMin: user.idleIntervalMin,
     heartbeatIntervalSec: env.HEARTBEAT_INTERVAL_SEC,
     minAgentVersion: env.AGENT_MIN_VERSION,

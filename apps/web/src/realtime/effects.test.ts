@@ -60,6 +60,7 @@ describe('owner realtime effects', () => {
         name: 'Neha',
         jobRole: 'Video Editor',
         deviceMode: 'COMPANY_MACBOOK',
+        workType: 'OFFICE',
         at: AT,
       },
     });
@@ -108,13 +109,13 @@ describe('employee realtime effects', () => {
       body: 'You have a new task.',
       link: { to: '/me/tasks' },
     });
-    expect(fx.invalidate).toEqual(['my-tasks', 'completion']);
+    expect(fx.invalidate).toEqual(['my-tasks', 'working-on', 'completion']);
     expect(fx.beep).toBe(false);
   });
 
   it('a session started or stopped elsewhere (desktop agent) refreshes the timer quietly', () => {
     expect(employeeEffects({ event: 'session:changed', payload: { at: AT } })).toEqual({
-      invalidate: ['my-today', 'my-hours'],
+      invalidate: ['my-today', 'my-hours', 'working-on', 'my-field-day'],
       toast: null,
       beep: false,
     });
@@ -182,7 +183,7 @@ describe('task changes (Phase 14)', () => {
     // An employee may be the one doing the task: an edit reaches My tasks too.
     const team = employeeEffects({ event: 'task:changed', payload: { taskId: ID, at: AT } });
     expect(team).toEqual({
-      invalidate: ['my-tasks', 'tasks', 'projects', 'project', 'completion'],
+      invalidate: ['my-tasks', 'working-on', 'tasks', 'projects', 'project', 'completion'],
       toast: null,
       beep: false,
     });
@@ -207,7 +208,15 @@ describe('after a reconnect', () => {
       expect.arrayContaining(['live', 'alerts', 'alerts-open', 'updates-unread']),
     );
     expect(reconnectKeys('EMPLOYEE')).toEqual(
-      expect.arrayContaining(['my-tasks', 'my-today', 'my-hours', 'team-access', 'team-alerts']),
+      expect.arrayContaining([
+        'my-tasks',
+        'my-today',
+        'my-hours',
+        'working-on',
+        'my-field-day',
+        'team-access',
+        'team-alerts',
+      ]),
     );
   });
 });

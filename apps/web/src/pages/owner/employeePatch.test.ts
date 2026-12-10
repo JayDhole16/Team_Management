@@ -16,6 +16,7 @@ const emp: Employee = {
   status: 'ACTIVE',
   jobRoleId: ROLE_A,
   deviceMode: 'PERSONAL',
+  workType: 'OFFICE',
   idleIntervalMin: 20,
   faceEnrolled: false,
   faceModelVersion: null,
@@ -29,6 +30,7 @@ const emp: Employee = {
 
 const unchanged: SettingsForm = {
   jobRoleId: ROLE_A,
+  workType: 'OFFICE',
   deviceMode: 'PERSONAL',
   idle: '20',
   joiningDate: '2026-10-18',
@@ -52,6 +54,20 @@ describe('buildEmployeePatch', () => {
       ok: true,
       body: { deviceMode: 'COMPANY_MACBOOK' },
     });
+  });
+
+  it('sends a new work type, and no device type for a field worker', () => {
+    expect(buildEmployeePatch(emp, { ...unchanged, workType: 'FREELANCER' })).toEqual({
+      ok: true,
+      body: { workType: 'FREELANCER' },
+    });
+    expect(
+      buildEmployeePatch(emp, {
+        ...unchanged,
+        workType: 'FIELD',
+        deviceMode: 'COMPANY_MACBOOK',
+      }),
+    ).toEqual({ ok: true, body: { workType: 'FIELD' } });
   });
 
   it('clearing the role sends null', () => {

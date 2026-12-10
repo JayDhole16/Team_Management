@@ -4,6 +4,7 @@ import {
   type CodeCreated,
   type CodeListItem,
   type InviteBody,
+  type WorkType,
 } from '@lk/shared';
 import type { CodePurpose } from '../generated/prisma/client';
 import { generateAccessCode } from '../lib/access-code';
@@ -28,6 +29,7 @@ interface NewCode {
   targetUserId?: string;
   presetJobRoleId?: string;
   deviceMode?: InviteBody['deviceMode'];
+  workType?: WorkType;
   note?: string;
 }
 
@@ -47,6 +49,7 @@ async function createCode(ctx: ServiceContext, input: NewCode): Promise<CodeCrea
           targetUserId: input.targetUserId ?? null,
           presetJobRoleId: input.presetJobRoleId ?? null,
           deviceMode: input.deviceMode ?? null,
+          workType: input.workType ?? null,
           note: input.note ?? null,
           expiresAt,
           createdAt: now,
@@ -59,6 +62,7 @@ async function createCode(ctx: ServiceContext, input: NewCode): Promise<CodeCrea
           meta: {
             purpose: input.purpose,
             deviceMode: input.deviceMode ?? null,
+            workType: input.workType ?? null,
             presetJobRoleId: input.presetJobRoleId ?? null,
             targetUserId: input.targetUserId ?? null,
           },
@@ -87,10 +91,14 @@ export async function issueInvite(
   if (body.presetJobRoleId && !(await ctx.data.repos.jobRoles.findById(body.presetJobRoleId))) {
     throw badRequest('Unknown job role', 'UNKNOWN_JOB_ROLE');
   }
+  const workType = body.workType ?? 'OFFICE';
   return createCode(ctx, {
     purpose: 'INVITE',
     createdById: ownerId,
-    deviceMode: body.deviceMode,
+    workType,
+    // Phase 15: a field worker has no desktop agent; PERSONAL keeps every employee's device
+    // mode set (the owner changes it if they later work in the office).
+    deviceMode: workType === 'FIELD' ? 'PERSONAL' : body.deviceMode,
     ...(body.presetJobRoleId ? { presetJobRoleId: body.presetJobRoleId } : {}),
     ...(body.note ? { note: body.note } : {}),
   });

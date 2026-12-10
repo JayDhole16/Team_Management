@@ -18,7 +18,7 @@ Update this at the end of every phase (the `/phase` command does it).
 | 10b | Restricted mode on own laptops | done (test-account checks pending) | 2026-12-09 | "Own laptops: Off / Log only / On" switch (starts On since 2026-12-09; the stricter of it and the main mode; Off until the employee accepts consent v5), shared lists plus Allowed Windows apps (program file and publisher), Windows WinINET proxy through a PowerShell helper with a crash guard and RunOnce, personal-Mac networksetup with a watcher, AGENT_CLOSED and PROXY_NOT_SET alerts, `scripts/win-unblock.ps1`, `mac-unblock.sh --own`, consent v5. Built and checked read-only on this laptop; blocking on a Windows test account and a spare Mac user is manual. See "Phase 10b" below and docs/RESTRICTED_MODE.md section 9. |
 | 13 | Departments, sub-admins, remove employee | done | 2026-12-10 | Departments page (add, rename, archive, move and add job roles), sub-admin access per department (Team live, alerts, hours; scoped on the server, 404 outside, 403 without access), Remove employee and Removed employees with Bring back. See "Phase 13" below. |
 | 14 | Projects and tasks for sub-admins, Completion tab | done | 2026-12-10 | The owner gives a project to a sub-admin (`projects.manager_id`); sub-admins get Team projects and Team tasks (AI breakdown, direct tasks, send and reassign only to their departments' employees and themselves, checked on the server); new Completion page for the owner (everything), sub-admins (their scope) and employees (their own tasks) with month, department, employee, project and status filters. See "Phase 14" below. |
-| 15 | Work types: field workers and freelancers | todo | | |
+| 15 | Work types: field workers and freelancers | done | 2026-12-10 | The owner sets each employee's work type: Office (as before), Field (website on the phone, hours from Start day without the agent, no idle checks or blocking, location only at Start day, "Check in here" and End day; owner-only Field visits page with straight-line km per day) or Freelancer (desktop agent, never restricted, "Working on" gives hours per task, owner-only task prices). Consent v6. See "Phase 15" below. |
 | 16 | Breaks, holidays, paid leave, working-hours alerts | todo | | |
 | 17 | Salary slips and freelancer statements | todo | | |
 | 11 | Packaging and deployment | todo | | |
@@ -985,6 +985,128 @@ Client change request of 2026-12-09; the user's answers of 2026-12-10 are under 
 - The plan had out-of-scope Completion filters answer 404; after the review they match nothing instead (they only ever narrowed the scope, and a 404 broke stale links).
 - "Tasks they created" (BUILD_PLAN) became "their direct tasks"; tasks they wrote in a project follow the project (the user's answer after the security review).
 
+## Phase 15 — Work types: field workers and freelancers (done 2026-12-10)
+Client change request of 2026-12-09; the user's answers of 2026-12-10 and the defaults are under Decisions.
+
+**Built**
+- Data: migration `20261210055810_work_types`:
+  - `users.work_type` (OFFICE, FIELD or FREELANCER; default OFFICE) and `access_codes.work_type`.
+  - `tasks.price` (whole rupees).
+  - `task_time_entries`: one open entry per user, partial unique index.
+  - `field_points`: kind, IST day, location status, coordinates, accuracy, place name.
+- Shared:
+  - `WorkTypeSchema`; the invite refine (a device type is required unless FIELD, and absent for FIELD); `workType` on the employee, me, live, agent config and registration answers.
+  - `schemas/field.ts`: the location union, Start day, End day and check-in bodies, the worker's own day without coordinates, the owner's visits, the limits.
+  - Task `price` and `trackedMs`; `TaskPriceBodySchema`; `WorkingOnSchema` and `WorkingOnBodySchema`.
+  - Consent v2026-12-v6, with `CONSENT_HISTORY` and `consentAtLeast`. Own laptops stay On for people who accepted v5.
+- Server:
+  - Invite and registration carry the work type. A Field invite stores PERSONAL, which is not used. The employee can never set the work type.
+  - The owner's PATCH changes the work type. It is audited. While the person is working it is refused with 409 `EMPLOYEE_WORKING`. Switching to Field signs out their desktop agents. Leaving Freelancer closes the open entry.
+  - Field workers' sessions count from Start day, with no agent.
+  - START points are taken at Start day and "Start work again"; END points at End day.
+  - `POST /field/check-in`: 1 a minute, 50 a day, only between Start day and End day.
+  - `GET /field/today`: times and place names only.
+  - `GET /field/visits` (owner only): coordinates and the straight-line km per IST day.
+  - `GET` and `POST /me/consent`: the website consent. Start day and check-in need v6 (409 `CONSENT_REQUIRED`).
+  - Agent sign-in, heartbeats and idle events are refused for field workers.
+  - Points are deleted after 13 months.
+  - Coordinates are never logged.
+  - Freelancers:
+    - Restriction policy Off/Off; restriction reports are dropped.
+    - `GET`/`PUT /me/working-on`, for the web and the agent's device token. Picking a Pending task starts it.
+    - Time per task: `taskTrackedMs` in `services/hours.ts`, counted only inside the session's counted time.
+    - `PUT /tasks/:id/price` (owner only, audited without the amount).
+- Web:
+  - Add new employee: Work type radios; no device type for Field.
+  - Invites, Employees and the Employee page:
+    - The work type is shown on all three.
+    - The Employee page gets a Settings select, the "agent signs out" confirm and a Field visits card.
+  - **Field visits** page (menu; under More on a phone): one card per day with km, points, "±25 m", "Open in map" (Google Maps, built in the browser) and "Open route in map".
+  - Registration: a read-only work type line, no device tick for Field, and a Done step per work type.
+  - My Day for a field worker:
+    - The consent card comes first when needed.
+    - The location is read at Start day, "Start work again" and End day ("Getting your location…", gives up after 15 s).
+    - **Check in here** with an optional place name, and today's points.
+    - The blocked-location help text.
+    - No agent texts.
+  - Freelancers: a **Working on** card, "Working on now" on My tasks, and price and time on task cards.
+  - Owner task cards (board, project page, Employee page) and Completion show price and time, with **Set price** for the owner only.
+  - The Live board shows Field and Freelancer badges. Field workers never show as "Agent not running".
+- Agent:
+  - Freelancer: "Restricted mode: not used (freelancer)".
+  - A **Working on** select on the home screen.
+  - A "Working on: …" line and a "Change task" submenu in the tray.
+  - New IPC `agent:set-working-on`.
+  - Field accounts see the server's message at sign-in.
+- Docs: ARCHITECTURE, SCREENS, ONBOARDING_FLOW and RESTRICTED_MODE.
+- Applied to the dev database: the migration.
+
+**Tests**
+- Unit: 1243 (shared 155, face 14, server 535, agent 350, web 189). New server tests:
+  - `routes/field.test.ts`:
+    - A field day without the agent, and the three moments.
+    - Denied location and NOT_SENT.
+    - Check-in limits, and coordinates hidden from everyone but the owner.
+    - No desktop agent for field workers, and the agent signs out on a switch.
+    - Consent v6, the live board, the 12 h cap and the 13-month prune.
+    - A double End day, the Start/End point cap, and the work type read under the lock.
+  - `routes/work-type.test.ts`: the invite refine, claim and complete, the owner-only PATCH with its audit, 409 while working.
+  - `routes/working-on.test.ts`:
+    - Pick, switch and start.
+    - Complete, Blocked and reassign close the entry.
+    - Only your own time after a reassign; the stored end after a break.
+    - The device token works.
+    - Prices: owner only, never for sub-admins, cleared on reassign, audited without the amount.
+  - `services/field-distance.test.ts`, the `taskTrackedMs` cases in `services/hours.test.ts`, `lib/clock.test.ts`, the restriction tests (freelancer Off/Off; v5 consent keeps Own laptops On) and the RBAC route lists.
+- New shared, web and agent tests:
+  - Shared: `schemas/field.test.ts`.
+  - Web: `lib/geo.test.ts` (with map links), `app/queryClient.test.ts`, and updates to the work-type tests (`employeePatch`, `wizardState`, `liveStatus`, `lib/tasks`, effects).
+  - Agent: `agent-core` working on, the tray model and the IPC contract.
+- Playwright (desktop and 390 px phone): full run 53 passed, 1 failed, 1 skipped (a face check that runs on desktop only). The failure was the face re-scan test: it reloaded the page while the session refresh the page had just started was still running (older than this phase; see the Phase 12 note under Manual checks). The test now waits for that refresh, and `face.spec.ts` then passed on desktop and phone (7 passed, 1 skipped).
+  - `e2e/field.spec.ts`:
+    - The owner invites a field worker through the UI. The worker registers, then Start day, a check-in at "Sharma Traders" and End day.
+    - The owner's Field visits shows 3 points, 3 map links, a route link and about 25 km, with no side-scroll.
+    - A worker without location permission still starts the day; the owner sees "Location not available (blocked on the phone)".
+  - `e2e/freelancer.spec.ts`: the owner prices a task; the freelancer picks it in Working on and sees "Working on now" and the price; a break clears it.
+  - `e2e/agent.spec.ts`: a field account is refused by the real agent with the message; a freelancer sees "Restricted mode: not used (freelancer)" and picks a task in Working on.
+
+**Reviews (security-reviewer and code-reviewer, 2026-12-10), fixed**
+- **Work type read at sign-in.** Start day, End day, check-in and Working on decided field or not from the user read at sign-in. They now read it again under the session lock, which the owner's change takes too. An agent start in flight for someone just made a field worker is refused.
+- **Duplicate END point.** A double End day (two tabs, or phone and laptop) could store two END points and a false km leg. The day state is now read under the lock.
+- **Unbounded Start/End points.** Rounds of End day and "Start work again" could add any number of points. Now at most 10 Start and End points a day; later rounds work without a point.
+- **Other people's time.** Hours per task included other people's time: after a reassign, the new freelancer saw the earlier one's time. My tasks, Working on and an employee's Completion now show only their own time. The owner and sub-admins see the total.
+- **Working on race.** Working on could race with a reassign, Complete or Blocked. Those now take the assignee's session lock first, the same lock Working on takes.
+- **Price followed the task.** The price stayed on a task sent to someone else. It is now cleared, and audited `task.price_changed` with reason `reassigned` (no amount). The owner sets it again.
+- **Stored end time.** An entry ended at Complete after a break stored the Complete time. It now stores the session's end. The count was already right.
+- **Unit tests for `taskTrackedMs`.** It had none; 9 cases added.
+- **Stale web cards.** After a break taken in the agent, the web Working on card and the field points went stale. Socket events and a reconnect now refresh them.
+- **Missing hours.** Time per task was missing on the Employee page's Tasks card and on Completion; both added.
+- **Retention date.** The 13-month and 6-month prunes ran into the next month on the 29th to 31st (also for alerts and tamper events). `monthsBefore` now clamps the day, with unit tests. Field points are deleted by time (indexed), whole IST days.
+- **Page left open.** A page left open after a work-type change kept the old work type. The answers `LOCATION_NOT_ALLOWED`, `NOT_FIELD_WORKER` and `NOT_FREELANCER` now read the user again (a token refresh).
+- **Google Maps in the consent.** Consent v6 now says Google receives a point when the owner opens it in Google Maps.
+- **Clean-ups:** the tray type is now `TrayTaskChoice`; a misplaced comment moved; the `AssignBody` type is next to its schema; one rounded tracked-time lookup replaces four.
+- **E2E sign-out.** The field e2e opened Field visits with a full page load right after sign-in. That cut off the first token refresh and signed the owner out (refresh-token reuse, plus a SECURITY alert that broke `updates.spec`). It now navigates in the app.
+
+**Reviews, left as they are**
+- **Spoofed location.** Location can be faked (fake-GPS apps, scripts), and km has no plausibility check (accuracy, impossible speed, a daily cap). It is a known limitation in ARCHITECTURE and must be decided before Phase 17 pays km (see Manual checks).
+- **km per calendar day.** km is per IST calendar day, so a day that crosses midnight loses the leg across it. After a 12 h automatic close that ends the next morning, the next Start day stores no START point (the day reads as a break). Business rule, so it is asked under Manual checks.
+- **Consent approval.** Location is collected once a field worker accepts v6, but the client has not approved v6 yet. There is no feature switch; don't invite real field workers until v6 is approved (MANUAL_TASKS marks it as a blocker for real use).
+- **Set price on every task.** Set price shows on every task, not only freelancers' (a price may be agreed before the task is sent). Only freelancers and the owner ever see it.
+- **Consent routes.** `GET`/`POST /me/consent` live in `routes/field.ts`; only field workers use them today.
+
+**Deviations from the plan**
+- `taskTrackedMs(entries, now)`: each entry carries its session's span, instead of a separate sessions list.
+- The consent repository method is `versionsOf`, not `latestVersions`.
+- The map-link tests are in `lib/geo.test.ts`, not a separate `mapLinks.test.ts`.
+- No e2e for the website consent card. New employees accept v6 at registration, so the card shows only for people who registered before v6. It is covered by the server tests (`CONSENT_REQUIRED`, `POST /me/consent`).
+- The 12 h automatic-close texts no longer mention the agent ("A session was not ended and was closed automatically after 12 hours"), because field sessions have no agent.
+- Added after the reviews (not in the plan):
+  - The Start/End point cap.
+  - Clearing the price on reassign.
+  - Own time only on an employee's views.
+  - `trackedMs` on Completion.
+  - Re-reading the user on a work-type answer.
+
 ## Change 2026-12-08: work time counts only while the desktop agent runs
 Asked by the user: "If website is on but agent is not then don't count the time till agent gets on."
 - **Rule:** a session started on the web counts from its start if the agent's first heartbeat arrives within `SESSION_AUTOCLOSE_AFTER_SEC` (3 min, the same silence the auto-close already allows in the middle of a session); otherwise it counts from that first heartbeat. A session the agent never joins counts nothing (it is still closed after 12 h as before). An agent stopped in the middle of a session was already handled: the session closes at its last heartbeat after 3 min.
@@ -1024,6 +1146,7 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
   - Field workers: phone only, no agent, hours from Start day, location at Start day, check-ins and End day; travelling allowance = straight-line km x rate.
   - Freelancers: fixed price per task, hours per task shown, desktop agent without blocking, monthly statement.
 - 2026-12-09: all consents are taken (client approved consent v2026-12-v5); the Own laptops switch starts On.
+- Phase 15 (2026-12-10), the user's answers: (1) field workers keep the one-time face scan at registration (photo and duplicate-face check); (2) consent v6 is one text for everyone: the field-worker location paragraph, freelancers not restricted, sub-admins in "Who sees this data"; the agent asks everyone again, field workers accept on the website before their next Start day; (3) "Working on" is optional (time without a task counts as normal), picking a Pending task starts it, it clears at a break, End day, Complete or Blocked; (4) a task's price is shown only to the owner and the freelancer, never to sub-admins; hours per task show wherever the task is visible. Defaults chosen: no device type for a Field invite (PERSONAL stored, unused); no work-type change while the employee is working (409 `EMPLOYEE_WORKING`); switching to Field signs out their desktop agents; a START point only at Start day and "Start work again" (not at Resume); "Check in here" while working or on a break; location that is denied, unavailable or times out never blocks the day (stored as DENIED, UNAVAILABLE or TIMEOUT; NOT_SENT when the request had none); field sessions keep the 12 h cap; the field worker sees times and place names only; "Open in map" uses Google Maps links built in the browser; prices are whole rupees 0 to 1 crore on an owner-only route, any status, audited without the amount. After the reviews: a priced task sent to someone else loses its price; at most 10 Start/End points a day; an employee sees only their own time on a task.
 - Phase 14 (2026-12-10), the user's answers: (1) a sub-admin may send, reassign, edit and delete (unsent only) every open task they can see, only to their departments' employees or themselves; completed tasks stay locked; (2) a project given to a sub-admin is visible whole (every task, any department); (3) the Completion month = tasks completed in that month plus tasks not completed yet that were created by its end; default this month, with "All time". Defaults chosen: a project a sub-admin creates is theirs, only the owner changes it; percent done = completed / all tasks, unsent count as not done, rounded down; time to done = completed minus the last send (a reassign restarts it); a task's department is its assignee's, or its job role's while unsent; filters only narrow the viewer's scope; an employee's Completion shows only their own tasks; revoking access keeps `manager_id` (403 until access returns; the owner's project page says so), Remove clears it; edits, deletes and new projects have no live event (pages refresh every 30 s); on a sub-admin's task cards the project link shows only for projects they run. After the reviews (2026-12-10), the user's answers: tasks a sub-admin wrote in a project follow the project (taken back with it); Completion project cards count only the tasks in the view, labelled so.
 - Phase 10b (2026-12-08): own laptops restricted during work sessions for all employees (no per-employee setting), built with an "Own laptops" switch that starts Off; one shared list plus Windows apps; agent quit or crash in a session gives the internet back and alerts the owner; consent v2026-12-v5.
 - Phase 10 follow-up (2026-12-08): blocking only during work sessions (company Macs too); mode On from the start, no learn period; hosting domains and Terminal stay; Google search, PowerPoint, Excel and WhatsApp on the default list; employees' own laptops to be restricted during work sessions in a later phase 10b (CLAUDE.md rule 5 changed); consent v2026-12-v4.
@@ -1145,5 +1268,14 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - [ ] Phase 14 [SETUP]: restart `pnpm dev` so it loads the new code (the migration is already applied to the dev database). On another machine: `pnpm db:migrate`.
 - [ ] Phase 14 [DECISION]: confirm with the client that a sub-admin may edit (title, description, priority) a task the owner sent to them, not only pass it on (edits of sent tasks are audited).
 - [ ] Phase 14 [TEST]: give a project to a sub-admin (project page → Sub-admin); as the sub-admin (Team projects) assign its tasks to employees of their department (the list shows only them and "(me)"); check the Completion page as owner, sub-admin and employee, on desktop and on a phone.
+- [ ] Phase 15 [LEGAL][BLOCKER for real use]: get consent v2026-12-v6 approved (`packages/shared/src/schemas/consent.ts`): field workers' location only at Start day, "Check in here" and End day, used for visits and travelling allowance, only the owner sees it, kept 13 months, Google receives a point when the owner opens it in Google Maps; freelancers' computers are not restricted; sub-admins in "Who sees this data". The agent asks every employee to accept it at its next start; field workers accept it on the website before their next Start day. The paper form must say the same. Do not invite real field workers before it is approved.
+- [ ] Phase 15 [SETUP]: restart `pnpm dev` so it loads the new code (the migration is already applied to the dev database). On another machine: `pnpm db:migrate`.
+- [ ] Phase 15 [SETUP]: phones only give the location to an https page: `LK_TUNNEL=1 pnpm dev`, then `cloudflared tunnel --url http://localhost:5173`, and open the https address on the phone.
+- [ ] Phase 15 [TEST] real phone, field worker: invite a test Field worker (Add new employee → Field worker), register on the phone (face scan), accept the terms, Start day (allow location), check in at two places with names, End day. As the owner, Field visits shows 3 points and the km; "Open in map" opens the right places. Then block location for the site in the phone browser's settings, Start work again and End day: the day still counts and the points say "Location not available (blocked on the phone)".
+- [ ] Phase 15 [TEST] freelancer on the agent (your Windows test account, never your daily one): make a test employee a Freelancer, sign in to the agent: it says "Restricted mode: not used (freelancer)" and nothing is blocked with Own laptops On; pick a task in the tray's "Change task" and on the home screen; a break clears it. Set a price on the Tasks board: the freelancer sees it on My tasks.
+- [ ] Phase 15 [TEST]: on an office worker's Employee page choose Work type → Field worker while their agent is signed in: the agent signs out and signing in again says "Field workers use the Leaders Key website on their phone, not the desktop agent."
+- [ ] Phase 15 [DECISION] before Phase 17 (travelling allowance): should km skip points with poor accuracy (for example worse than 500 m), ignore hops at impossible speed (for example over 150 km/h), and have a daily cap? Should a field day that crosses midnight count as one day? Today km is the plain straight-line sum per IST calendar day.
+- [ ] Phase 15 [DECISION]: confirm that a priced task sent to someone else loses its price (the owner sets it again).
+- [ ] Phase 12 note (seen in Phase 15 e2e, older than this phase): a full page reload while the first token refresh is in flight can sign the user out and raise a SECURITY "refresh token reuse" alert. Consider a short grace period for the just-rotated token in Phase 12 hardening.
 - [ ] Phase 11 / on-site: on the client's 4 GB RTX 3050, pull qwen3.5:4b, run the eval and check `ollama ps` says 100% GPU. If not, try `ollama pull qwen3.5:2b` (or `OLLAMA_NUM_CTX=3072`) and re-run. Record the final model (PRD Q21).
 - [ ] Phase 11: behind Cloudflare Tunnel, set `TRUST_PROXY=true` and use the real client IP (CF-Connecting-IP); otherwise every request looks like one IP and the per-IP limits act globally.

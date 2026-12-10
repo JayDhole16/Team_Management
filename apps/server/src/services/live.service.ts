@@ -1,4 +1,4 @@
-import type { IdleReason, LiveEmployee, LiveList, LiveStatus } from '@lk/shared';
+import type { IdleReason, LiveEmployee, LiveList, LiveStatus, WorkType } from '@lk/shared';
 import { istDateString } from '../lib/clock';
 import type { ServiceContext } from './context';
 import { istMonthRange, istMonthString, todayTotals } from './hours';
@@ -9,6 +9,7 @@ interface EmployeeStatus extends LiveStatusResult {
   name: string;
   jobRole: string | null;
   departmentId: string | null;
+  workType: WorkType;
   openStartedAt: Date | null;
   /** Null: the desktop agent has not run in the open session yet (its time does not count). */
   openCountedFrom: Date | null;
@@ -68,6 +69,7 @@ async function loadStatuses(ctx: ServiceContext, userIds?: string[]): Promise<Em
       name: e.name,
       jobRole: e.jobRole?.label ?? null,
       departmentId: e.jobRole?.departmentId ?? null,
+      workType: e.workType,
       openStartedAt: session?.startedAt ?? null,
       openCountedFrom: session?.countedFrom ?? null,
       lastIdle: idle ? { reason: idle.idleReason, at: idle.at } : null,
@@ -102,6 +104,7 @@ export async function listLive(ctx: ServiceContext, userIds?: string[]): Promise
       name: s.name,
       jobRole: s.jobRole,
       departmentId: s.departmentId,
+      workType: s.workType,
       status: s.status,
       agentRunning: s.agentRunning,
       session: s.openStartedAt

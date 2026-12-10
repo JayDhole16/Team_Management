@@ -75,6 +75,7 @@ export async function claim(
     registrationToken,
     expiresAt: claimExpiresAt.toISOString(),
     deviceMode: code.deviceMode,
+    workType: code.workType ?? 'OFFICE',
     presetJobRoleId: code.presetJobRoleId,
     jobRoles: await ctx.data.repos.jobRoles.list(),
     faceEnrollmentRequired: ctx.env.FACE_ENROLLMENT_REQUIRED,
@@ -135,6 +136,8 @@ export async function complete(
   if (face) assertCurrentFaceModel(face);
   const passwordHash = await hashPassword(body.password);
   const deviceMode = code.deviceMode;
+  // Phase 15: an invite from before work types is an office worker.
+  const workType = code.workType ?? 'OFFICE';
 
   const result = await ctx.data
     .transaction(async (repos) => {
@@ -178,8 +181,9 @@ export async function complete(
         role: 'EMPLOYEE',
         status: 'ACTIVE',
         jobRoleId: body.jobRoleId,
-        // Always the owner's choice from the code; the request cannot carry this field.
+        // Always the owner's choice from the code; the request cannot carry these fields.
         deviceMode,
+        workType,
         ...(face
           ? {
               faceTemplate: encryptFaceTemplate(ctx.env.FACE_ENCRYPTION_KEY, userId, face),
@@ -218,13 +222,14 @@ export async function complete(
         meta: {
           jobRoleId: body.jobRoleId,
           deviceMode,
+          workType,
           faceEnrolled: Boolean(face),
           faceLooks: face?.descriptors.length ?? 0,
           consentVersion: body.consentVersion,
         },
         at: now,
       });
-      return { kind: 'done' as const, userId: user.id, deviceMode, created: true };
+      return { kind: 'done' as const, userId: user.id, deviceMode, workType, created: true };
     })
     .catch((err: unknown) => {
       if (isUniqueViolation(err)) throw emailTaken();
@@ -243,16 +248,21 @@ export async function complete(
       phone: body.phone,
       jobRoleId: body.jobRoleId,
       deviceMode,
+      workType,
       at: now.toISOString(),
     });
   }
-  return { userId: result.userId, deviceMode: result.deviceMode };
+  return { userId: result.userId, deviceMode: result.deviceMode, workType: result.workType };
 }
 
 /** A code already USED by this token returns the original result (network-retry safe). */
 function replayResult(code: AccessCode): RegisterCompleteResponse | null {
   if (code.status === 'USED' && code.registeredUserId && code.deviceMode) {
-    return { userId: code.registeredUserId, deviceMode: code.deviceMode };
+    return {
+      userId: code.registeredUserId,
+      deviceMode: code.deviceMode,
+      workType: code.workType ?? 'OFFICE',
+    };
   }
   return null;
 }

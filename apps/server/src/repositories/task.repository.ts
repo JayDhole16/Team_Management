@@ -5,7 +5,7 @@ import type { Db } from './index';
 /** What every task read returns: the project summary, the assignee's and the writer's name. */
 export const taskInclude = {
   project: { select: { id: true, title: true, summaryTechnical: true, managerId: true } },
-  assignee: { select: { name: true } },
+  assignee: { select: { name: true, workType: true } },
   createdBy: { select: { name: true, role: true } },
 } satisfies Prisma.TaskInclude;
 

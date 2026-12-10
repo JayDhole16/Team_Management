@@ -26,6 +26,32 @@ enum DeviceMode {
   PERSONAL
 }
 
+/// Phase 15 (owner-only). OFFICE: as before. FIELD: the website on a phone, no desktop agent,
+/// hours from Start day, location at Start day / check-ins / End day. FREELANCER: the desktop
+/// agent without app or website blocking, hours per task.
+enum WorkType {
+  OFFICE
+  FIELD
+  FREELANCER
+}
+
+/// Phase 15: when a field worker's location was taken.
+enum FieldPointKind {
+  START
+  CHECK_IN
+  END
+}
+
+/// Phase 15: OK, or why there is no position (the day still counts). NOT_SENT: no location in
+/// the request at all.
+enum FieldLocationStatus {
+  OK
+  DENIED
+  UNAVAILABLE
+  TIMEOUT
+  NOT_SENT
+}
+
 enum CodePurpose {
   INVITE
   PASSWORD_RESET
@@ -128,6 +154,8 @@ model User {
   jobRoleId             String?     @map("job_role_id") @db.Uuid
   /// Owner-only. Null for the owner account.
   deviceMode            DeviceMode? @map("device_mode")
+  /// Phase 15, owner-only. Changed only while no session is open.
+  workType              WorkType    @default(OFFICE) @map("work_type")
   idleIntervalMin       Int         @default(20) @map("idle_interval_min")
   /// AES-256-GCM encrypted (iv | tag | ciphertext). Never logged, never returned.
   faceTemplate          Bytes?      @map("face_template")
@@ -172,6 +200,9 @@ model User {
   /// Phase 13: the departments this employee is a sub-admin of.
   managedDepartments DepartmentManager[]   @relation("DepartmentManagerUser")
   managerGrants      DepartmentManager[]   @relation("DepartmentManagerGrantedBy")
+  /// Phase 15.
+  fieldPoints        FieldPoint[]
+  taskTimeEntries    TaskTimeEntry[]
 
   @@index([role, status])
   @@map("users")
@@ -288,6 +319,8 @@ model AccessCode {
   presetJobRoleId  String?     @map("preset_job_role_id") @db.Uuid
   /// INVITE only. Chosen by the owner; the employee can never change it.
   deviceMode       DeviceMode? @map("device_mode")
+  /// INVITE only (Phase 15). Chosen by the owner; the employee can never change it.
+  workType         WorkType?   @map("work_type")
   note             String?
   expiresAt        DateTime    @map("expires_at")
   status           CodeStatus  @default(ACTIVE)
@@ -369,10 +402,12 @@ model WorkSession {
   countedFrom     DateTime?         @map("counted_from")
   createdAt       DateTime          @default(now()) @map("created_at")
 
-  user       User             @relation(fields: [userId], references: [id])
-  device     Device?          @relation(fields: [deviceId], references: [id])
-  heartbeats Heartbeat[]
-  gaps       WorkSessionGap[]
+  user        User             @relation(fields: [userId], references: [id])
+  device      Device?          @relation(fields: [deviceId], references: [id])
+  heartbeats  Heartbeat[]
+  gaps        WorkSessionGap[]
+  fieldPoints FieldPoint[]
+  timeEntries TaskTimeEntry[]
 
   /// At most one open session per user, enforced by the database.
   @@unique([userId], map: "work_sessions_one_open_per_user", where: raw("ended_at IS NULL"))
@@ -469,18 +504,21 @@ model Task {
   source               TaskSource
   /// Set while the task is BLOCKED.
   blockedReason        String?      @map("blocked_reason")
+  /// Phase 15: whole rupees, set by the owner (for freelancers). Never shown to sub-admins.
+  price                Int?
   createdById          String       @map("created_by") @db.Uuid
   assignedAt           DateTime?    @map("assigned_at")
   completedAt          DateTime?    @map("completed_at")
   createdAt            DateTime     @default(now()) @map("created_at")
   updatedAt            DateTime     @updatedAt @map("updated_at")
 
-  project   Project?          @relation(fields: [projectId], references: [id])
-  jobRole   JobRole?          @relation(fields: [jobRoleId], references: [id])
-  assignee  User?             @relation("TaskAssignee", fields: [assigneeId], references: [id])
-  createdBy User              @relation("TaskCreatedBy", fields: [createdById], references: [id])
-  events    TaskStatusEvent[]
-  updates   ProgressUpdate[]
+  project     Project?          @relation(fields: [projectId], references: [id])
+  jobRole     JobRole?          @relation(fields: [jobRoleId], references: [id])
+  assignee    User?             @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  createdBy   User              @relation("TaskCreatedBy", fields: [createdById], references: [id])
+  events      TaskStatusEvent[]
+  updates     ProgressUpdate[]
+  timeEntries TaskTimeEntry[]
 
   @@index([assigneeId, status])
   @@index([projectId])
@@ -671,4 +709,52 @@ model TamperEvent {
   @@index([userId, at])
   @@index([at])
   @@map("tamper_events")
+}
+
+/// Phase 15: a field worker's location at Start day, "Check in here" or End day. Never in the
+/// background. Only the owner reads the coordinates; kept 13 months; never logged.
+model FieldPoint {
+  id             String              @id @default(uuid()) @db.Uuid
+  userId         String              @map("user_id") @db.Uuid
+  sessionId      String?             @map("session_id") @db.Uuid
+  kind           FieldPointKind
+  /// Server time.
+  at             DateTime
+  /// Calendar date in Asia/Kolkata.
+  day            DateTime            @db.Date
+  locationStatus FieldLocationStatus @map("location_status")
+  lat            Float?
+  lng            Float?
+  accuracyM      Float?              @map("accuracy_m")
+  placeName      String?             @map("place_name")
+  createdAt      DateTime            @default(now()) @map("created_at")
+
+  user    User         @relation(fields: [userId], references: [id])
+  session WorkSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, day])
+  @@index([at])
+  @@map("field_points")
+}
+
+/// Phase 15: a freelancer's "Working on: <task>". Counts only inside its session's counted time
+/// (services/hours.ts), so a break, End day or auto-close ends it without another write.
+model TaskTimeEntry {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  taskId    String    @map("task_id") @db.Uuid
+  sessionId String    @map("session_id") @db.Uuid
+  startedAt DateTime  @map("started_at")
+  endedAt   DateTime? @map("ended_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user    User        @relation(fields: [userId], references: [id])
+  task    Task        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  session WorkSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  /// At most one open entry per user, enforced by the database.
+  @@unique([userId], map: "task_time_entries_one_open_per_user", where: raw("ended_at IS NULL"))
+  @@index([taskId])
+  @@index([sessionId])
+  @@map("task_time_entries")
 }

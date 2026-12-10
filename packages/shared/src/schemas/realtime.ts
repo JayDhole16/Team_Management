@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { IdleReasonSchema } from './alerts';
-import { DeviceModeSchema, IdSchema } from './common';
+import { DeviceModeSchema, IdSchema, WorkTypeSchema } from './common';
 import { LiveStatusSchema } from './live';
 import { TamperKindSchema } from './restriction';
 
@@ -48,6 +48,7 @@ export const EmployeeRegisteredEventSchema = z.object({
   name: z.string().max(200),
   jobRole: z.string().max(200).nullable(),
   deviceMode: DeviceModeSchema,
+  workType: WorkTypeSchema,
   at: z.iso.datetime(),
 });
 

@@ -144,8 +144,12 @@ test('a face re-scan code on the Profile page replaces the face', async ({ page,
   await page.getByRole('button', { name: 'Enter a face re-scan code' }).click();
   await page.getByLabel('Re-scan code from the owner').fill(code);
   await page.getByRole('button', { name: 'Continue' }).click();
+  // The card then refreshes the session (to show the new scan). A reload that cuts that request
+  // off looks like refresh-token reuse and signs out (PROGRESS, Phase 12 note), so wait for it.
+  const refreshed = page.waitForResponse((r) => r.url().endsWith('/api/v1/auth/refresh'));
   await scanFace(page, newPerson());
   await expect(page.getByText('Your face scan was updated.')).toBeVisible();
+  await refreshed;
 
   // The code is used up: a second try is refused with the generic message.
   await page.reload();

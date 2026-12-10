@@ -16,6 +16,7 @@ import { AppError, badRequest, notFound } from '../lib/errors';
 import { agentConfigRev, agentSettings } from './agent-config';
 import { verifyCredentials } from './auth.service';
 import type { ServiceContext } from './context';
+import { fieldWorkerNoAgent } from './field.service';
 import { loadToday } from './report.service';
 import { restrictionPolicyFor } from './restriction.service';
 import { closeOpenSession } from './session.service';
@@ -57,6 +58,7 @@ async function buildConfig(ctx: ServiceContext, user: User, device: Device): Pro
     employee: { id: user.id, name: settings.name },
     deviceId: device.id,
     deviceMode: settings.deviceMode,
+    workType: settings.workType,
     restriction: settings.restriction,
     idleIntervalMin: settings.idleIntervalMin,
     heartbeatIntervalSec: settings.heartbeatIntervalSec,
@@ -94,6 +96,8 @@ export async function agentLogin(
     ip: input.ip,
   });
   if (user.role !== 'EMPLOYEE') throw employeeOnly();
+  // Phase 15: field workers use the website on their phone.
+  if (user.workType === 'FIELD') throw fieldWorkerNoAgent();
 
   const now = ctx.clock();
   const deviceToken = `${DEVICE_TOKEN_PREFIX}${randomToken()}`;
@@ -134,7 +138,8 @@ export async function agentLogin(
 
 /**
  * Called by the auth plugin for a `Bearer lkd_...` token. Returns null for an unknown,
- * revoked or expired token, or a user who is no longer an active employee.
+ * revoked or expired token, or a user who is no longer an active employee, or who became a
+ * field worker (Phase 15: no desktop agent; their device tokens are also revoked then).
  */
 export async function authenticateDevice(
   ctx: ServiceContext,
@@ -148,6 +153,7 @@ export async function authenticateDevice(
   if (!device || !deviceTokenAlive(ctx, device, now)) return null;
   const user = await repos.users.findById(device.userId);
   if (!user || user.status !== 'ACTIVE' || user.role !== 'EMPLOYEE') return null;
+  if (user.workType === 'FIELD') return null;
   if (device.tokenVersion !== user.tokenVersion) return null;
 
   // The agent reports its version on every request; an update without a new sign-in is seen.

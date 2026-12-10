@@ -243,6 +243,7 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
           name: e.name,
           jobRole: role?.label ?? null,
           deviceMode: e.deviceMode,
+          workType: e.workType,
           at: e.at,
         });
       });

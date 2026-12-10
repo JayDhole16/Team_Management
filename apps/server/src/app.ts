@@ -21,6 +21,7 @@ import { registerCodeRoutes } from './routes/codes';
 import { registerCompletionRoutes } from './routes/completion';
 import { registerDepartmentRoutes } from './routes/departments';
 import { registerEmployeeRoutes } from './routes/employees';
+import { registerFieldRoutes } from './routes/field';
 import { registerHealthRoutes } from './routes/health';
 import { registerJobRoleRoutes } from './routes/job-roles';
 import { registerLiveRoutes } from './routes/live';
@@ -153,6 +154,7 @@ export function buildApp(deps: AppDeps, options: { logger?: FastifyServerOptions
   registerTeamRoutes(app, ctx);
   registerMeRoutes(app, ctx);
   registerSessionRoutes(app, ctx);
+  registerFieldRoutes(app, ctx);
   registerReportRoutes(app, ctx);
   registerAiRoutes(app, ctx);
   registerProjectRoutes(app, ctx);

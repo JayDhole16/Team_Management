@@ -4,13 +4,17 @@ import {
   PersonNameSchema,
   PhoneSchema,
   checkPassword,
+  type WorkType,
 } from '@lk/shared';
 import type { Details } from './wizardState';
 
 export type DetailErrors = Partial<Record<keyof Details, string>>;
 
-/** The same rules the server applies, checked before sending so the employee sees them early. */
-export function validateDetails(d: Details): DetailErrors {
+/**
+ * The same rules the server applies, checked before sending so the employee sees them early.
+ * A field worker has no desktop agent, so there is no device type to confirm.
+ */
+export function validateDetails(d: Details, workType: WorkType = 'OFFICE'): DetailErrors {
   const errors: DetailErrors = {};
   if (!PersonNameSchema.safeParse(d.name).success)
     errors.name = 'Enter your full name (2 to 80 characters).';
@@ -25,7 +29,8 @@ export function validateDetails(d: Details): DetailErrors {
     errors.emergencyContactName = "Enter the emergency contact's name.";
   if (!PhoneSchema.safeParse(d.emergencyContactPhone).success)
     errors.emergencyContactPhone = 'Enter a valid phone number.';
-  if (!d.deviceConfirmed) errors.deviceConfirmed = 'Please confirm the device type.';
+  if (workType !== 'FIELD' && !d.deviceConfirmed)
+    errors.deviceConfirmed = 'Please confirm the device type.';
   return errors;
 }
 

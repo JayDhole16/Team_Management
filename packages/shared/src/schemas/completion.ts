@@ -59,6 +59,11 @@ export const CompletionTaskSchema = z.object({
   completedAt: z.iso.datetime().nullable(),
   /** Seconds from `assignedAt` to `completedAt`; null while not completed. */
   doneSec: z.number().int().nonnegative().nullable(),
+  /**
+   * Phase 15: a freelancer's counted "Working on" time, in ms (0 when none). An employee sees
+   * only their own time on the task, the owner and sub-admins everyone's.
+   */
+  trackedMs: z.number().int().nonnegative(),
 });
 export type CompletionTask = z.infer<typeof CompletionTaskSchema>;
 

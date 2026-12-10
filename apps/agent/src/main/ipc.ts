@@ -7,6 +7,7 @@ import {
   IPC,
   LoginInputSchema,
   NoInputSchema,
+  SetWorkingOnInputSchema,
 } from '../shared/ipc-contract';
 import { isOwnPage } from './window';
 
@@ -45,6 +46,7 @@ export function registerIpc(
   handle(IPC.startSession, NoInputSchema, () => core.startSession());
   handle(IPC.stopSession, NoInputSchema, () => core.stopSession());
   handle(IPC.endDay, NoInputSchema, () => core.endDay());
+  handle(IPC.setWorkingOn, SetWorkingOnInputSchema, (input) => core.setWorkingOn(input.taskId));
   handle(IPC.dismissStartPrompt, NoInputSchema, () => core.dismissStartPrompt());
   handle(IPC.dismissIdlePrompt, NoInputSchema, () => core.dismissIdlePrompt());
   handle(IPC.runCameraTest, NoInputSchema, () => core.runCameraTest());

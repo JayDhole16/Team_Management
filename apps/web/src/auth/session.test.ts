@@ -10,6 +10,7 @@ const owner = {
   status: 'ACTIVE' as const,
   jobRoleId: null,
   deviceMode: null,
+  workType: 'OFFICE' as const,
   idleIntervalMin: 20,
   faceEnrolled: false,
 };

@@ -9,6 +9,7 @@ import {
   type FaceTemplate,
   type HeartbeatResult,
   type RestrictionReportInput,
+  type WorkingOn,
   type WorkSession,
 } from '@lk/shared';
 import { CpuWindow, hasBackgroundProcess } from '../idle/background';
@@ -167,6 +168,8 @@ export class AgentCore {
       face: 'unknown',
       cameraTest: { status: deps.prefs.get().cameraTestedAt ? 'done' : 'needed' },
       restricted: deps.restriction?.view() ?? NOT_RESTRICTED,
+      workType: null,
+      workingOn: null,
     };
     this.template = this.loadTemplate();
     deps.restriction?.onChange((restricted) => this.set({ restricted }));
@@ -255,7 +258,13 @@ export class AgentCore {
         // Heartbeats from before the break go first, so they land in the right session.
         await this.flush();
         await this.deps.api.stopSession();
-        this.set({ session: null, startPrompt: false, message: null, connection: 'online' });
+        this.set({
+          session: null,
+          startPrompt: false,
+          message: null,
+          connection: 'online',
+          workingOn: this.withoutSession(),
+        });
         this.applyConfig(await this.deps.api.config());
         await this.flushEventsQuietly();
       }),
@@ -270,8 +279,27 @@ export class AgentCore {
         await this.flush();
         const day = await this.deps.api.endDay();
         this.promptIfNoSession = false;
-        this.set({ session: null, day, startPrompt: false, message: null, connection: 'online' });
+        this.set({
+          session: null,
+          day,
+          startPrompt: false,
+          message: null,
+          connection: 'online',
+          workingOn: this.withoutSession(),
+        });
         await this.flushEventsQuietly();
+      }),
+    );
+  }
+
+  /**
+   * Freelancers (Phase 15): the task their time goes to ("Working on"), or null for none. The
+   * server needs an open session; picking a Pending task starts it there.
+   */
+  setWorkingOn(taskId: string | null): Promise<void> {
+    return this.serial(() =>
+      this.busyWhile(async () => {
+        this.set({ workingOn: await this.deps.api.setWorkingOn(taskId), connection: 'online' });
       }),
     );
   }
@@ -430,6 +458,7 @@ export class AgentCore {
       await this.flushEvents();
       await this.flushRestriction();
       await this.refreshTemplate();
+      await this.refreshWorkingOn();
       this.set({ connection: 'online' });
     } catch (err) {
       this.handleError(err, false);
@@ -753,6 +782,28 @@ export class AgentCore {
     this.deps.faceStore.set(JSON.stringify({ templateRev, template }));
   }
 
+  /**
+   * Freelancers: fetched with each sync while a session is open (the server ends the pick at a
+   * break, End day, Complete or Blocked). Nothing for anyone else.
+   */
+  private async refreshWorkingOn(): Promise<void> {
+    if (this.config?.workType !== 'FREELANCER') {
+      if (this.state.workingOn) this.set({ workingOn: null });
+      return;
+    }
+    if (!this.state.session) {
+      this.set({ workingOn: this.withoutSession() });
+      return;
+    }
+    this.set({ workingOn: await this.deps.api.getWorkingOn() });
+  }
+
+  /** A break or End day ends the pick (the server does the same); null for non-freelancers. */
+  private withoutSession(): WorkingOn | null {
+    if (this.config?.workType !== 'FREELANCER') return null;
+    return { current: null, sessionOpen: false, choices: this.state.workingOn?.choices ?? [] };
+  }
+
   private async startAndBeat(): Promise<void> {
     const session = await this.deps.api.startSession();
     // A new session: the check clock starts again from it.
@@ -776,6 +827,7 @@ export class AgentCore {
     this.deps.restriction?.applyPolicy(config.restriction);
     this.set({
       employeeName: config.employee.name,
+      workType: config.workType,
       session: config.session ? toViewSession(config.session) : null,
       day: config.day,
       serverOffsetMs: Date.parse(config.serverTime) - this.deps.now().getTime(),
@@ -880,6 +932,8 @@ export class AgentCore {
       queued: 0,
       idlePrompt: null,
       face: 'unknown',
+      workType: null,
+      workingOn: null,
     });
   }
 

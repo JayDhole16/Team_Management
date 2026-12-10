@@ -6,7 +6,10 @@ Requirements: PRD O-9, O-11, O-12, E-0, A-3. Design: ARCHITECTURE sections 4, 6,
 ```
 OWNER (dashboard)                SERVER                        NEW EMPLOYEE (login page)
 Add new employee
- - device mode (required)
+ - work type (Office default;
+   Field, Freelancer; Phase 15)
+ - device mode (required, not
+   asked for Field)
  - job role, note (optional)
  -- POST /codes/invite ------->  create code, store hash,
  <-- code shown ONCE + 10:00     expires in 10 min
@@ -40,11 +43,11 @@ Nothing is saved for the employee until Step 4 completes, so there are no half-c
 
 ### Owner
 - **Employees page** has an "Add new employee" button.
-- **Add new employee modal:** device mode (Company MacBook / Personal, required, no default), job role (optional, if chosen it is locked for the employee), note (optional). "Generate code".
+- **Add new employee modal:** work type (Office worker pre-selected, Field worker, Freelancer; Phase 15), device mode (Company MacBook / Personal, required, no default; hidden for a field worker, who has no desktop agent: the server stores PERSONAL, unused), job role (optional, if chosen it is locked for the employee), note (optional). "Generate code". The server refuses a field invite with a device mode and any other invite without one.
 - **Code panel:** big code grouped like `K7M4-Q9XB`, countdown from 10:00, Copy button, Revoke button. A warning says it is shown only once. After expiry or closing, the code cannot be shown again (only a hash is stored); the owner generates a new one.
-- **Pending invites list:** note, device mode, status (Active, Claimed, Used, Expired, Revoked), time left, Revoke.
+- **Pending invites list:** note, work type, device mode (not for a field worker), status (Active, Claimed, Used, Expired, Revoked), time left, Revoke.
 - **Toast** when someone registers; **security alert** on duplicate-face rejection or too many wrong codes.
-- **Employee detail:** edit role, device mode, idle interval; (R) "Issue password-reset code", (R) "Issue face re-scan code"; Deactivate (signs out everywhere, deletes face template, keeps history).
+- **Employee detail:** edit role, work type (Phase 15: not while they are working; to Field signs out their desktop agents), device mode, idle interval; (R) "Issue password-reset code", (R) "Issue face re-scan code"; Deactivate (signs out everywhere, deletes face template, keeps history).
 
 ### New employee (login page)
 The login page has three links: **Login**, **Register as employee**, **Forgot password? (ask the owner for a reset code)**.
@@ -52,10 +55,10 @@ The login page has three links: **Login**, **Register as employee**, **Forgot pa
 | Step | Screen | Rules |
 |---|---|---|
 | 1 | Enter code | Case-insensitive, dashes optional. Any failure shows: "This code is invalid or has expired. Ask the owner for a new one." |
-| 2 | Details | Name 2-80 chars. Email valid and unique (case-insensitive). Password at least 10 characters, entered twice, not a common password. Job role from the list (locked if the owner preset it). Phone optional. There is NO editable device-mode field. A read-only line shows "Device type: Company MacBook (set by the owner)" or "Personal laptop", with a confirm tick ("This is the MacBook Leaders Key gave me" or "This is my own laptop"). The confirm is only a statement; the server uses the owner's value, and a mismatch (for example a Windows agent on a company-MacBook account) raises an alert to the owner. |
+| 2 | Details | Name 2-80 chars. Email valid and unique (case-insensitive). Password at least 10 characters, entered twice, not a common password. Job role from the list (locked if the owner preset it). Phone optional. There is NO editable device-mode field. A read-only line shows "Device type: Company MacBook (set by the owner)" or "Personal laptop", with a confirm tick ("This is the MacBook Leaders Key gave me" or "This is my own laptop"). The confirm is only a statement; the server uses the owner's value, and a mismatch (for example a Windows agent on a company-MacBook account) raises an alert to the owner. Phase 15: a read-only "Work type: Office worker / Field worker / Freelancer (set by the owner)" line; a field worker sees no device line and no tick. The complete body cannot carry a work type (strict schema): the code's value is used. |
 | 3 | Consent | Plain-language text: what is tracked (work hours, activity, camera checks), that one profile photo is stored (encrypted, owner-only, deleted on leaving) and no other images or video ever are, who sees the data. Must be accepted. Version and time are recorded. |
 | 4 | Face scan | Guided: look straight, slightly left, slightly right (about 5 frames). Quality checks: exactly one face, large enough, bright enough, sharp. Visible camera indicator. Frames are discarded immediately; only the averaged template is sent, plus ONE profile photo that the employee sees and confirms first (retake allowed). Clear messages for permission denied or no camera. |
-| 5 | Done | "You are registered." Shows download links for the desktop agent (matching the device mode the owner chose) and a Log in button. |
+| 5 | Done | "You are registered." Shows download links for the desktop agent (matching the device mode the owner chose) and a Log in button. Phase 15: a field worker is told to open the website on their phone, log in and add it to the home screen (no agent), and that the location is saved only at Start day, check-ins and End day; a freelancer is told that nothing is blocked on their computer. |
 
 ## 3. Code states
 `ACTIVE` -> `CLAIMED` (employee entered it; registration window of 30 min starts) -> `USED` (registration completed).

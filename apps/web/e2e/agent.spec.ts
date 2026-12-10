@@ -9,6 +9,7 @@ import { FAKE_ENGINE_NAME } from '@lk/face';
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
 import {
   blockedAttemptsViaApi,
+  createDirectTaskViaApi,
   createEmployeeViaApi,
   E2E_API_PORT,
   E2E_OWNER,
@@ -233,6 +234,63 @@ test.describe('desktop agent', () => {
     await expect(alert).toContainText('Company MacBook setting does not match this computer');
     await expect(alert).toContainText('Signed in on a Windows computer');
     await alert.getByRole('button', { name: 'Acknowledge' }).click();
+  });
+
+  test('work types (Phase 15): a field worker is sent to the website; a freelancer picks a task', async ({
+    request,
+  }) => {
+    test.setTimeout(120_000);
+    const field = await createEmployeeViaApi(request, {
+      name: 'Field On Agent',
+      workType: 'FIELD',
+    });
+    const freelancer = await createEmployeeViaApi(request, {
+      name: 'Freelancer On Agent',
+      workType: 'FREELANCER',
+    });
+    const title = `Agent task ${Date.now() % 100_000}`;
+    await createDirectTaskViaApi(request, freelancer.email, title);
+    userData = mkdtempSync(join(tmpdir(), 'lk-agent-e2e-'));
+    app = await electron.launch({
+      executablePath: electronPath,
+      args: [agentDir],
+      env: {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(([key]) => key !== 'ELECTRON_RUN_AS_NODE'),
+        ),
+        LK_AGENT_SERVER_URL: `http://127.0.0.1:${E2E_API_PORT}`,
+        LK_AGENT_WEB_URL: `http://localhost:${E2E_WEB_PORT}`,
+        LK_AGENT_USER_DATA: userData,
+      },
+    });
+    const agent = await app.firstWindow();
+    await agent.getByLabel('I have read this and I agree.').check();
+    await agent.getByRole('button', { name: 'Continue' }).click();
+
+    // A field worker has no desktop agent: the server's message, and no sign-in.
+    await agent.getByLabel('Email').fill(field.email);
+    await agent.getByLabel('Password').fill(field.password);
+    await agent.getByRole('button', { name: 'Sign in' }).click();
+    await expect(
+      agent.getByText(
+        'Field workers use the Leaders Key website on their phone, not the desktop agent.',
+      ),
+    ).toBeVisible();
+
+    // A freelancer: never restricted, and "Working on" once the day has started.
+    await agent.getByLabel('Email').fill(freelancer.email);
+    await agent.getByLabel('Password').fill(freelancer.password);
+    await agent.getByRole('button', { name: 'Sign in' }).click();
+    await expect(agent.getByText('Signed in as Freelancer On Agent')).toBeVisible();
+    await expect(agent.getByTestId('restricted-line')).toContainText(
+      'Restricted mode: not used (freelancer).',
+    );
+    await agent.getByRole('button', { name: 'Start day' }).click();
+    await expect(agent.getByText('Working', { exact: true })).toBeVisible();
+    const workingOn = agent.getByLabel('Working on');
+    await expect(workingOn).toBeEnabled();
+    await workingOn.selectOption({ label: `${title} · not started` });
+    await expect(agent.getByText(/^Time on this task:/)).toBeVisible();
   });
 
   test('own laptops On: the development agent only logs during a session and never touches the proxy', async ({

@@ -24,6 +24,7 @@ import { AlertsPage } from '../pages/owner/AlertsPage';
 import { DepartmentsPage } from '../pages/owner/DepartmentsPage';
 import { EmployeeDetailPage } from '../pages/owner/EmployeeDetailPage';
 import { EmployeesPage } from '../pages/owner/EmployeesPage';
+import { FieldVisitsPage } from '../pages/owner/FieldVisitsPage';
 import { InvitesPage } from '../pages/owner/InvitesPage';
 import { LivePage } from '../pages/owner/LivePage';
 import { MorePage } from '../pages/owner/MorePage';
@@ -67,6 +68,7 @@ export const router = createBrowserRouter([
           { path: 'alerts', element: <AlertsPage /> },
           { path: 'employees', element: <EmployeesPage /> },
           { path: 'employees/:id', element: <EmployeeDetailPage /> },
+          { path: 'field-visits', element: <FieldVisitsPage /> },
           { path: 'invites', element: <InvitesPage /> },
           { path: 'departments', element: <DepartmentsPage /> },
           { path: 'access-rules', element: <AccessRulesPage /> },

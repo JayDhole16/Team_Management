@@ -1,5 +1,5 @@
 import type { RestrictionState } from '@lk/shared';
-import type { RestrictionView } from './ipc-contract';
+import type { AgentViewState, RestrictionView } from './ipc-contract';
 
 /** The tray and window line about restricted mode (company MacBooks and own laptops). */
 export const RESTRICTION_LINE: Record<RestrictionState, string> = {
@@ -11,6 +11,15 @@ export const RESTRICTION_LINE: Record<RestrictionState, string> = {
   PAUSED: 'Restricted mode: paused (no work session)',
   NOT_APPLICABLE: 'Restricted mode: not used on this computer',
 };
+
+/**
+ * The line to show: a freelancer is never restricted (Phase 15), whatever the computer. A set-up
+ * company MacBook keeps its website filter running, letting everything through.
+ */
+export function restrictionLine(state: Pick<AgentViewState, 'restricted' | 'workType'>): string {
+  if (state.workType === 'FREELANCER') return 'Restricted mode: not used (freelancer)';
+  return RESTRICTION_LINE[state.restricted.state];
+}
 
 /** The Quit question while the website filter runs on a company MacBook (the Mac's proxy
  *  points at the agent all the time). */

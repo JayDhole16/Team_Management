@@ -10,14 +10,18 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { listMyTasks, setTaskStatus } from '../../api/tasks';
+import { getWorkingOn, listMyTasks, setTaskStatus } from '../../api/tasks';
+import { useUser } from '../../auth/AuthProvider';
+import { WORKING_ON_KEY } from '../../components/WorkingOnCard';
 import {
   PlainText,
   PriorityBadge,
+  TaskPriceTime,
   TaskStatusBadge,
   useInvalidateTasks,
 } from '../../components/TaskViews';
 import {
+  Badge,
   Button,
   Card,
   EmptyState,
@@ -42,6 +46,14 @@ export function MyTasksPage() {
   const [blocking, setBlocking] = useState<MyTask | null>(null);
   const tasks = useMyTasks();
   const invalidate = useInvalidateTasks();
+  // Phase 15: a freelancer sees which task their time goes to now.
+  const freelancer = useUser().workType === 'FREELANCER';
+  const workingOn = useQuery({
+    queryKey: WORKING_ON_KEY,
+    queryFn: getWorkingOn,
+    enabled: freelancer,
+  });
+  const currentTaskId = workingOn.data?.current?.taskId ?? null;
   const change = useMutation({
     mutationFn: ({ id, body }: { id: string; body: TaskStatusBody }) => setTaskStatus(id, body),
     onSuccess: invalidate,
@@ -88,6 +100,7 @@ export function MyTasksPage() {
           <li key={task.id}>
             <TaskCard
               task={task}
+              workingNow={task.id === currentTaskId}
               busy={change.isPending && change.variables.id === task.id}
               onAction={(to) => {
                 if (to === 'BLOCKED') setBlocking(task);
@@ -104,10 +117,12 @@ export function MyTasksPage() {
 
 function TaskCard({
   task,
+  workingNow,
   busy,
   onAction,
 }: {
   task: MyTask;
+  workingNow: boolean;
   busy: boolean;
   onAction: (to: TaskStatus) => void;
 }) {
@@ -116,6 +131,7 @@ function TaskCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 className="font-semibold break-words text-gray-900">{task.title}</h2>
         <div className="flex flex-wrap gap-1">
+          {workingNow && <Badge tone="green">Working on now</Badge>}
           <TaskStatusBadge status={task.status} />
           <PriorityBadge priority={task.priority} />
         </div>
@@ -123,6 +139,7 @@ function TaskCard({
       {task.assignedAt && (
         <p className="text-xs text-gray-500">Assigned {formatDateTime(task.assignedAt)}</p>
       )}
+      <TaskPriceTime price={task.price} trackedMs={task.trackedMs} />
       <PlainText text={task.descriptionTechnical} className="text-sm text-gray-800" />
       {task.status === 'BLOCKED' && task.blockedReason && (
         <p className="rounded-lg bg-red-50 p-2 text-sm text-red-800">

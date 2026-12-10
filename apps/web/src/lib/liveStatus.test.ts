@@ -17,6 +17,7 @@ function emp(overrides: Partial<LiveEmployee>): LiveEmployee {
     name: 'A',
     jobRole: null,
     departmentId: null,
+    workType: 'OFFICE',
     status: 'OFFLINE',
     agentRunning: false,
     session: null,
@@ -51,9 +52,12 @@ describe('live status helpers', () => {
 
   it('flags "agent not running" only while a session is open', () => {
     const session = { startedAt: '2026-10-20T09:00:00.000Z', countedFrom: null };
-    expect(agentMissing({ session, agentRunning: false })).toBe(true);
-    expect(agentMissing({ session, agentRunning: true })).toBe(false);
-    expect(agentMissing({ session: null, agentRunning: false })).toBe(false);
+    expect(agentMissing({ session, agentRunning: false, workType: 'OFFICE' })).toBe(true);
+    expect(agentMissing({ session, agentRunning: true, workType: 'OFFICE' })).toBe(false);
+    expect(agentMissing({ session: null, agentRunning: false, workType: 'OFFICE' })).toBe(false);
+    // A freelancer uses the agent too; a field worker never has one.
+    expect(agentMissing({ session, agentRunning: false, workType: 'FREELANCER' })).toBe(true);
+    expect(agentMissing({ session, agentRunning: false, workType: 'FIELD' })).toBe(false);
   });
 
   it('says how long ago someone was seen', () => {

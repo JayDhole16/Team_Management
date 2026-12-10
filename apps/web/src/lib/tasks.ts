@@ -1,4 +1,4 @@
-import type { Employee, MyTask, TaskPriority } from '@lk/shared';
+import { TASK_PRICE_MAX, type Employee, type MyTask, type TaskPriority } from '@lk/shared';
 import type { Assignee } from './workScope';
 
 const PRIORITY_RANK: Record<TaskPriority, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 };
@@ -46,4 +46,27 @@ export function filterAssignees<T extends Assignee & { status?: Employee['status
         !query || e.name.toLowerCase().includes(query) || e.email.toLowerCase().includes(query),
     )
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const RUPEES = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  maximumFractionDigits: 0,
+});
+
+/** 150000 -> "₹1,50,000" (Indian grouping). */
+export function formatRupees(price: number): string {
+  return RUPEES.format(price);
+}
+
+/**
+ * The owner's price field (Phase 15): whole rupees from 0 to 1 crore, commas and spaces allowed;
+ * empty clears the price.
+ */
+export function parsePrice(text: string): { ok: true; price: number | null } | { ok: false } {
+  const clean = text.replace(/[\s,₹]/g, '');
+  if (clean === '') return { ok: true, price: null };
+  if (!/^\d+$/.test(clean)) return { ok: false };
+  const price = Number(clean);
+  return price <= TASK_PRICE_MAX ? { ok: true, price } : { ok: false };
 }

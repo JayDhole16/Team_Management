@@ -33,6 +33,7 @@ export function toMe(user: User): Me {
     status: user.status,
     jobRoleId: user.jobRoleId,
     deviceMode: user.deviceMode,
+    workType: user.workType,
     idleIntervalMin: user.idleIntervalMin,
     faceEnrolled: user.faceTemplate !== null,
   };
@@ -51,6 +52,7 @@ export function toEmployee(user: User, managedDepartmentIds: readonly string[]):
     status: user.status,
     jobRoleId: user.jobRoleId,
     deviceMode: user.deviceMode,
+    workType: user.workType,
     idleIntervalMin: user.idleIntervalMin,
     faceEnrolled: user.faceTemplate !== null,
     faceModelVersion: user.faceModelVersion,
@@ -78,6 +80,7 @@ export function toCodeListItem(code: AccessCode, now: Date): CodeListItem {
     purpose: code.purpose,
     status: effectiveCodeStatus(code, now),
     deviceMode: code.deviceMode,
+    workType: code.workType,
     presetJobRoleId: code.presetJobRoleId,
     note: code.note,
     targetUserId: code.targetUserId,
@@ -99,8 +102,12 @@ export function toWorkSession(session: WorkSessionRow): WorkSession {
   };
 }
 
-/** The employee's view: no owner wording, no assignee details. */
-export function toMyTask(task: TaskRow): MyTask {
+/**
+ * The employee's view: no owner wording, no assignee details. `trackedMs`: the counted time with
+ * the task picked under "Working on" (services/task-time.service.ts). The price is shown only
+ * when the assignee (the reader of this view) is a freelancer (Phase 15).
+ */
+export function toMyTask(task: TaskRow, trackedMs: number): MyTask {
   return {
     id: task.id,
     title: task.title,
@@ -121,13 +128,19 @@ export function toMyTask(task: TaskRow): MyTask {
         }
       : null,
     createdBy: { name: task.createdBy.name, owner: task.createdBy.role === 'OWNER' },
+    price: task.assignee?.workType === 'FREELANCER' ? task.price : null,
+    trackedMs,
   };
 }
 
-/** The owner's (or, Phase 14, a sub-admin's) view. The sender's own words only for them. */
-export function toTask(task: TaskRow, viewer: TaskViewer): Task {
+/**
+ * The owner's (or, Phase 14, a sub-admin's) view. The sender's own words only for them. The
+ * price only for the owner: a sub-admin never sees it (Phase 15).
+ */
+export function toTask(task: TaskRow, viewer: TaskViewer, trackedMs: number): Task {
   return {
-    ...toMyTask(task),
+    ...toMyTask(task, trackedMs),
+    price: viewer.kind === 'owner' ? task.price : null,
     projectId: task.projectId,
     descriptionOriginal: mayReadOriginal(viewer, task.createdById)
       ? task.descriptionOriginal

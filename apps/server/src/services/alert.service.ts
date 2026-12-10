@@ -12,10 +12,12 @@ import {
   type OpenAlertCount,
   type SecurityAlertKind,
 } from '@lk/shared';
-import type { Prisma } from '../generated/prisma/client';
+import type { Prisma, User } from '../generated/prisma/client';
+import { monthsBefore } from '../lib/clock';
 import { badRequest, notFound, rateLimited } from '../lib/errors';
 import type { AppEvents } from '../lib/events';
 import type { ServiceContext } from './context';
+import { fieldWorkerNoAgent } from './field.service';
 import { HEARTBEAT_MAX_AGE_MS, HEARTBEAT_MAX_FUTURE_MS } from './heartbeat-merge';
 import { toAlert } from './mappers';
 
@@ -30,9 +32,12 @@ import { toAlert } from './mappers';
  */
 export async function recordIdleEvent(
   ctx: ServiceContext,
-  userId: string,
+  user: Pick<User, 'id' | 'workType'>,
   body: IdleEventBody,
 ): Promise<IdleEventResult> {
+  // Phase 15: field workers have no desktop agent and no idle checks.
+  if (user.workType === 'FIELD') throw fieldWorkerNoAgent();
+  const userId = user.id;
   if (ctx.limiters.idleEvents.isBlocked(userId)) throw rateLimited();
   // Counted before any await, so parallel requests cannot all slip under the limit.
   ctx.limiters.idleEvents.recordFailure(userId);
@@ -242,7 +247,6 @@ export async function ackAllAlerts(
 /** Acknowledged alerts older than ALERT_RETENTION_MONTHS (by when they happened) are deleted.
  *  Open alerts are never deleted. Returns how many went. */
 export async function pruneAlerts(ctx: ServiceContext): Promise<number> {
-  const cutoff = new Date(ctx.clock());
-  cutoff.setUTCMonth(cutoff.getUTCMonth() - ALERT_RETENTION_MONTHS);
+  const cutoff = monthsBefore(ctx.clock(), ALERT_RETENTION_MONTHS);
   return ctx.data.repos.alerts.deleteAcknowledgedBefore(cutoff);
 }

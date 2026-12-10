@@ -7,7 +7,13 @@ import { listEmployees } from '../../api/employees';
 import { listJobRoles } from '../../api/jobRoles';
 import { Badge, Button, EmptyState, ErrorBox, PageHeader, Spinner } from '../../components/ui';
 import { useNow } from '../../hooks/useNow';
-import { CODE_PURPOSE_LABEL, CODE_STATUS, DEVICE_MODE_LABEL, roleLabel } from '../../lib/labels';
+import {
+  CODE_PURPOSE_LABEL,
+  CODE_STATUS,
+  DEVICE_MODE_LABEL,
+  roleLabel,
+  WORK_TYPE_LABEL,
+} from '../../lib/labels';
 import { formatCountdown, formatDateTime } from '../../lib/time';
 import { remainingSec } from '../../lib/timer';
 import { AddEmployeeModal } from './AddEmployeeModal';
@@ -74,7 +80,11 @@ export function InvitesPage() {
               <p className="mt-1 text-sm text-gray-600">
                 {[
                   code.note,
-                  code.deviceMode && DEVICE_MODE_LABEL[code.deviceMode],
+                  code.workType && WORK_TYPE_LABEL[code.workType],
+                  // A field worker has no desktop agent: the stored device type means nothing.
+                  code.workType !== 'FIELD' &&
+                    code.deviceMode &&
+                    DEVICE_MODE_LABEL[code.deviceMode],
                   code.presetJobRoleId && roleLabel(roles.data, code.presetJobRoleId),
                   `created ${formatDateTime(code.createdAt)}`,
                 ]

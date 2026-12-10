@@ -24,6 +24,7 @@ const bridge: AgentBridge = {
   startSession: () => ipcRenderer.invoke(IPC.startSession) as Promise<void>,
   stopSession: () => ipcRenderer.invoke(IPC.stopSession) as Promise<void>,
   endDay: () => ipcRenderer.invoke(IPC.endDay) as Promise<void>,
+  setWorkingOn: (input) => ipcRenderer.invoke(IPC.setWorkingOn, input) as Promise<void>,
   dismissStartPrompt: () => ipcRenderer.invoke(IPC.dismissStartPrompt) as Promise<void>,
   dismissIdlePrompt: () => ipcRenderer.invoke(IPC.dismissIdlePrompt) as Promise<void>,
   runCameraTest: () => ipcRenderer.invoke(IPC.runCameraTest) as Promise<void>,

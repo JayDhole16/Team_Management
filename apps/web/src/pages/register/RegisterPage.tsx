@@ -13,6 +13,7 @@ import { ApiError } from '../../api/errors';
 import { claimCode, completeRegistration, fetchConsent } from '../../api/register';
 import { FaceCapture } from '../../components/FaceCapture';
 import { Button, ErrorBox, Field, Notice, SelectField, Spinner } from '../../components/ui';
+import { WORK_TYPE_LABEL } from '../../lib/labels';
 import { formatTime } from '../../lib/time';
 import { PublicLayout } from '../public/PublicLayout';
 import { validateDetails, type DetailErrors } from './validateDetails';
@@ -143,10 +144,12 @@ function DetailsStep({ state, dispatch }: StepProps) {
       setD((prev) => ({ ...prev, [key]: value }));
   const roleLocked = claim.presetJobRoleId !== null;
   const isCompanyMac = claim.deviceMode === 'COMPANY_MACBOOK';
+  // A field worker works on the phone without the desktop agent: no device to confirm.
+  const isField = claim.workType === 'FIELD';
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const problems = validateDetails(d);
+    const problems = validateDetails(d, claim?.workType);
     setErrors(problems);
     if (Object.keys(problems).length === 0) dispatch({ type: 'details', details: d });
   }
@@ -224,16 +227,23 @@ function DetailsStep({ state, dispatch }: StepProps) {
       />
       <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
         <p className="text-sm text-gray-800">
-          Device type: <strong>{isCompanyMac ? 'Company MacBook' : 'Personal laptop'}</strong> (set
-          by the owner)
+          Work type: <strong>{WORK_TYPE_LABEL[claim.workType]}</strong> (set by the owner)
         </p>
-        <Checkbox
-          checked={d.deviceConfirmed}
-          onChange={set('deviceConfirmed')}
-          error={errors.deviceConfirmed}
-        >
-          {isCompanyMac ? 'This is the MacBook Leaders Key gave me' : 'This is my own laptop'}
-        </Checkbox>
+        {!isField && (
+          <>
+            <p className="text-sm text-gray-800">
+              Device type: <strong>{isCompanyMac ? 'Company MacBook' : 'Personal laptop'}</strong>{' '}
+              (set by the owner)
+            </p>
+            <Checkbox
+              checked={d.deviceConfirmed}
+              onChange={set('deviceConfirmed')}
+              error={errors.deviceConfirmed}
+            >
+              {isCompanyMac ? 'This is the MacBook Leaders Key gave me' : 'This is my own laptop'}
+            </Checkbox>
+          </>
+        )}
       </div>
       <Button type="submit" className="w-full">
         Continue
@@ -292,7 +302,7 @@ function FaceStep({ state, dispatch }: StepProps) {
     setBusy(true);
     try {
       const result = await completeRegistration(buildCompleteBody(state));
-      dispatch({ type: 'registered', deviceMode: result.deviceMode });
+      dispatch({ type: 'registered', deviceMode: result.deviceMode, workType: result.workType });
     } catch (err) {
       const e = err instanceof ApiError ? err : new ApiError(0, 'UNKNOWN', 'Something went wrong.');
       // The consent text changed on the server: load the new version, not the cached one.
@@ -347,10 +357,21 @@ function DoneStep({ state }: { state: WizardState }) {
   return (
     <div className="space-y-4">
       <Notice tone="green">You are registered.</Notice>
-      <p className="text-sm text-gray-700">
-        Next, install the Leaders Key desktop agent on {device}. Download links will appear here
-        when the agent is ready; the owner will share it with you until then.
-      </p>
+      {state.registeredWorkType === 'FIELD' ? (
+        <p className="text-sm text-gray-700">
+          You work from your phone: open this website on it, log in and add it to your home screen
+          (in the browser menu, "Add to Home screen"). You do not need the desktop agent. Press
+          Start day when you begin work; your location is saved only at Start day, check-ins and End
+          day.
+        </p>
+      ) : (
+        <p className="text-sm text-gray-700">
+          Next, install the Leaders Key desktop agent on {device}. Download links will appear here
+          when the agent is ready; the owner will share it with you until then.
+          {state.registeredWorkType === 'FREELANCER' &&
+            ' As a freelancer, nothing is blocked on your computer.'}
+        </p>
+      )}
       <Link
         to="/login"
         className="flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-4 text-sm font-medium text-white"

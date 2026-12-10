@@ -25,3 +25,19 @@ export function dateOnlyToDb(value: string): Date {
 export function dbDateToString(value: Date): string {
   return value.toISOString().slice(0, 10);
 }
+
+/**
+ * The same moment `months` calendar months earlier (UTC). The day is clamped to the target
+ * month's length, so 30 March minus one month is 28/29 February, never 2 March.
+ */
+export function monthsBefore(date: Date, months: number): Date {
+  const result = new Date(date);
+  const day = result.getUTCDate();
+  result.setUTCDate(1);
+  result.setUTCMonth(result.getUTCMonth() - months);
+  const lastDay = new Date(
+    Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  result.setUTCDate(Math.min(day, lastDay));
+  return result;
+}

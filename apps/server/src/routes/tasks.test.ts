@@ -135,6 +135,7 @@ describe('tasks', () => {
       project: { title: 'Clothing store', summaryTechnical: 'Online store.' },
     });
     // The employee view carries exactly these fields (no owner wording, no assignee data).
+    // Phase 15: `price` (null unless they are a freelancer) and `trackedMs`.
     expect(Object.keys(must(rahulTasks[0])).sort()).toEqual(
       [
         'assignedAt',
@@ -144,14 +145,17 @@ describe('tasks', () => {
         'descriptionTechnical',
         'id',
         'jobRoleId',
+        'price',
         'priority',
         'project',
         'source',
         'status',
         'title',
+        'trackedMs',
         'updatedAt',
       ].sort(),
     );
+    expect(must(rahulTasks[0]).price).toBeNull();
     expect(Object.keys(must(rahulTasks[0]?.project ?? undefined)).sort()).toEqual([
       'id',
       'summaryTechnical',

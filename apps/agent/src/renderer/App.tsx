@@ -1,7 +1,7 @@
 import { CONSENT_TEXT, CONSENT_VERSION, type IdleReason } from '@lk/shared';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { AgentViewState } from '../shared/ipc-contract';
-import { QUIT_WITH_FILTER, quitStopsWebsites, RESTRICTION_LINE } from '../shared/restriction-text';
+import { QUIT_WITH_FILTER, quitStopsWebsites, restrictionLine } from '../shared/restriction-text';
 import { formatClock, formatDuration, sessionSeconds, viewDayStatus } from '../shared/timer';
 
 /** The agent's state from the main process; null until the first answer. */
@@ -325,6 +325,8 @@ function HomeScreen({ state }: { state: AgentViewState }) {
         )}
       </section>
 
+      {state.workingOn && <WorkingOnCard state={state} workingOn={state.workingOn} />}
+
       {offline && (
         <Message
           text={`Can't reach the server. Your time is still recorded on this computer${
@@ -347,14 +349,59 @@ function HomeScreen({ state }: { state: AgentViewState }) {
         </Button>
       </div>
       <p className="text-xs text-gray-500" data-testid="restricted-line">
-        Closing this window keeps the agent running in the tray.{' '}
-        {RESTRICTION_LINE[state.restricted.state]}
-        {state.restricted.scope === 'OWN' && state.restricted.state !== 'NOT_APPLICABLE'
+        Closing this window keeps the agent running in the tray. {restrictionLine(state)}
+        {state.workType !== 'FREELANCER' &&
+        state.restricted.scope === 'OWN' &&
+        state.restricted.state !== 'NOT_APPLICABLE'
           ? ' on this laptop'
           : ''}
         .{quitStopsWebsites(state.restricted) && ` Keep the agent open: ${QUIT_WITH_FILTER}`}
       </p>
     </div>
+  );
+}
+
+/**
+ * Freelancers (Phase 15): the task the time goes to. Optional ("Not on a task" counts as
+ * normal); picking a Pending task starts it. Needs an open session.
+ */
+function WorkingOnCard({
+  state,
+  workingOn,
+}: {
+  state: AgentViewState;
+  workingOn: NonNullable<AgentViewState['workingOn']>;
+}) {
+  const { current, sessionOpen, choices } = workingOn;
+  const disabled = state.busy || state.connection === 'offline' || !sessionOpen;
+  return (
+    <section className="space-y-2 rounded-md border border-gray-200 bg-white p-4">
+      <label className="block text-sm font-medium" htmlFor="working-on">
+        Working on
+      </label>
+      <select
+        id="working-on"
+        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+        value={current?.taskId ?? ''}
+        disabled={disabled}
+        onChange={(e) => call(() => window.agent.setWorkingOn({ taskId: e.target.value || null }))}
+      >
+        <option value="">Not on a task</option>
+        {choices.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.projectTitle ? `${c.title} (${c.projectTitle})` : c.title}
+            {c.status === 'PENDING' ? ' · not started' : ''}
+          </option>
+        ))}
+      </select>
+      <p className="text-xs text-gray-600">
+        {sessionOpen
+          ? current
+            ? `Time on this task: ${formatDuration(Math.floor(current.trackedMs / 1000))}`
+            : 'Your time goes to the task you pick. Change it when you switch tasks.'
+          : 'Start your day to pick a task.'}
+      </p>
+    </section>
   );
 }
 

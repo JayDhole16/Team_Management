@@ -14,8 +14,13 @@ export function createWorkSessionRepository(db: Db) {
     // Not findUnique: `userId` is unique only among open sessions (partial index).
     findOpen: (userId: string) => db.workSession.findFirst({ where: { userId, endedAt: null } }),
 
-    create: (data: { userId: string; startedAt: Date; deviceId?: string | null }) =>
-      db.workSession.create({ data }),
+    /** `countedFrom`: set at the start for a field worker (Phase 15, no desktop agent). */
+    create: (data: {
+      userId: string;
+      startedAt: Date;
+      deviceId?: string | null;
+      countedFrom?: Date | null;
+    }) => db.workSession.create({ data }),
 
     /** Closes the session only if it is still open. Returns the number of rows changed. */
     async close(id: string, endedAt: Date, endReason: SessionEndReason): Promise<number> {

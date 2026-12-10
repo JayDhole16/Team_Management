@@ -11,6 +11,14 @@ export type UserStatus = z.infer<typeof UserStatusSchema>;
 export const DeviceModeSchema = z.enum(['COMPANY_MACBOOK', 'PERSONAL']);
 export type DeviceMode = z.infer<typeof DeviceModeSchema>;
 
+/**
+ * Phase 15, set only by the owner. OFFICE: as before. FIELD: the website on a phone, no desktop
+ * agent; hours count from Start day; location at Start day, check-ins and End day. FREELANCER:
+ * the desktop agent without app or website blocking; hours per task ("Working on").
+ */
+export const WorkTypeSchema = z.enum(['OFFICE', 'FIELD', 'FREELANCER']);
+export type WorkType = z.infer<typeof WorkTypeSchema>;
+
 export const IdSchema = z.uuid();
 
 /**

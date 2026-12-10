@@ -8,6 +8,7 @@ import {
   HeartbeatResultSchema,
   IdleEventResultSchema,
   RestrictionReportResultSchema,
+  WorkingOnSchema,
   WorkSessionSchema,
   type AgentConfig,
   type AgentFaceTemplate,
@@ -20,6 +21,7 @@ import {
   type IdleEventResult,
   type RestrictionReportInput,
   type RestrictionReportResult,
+  type WorkingOn,
   type WorkSession,
 } from '@lk/shared';
 import { z } from 'zod';
@@ -59,6 +61,9 @@ export interface AgentApi {
   ackIdleEvent(alertId: string, at: string): Promise<void>;
   /** Restricted mode: status, tamper events and blocked attempts (names only). */
   restrictionReport(body: RestrictionReportInput): Promise<RestrictionReportResult>;
+  /** Freelancers (Phase 15): the task the time goes to, and the ones they may pick. */
+  getWorkingOn(): Promise<WorkingOn>;
+  setWorkingOn(taskId: string | null): Promise<WorkingOn>;
 }
 
 interface Options {
@@ -81,7 +86,7 @@ export function createAgentApi(options: Options): AgentApi {
   const timeoutMs = options.timeoutMs ?? 20_000;
 
   async function request<S extends z.ZodType>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PUT',
     path: string,
     schema: S,
     body?: unknown,
@@ -155,5 +160,7 @@ export function createAgentApi(options: Options): AgentApi {
     },
     restrictionReport: (body) =>
       request('POST', '/agent/restriction-report', RestrictionReportResultSchema, body),
+    getWorkingOn: () => request('GET', '/me/working-on', WorkingOnSchema),
+    setWorkingOn: (taskId) => request('PUT', '/me/working-on', WorkingOnSchema, { taskId }),
   };
 }

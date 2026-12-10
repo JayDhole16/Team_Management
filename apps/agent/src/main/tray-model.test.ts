@@ -23,6 +23,8 @@ const base: AgentViewState = {
   face: 'enrolled',
   cameraTest: { status: 'done' },
   restricted: { state: 'NOT_APPLICABLE', filterOn: false, scope: null },
+  workType: 'OFFICE',
+  workingOn: null,
 };
 
 const labels = (items: TrayItem[]) =>
@@ -161,5 +163,67 @@ describe('tray menu', () => {
     ]);
     const personal = buildTrayModel({ ...base, screen: 'login' }, NOW, { devMenu: false });
     expect(labels(personal.items).join()).not.toContain('Restricted');
+  });
+});
+
+describe('tray menu: freelancers (Phase 15)', () => {
+  const task = (i: number) => ({
+    id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    title: `Task ${i}`,
+    status: 'IN_PROGRESS' as const,
+    projectTitle: null,
+  });
+  const freelancer = (current: number | null, count = 2): AgentViewState => ({
+    ...base,
+    workType: 'FREELANCER',
+    restricted: { state: 'OFF', filterOn: false, scope: 'OWN' },
+    workingOn: {
+      current:
+        current === null
+          ? null
+          : {
+              taskId: task(current).id,
+              title: task(current).title,
+              since: base.session?.startedAt ?? '',
+              trackedMs: 0,
+            },
+      sessionOpen: true,
+      choices: Array.from({ length: count }, (_, i) => task(i + 1)),
+    },
+  });
+
+  it('shows the task and a submenu to change it; never says restricted', () => {
+    const { items } = buildTrayModel(freelancer(2), NOW, { devMenu: false });
+    expect(labels(items)).toContain('Working on: Task 2');
+    expect(labels(items)).toContain('Restricted mode: not used (freelancer)');
+    const menu = items.find((i) => i.kind === 'workingOn');
+    expect(menu?.kind === 'workingOn' && menu.choices.map((c) => [c.label, c.checked])).toEqual([
+      ['Not on a task', false],
+      ['Task 1', false],
+      ['Task 2', true],
+    ]);
+  });
+
+  it('keeps the menu short but always offers the current task', () => {
+    const { items } = buildTrayModel(freelancer(20, 30), NOW, { devMenu: false });
+    const menu = items.find((i) => i.kind === 'workingOn');
+    const choices = menu?.kind === 'workingOn' ? menu.choices : [];
+    // "Not on a task" + 15 tasks + the current one.
+    expect(choices).toHaveLength(17);
+    expect(choices.find((c) => c.checked)?.label).toBe('Task 20');
+  });
+
+  it('has no submenu on a break or for an office worker', () => {
+    const onBreak: AgentViewState = {
+      ...freelancer(null),
+      session: null,
+      day: { status: 'WORKING' as const, endedAt: null, todaySec: 0 },
+    };
+    expect(
+      buildTrayModel(onBreak, NOW, { devMenu: false }).items.some((i) => i.kind === 'workingOn'),
+    ).toBe(false);
+    expect(
+      buildTrayModel(base, NOW, { devMenu: false }).items.some((i) => i.kind === 'workingOn'),
+    ).toBe(false);
   });
 });

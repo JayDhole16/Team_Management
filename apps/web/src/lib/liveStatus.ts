@@ -40,9 +40,13 @@ export function sortLive(employees: readonly LiveEmployee[]): LiveEmployee[] {
   );
 }
 
-/** "A session is open but no agent heartbeat arrives" (PRD O-6). */
-export const agentMissing = (e: Pick<LiveEmployee, 'session' | 'agentRunning'>): boolean =>
-  e.session !== null && !e.agentRunning;
+/**
+ * "A session is open but no agent heartbeat arrives" (PRD O-6). A field worker has no desktop
+ * agent (Phase 15), so this never applies to them.
+ */
+export const agentMissing = (
+  e: Pick<LiveEmployee, 'session' | 'agentRunning' | 'workType'>,
+): boolean => e.workType !== 'FIELD' && e.session !== null && !e.agentRunning;
 
 /** "just now", "5 min ago", "3 h ago", else the date and time. */
 export function lastSeenText(iso: string | null, nowMs: number): string {

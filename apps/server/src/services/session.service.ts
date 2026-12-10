@@ -1,9 +1,12 @@
 import type {
   DayInfo,
+  EndDayBody,
+  FieldLocation,
   HeartbeatBatchBody,
   HeartbeatResult,
   SessionCurrent,
   SessionEndReason,
+  SessionStartBody,
   WorkSession,
 } from '@lk/shared';
 import type { Device, User } from '../generated/prisma/client';
@@ -12,6 +15,15 @@ import { conflict } from '../lib/errors';
 import { isUniqueViolation, type Repos } from '../repositories';
 import { agentConfigRev } from './agent-config';
 import type { ServiceContext } from './context';
+import {
+  consentRequired,
+  dayStatusIn,
+  fieldWorkerNoAgent,
+  hasLocationConsent,
+  locationNotAllowed,
+  lockedWorkType,
+  recordStartEndPoint,
+} from './field.service';
 import { HEARTBEAT_MAX_AGE_MS, planHeartbeatMerge } from './heartbeat-merge';
 import { toWorkSession } from './mappers';
 import { loadToday } from './report.service';
@@ -23,14 +35,21 @@ export const HEARTBEAT_RETENTION_MS = 90 * 24 * 60 * 60_000;
 /**
  * E-1 / E-2: starts the employee's session. Idempotent: if one is open it is returned, so
  * calling start twice (two tabs, web + agent) never creates a second open session.
+ *
+ * Field workers (Phase 15): the session counts from its start (no desktop agent), and Start day
+ * or "Start work again" (not Resume after a break) stores the location sent with it.
  */
 export async function startSession(
   ctx: ServiceContext,
-  userId: string,
+  user: User,
   /** Set when the desktop agent starts it (`work_sessions.device_id`). */
   deviceId: string | null = null,
+  body: SessionStartBody = {},
 ): Promise<WorkSession> {
-  const { session, created } = await startSessionTx(ctx, userId, deviceId);
+  // Quick answers from the signed-in user; startSessionTx decides again under the lock.
+  if (body.location && user.workType !== 'FIELD') throw locationNotAllowed();
+  const { session, created } = await startSessionTx(ctx, user, deviceId, body.location);
+  const userId = user.id;
   ctx.bus.emit('presence:changed', { userId });
   // Start is idempotent (the agent calls it at every sign-in): only a new session is news.
   if (created) ctx.bus.emit('session:changed', { userId, at: ctx.clock().toISOString() });
@@ -39,16 +58,40 @@ export async function startSession(
 
 async function startSessionTx(
   ctx: ServiceContext,
-  userId: string,
+  user: User,
   deviceId: string | null,
+  location: FieldLocation | undefined,
 ): Promise<{ session: WorkSession; created: boolean }> {
   const now = ctx.clock();
+  const userId = user.id;
   try {
     return await ctx.data.transaction(async (repos) => {
       await repos.sessions.lockUser(userId);
+      // The owner's work-type change takes the same lock: decide on the work type it left.
+      const field = (await lockedWorkType(repos, user)) === 'FIELD';
+      if (location && !field) throw locationNotAllowed();
+      // A field worker has no desktop agent (a start that was in flight when they were switched).
+      if (field && deviceId !== null) throw fieldWorkerNoAgent();
       const open = await repos.sessions.findOpen(userId);
       if (open) return { session: toWorkSession(open), created: false };
-      const session = await repos.sessions.create({ userId, startedAt: now, deviceId });
+      if (field && !(await hasLocationConsent(repos, userId))) throw consentRequired();
+      const dayBefore = field ? await dayStatusIn(repos, userId, now) : null;
+      const session = await repos.sessions.create({
+        userId,
+        startedAt: now,
+        deviceId,
+        // Field workers have no desktop agent: their time counts from Start day.
+        ...(field ? { countedFrom: now } : {}),
+      });
+      if (field && (dayBefore === 'NOT_STARTED' || dayBefore === 'ENDED')) {
+        await recordStartEndPoint(repos, {
+          userId,
+          sessionId: session.id,
+          kind: 'START',
+          location,
+          at: now,
+        });
+      }
       return { session: toWorkSession(session), created: true };
     });
   } catch (err) {
@@ -95,20 +138,45 @@ export async function stopSession(
 /**
  * "End day" (decided with the user 2026-10-21): ends the open session (END_OF_DAY) and marks
  * today as finished, also when the employee is on a break. The employee may start again later;
- * ending again moves the mark forward. Nothing to end before any work today.
+ * ending again moves the mark forward. Nothing to end before any work today. A field worker's
+ * location is stored with it (Phase 15; without their location consent, no coordinates).
  */
-export async function endDay(ctx: ServiceContext, userId: string): Promise<DayInfo> {
+export async function endDay(
+  ctx: ServiceContext,
+  user: User,
+  body: EndDayBody = {},
+): Promise<DayInfo> {
+  const userId = user.id;
+  if (body.location && user.workType !== 'FIELD') throw locationNotAllowed();
   const now = ctx.clock();
-  const before = await loadToday(ctx, userId, now);
-  if (before.day.status === 'NOT_STARTED') {
-    throw conflict('You have not started work today.', 'DAY_NOT_STARTED');
-  }
-  // Already ended (a double click, or the web and the agent both): nothing changes.
-  if (before.day.status === 'ENDED') return before.day;
-  await ctx.data.transaction(async (repos) => {
-    await closeOpenSession(repos, userId, now, 'END_OF_DAY');
+  // The day state is read under the lock, so a double click (or the web and the agent at once)
+  // ends the day, and stores a field worker's END point, only once.
+  const ended = await ctx.data.transaction(async (repos) => {
+    await repos.sessions.lockUser(userId);
+    const field = (await lockedWorkType(repos, user)) === 'FIELD';
+    if (body.location && !field) throw locationNotAllowed();
+    const status = await dayStatusIn(repos, userId, now);
+    if (status === 'NOT_STARTED') {
+      throw conflict('You have not started work today.', 'DAY_NOT_STARTED');
+    }
+    // Already ended: nothing changes.
+    if (status === 'ENDED') return false;
+    const closed = await closeOpenSession(repos, userId, now, 'END_OF_DAY');
     await repos.dayEnds.record(userId, istDateString(now), now);
+    if (field) {
+      // Without their location consent no coordinates are kept (the point says NOT_SENT).
+      const consented = await hasLocationConsent(repos, userId);
+      await recordStartEndPoint(repos, {
+        userId,
+        sessionId: closed?.id ?? null,
+        kind: 'END',
+        location: consented ? body.location : undefined,
+        at: now,
+      });
+    }
+    return true;
   });
+  if (!ended) return (await loadToday(ctx, userId, now)).day;
   ctx.bus.emit('presence:changed', { userId });
   // Their tabs and agents refresh the day state even when only the mark changed (on a break).
   ctx.bus.emit('session:changed', { userId, at: now.toISOString() });
@@ -129,6 +197,8 @@ export async function recordHeartbeats(
   device: Device | null = null,
 ): Promise<HeartbeatResult> {
   const userId = user.id;
+  // Field workers have no desktop agent (Phase 15): their time counts without heartbeats.
+  if (user.workType === 'FIELD') throw fieldWorkerNoAgent();
   const now = ctx.clock();
   // Same inputs as GET /agent/config, so the fingerprint matches what the agent holds.
   const restriction = await restrictionPolicyFor(ctx.data.repos, user, device);

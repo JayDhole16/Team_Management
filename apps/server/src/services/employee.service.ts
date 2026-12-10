@@ -1,7 +1,7 @@
 import type { Employee, EmployeeListQuery, EmployeePatchBody } from '@lk/shared';
 import type { Prisma } from '../generated/prisma/client';
 import { dateOnlyToDb, dbDateToString } from '../lib/clock';
-import { badRequest, notFound } from '../lib/errors';
+import { badRequest, conflict, notFound } from '../lib/errors';
 import type { Repos } from '../repositories';
 import type { EmployeeRow } from '../repositories/user.repository';
 import { signOutEverywhere } from './auth.service';
@@ -32,7 +32,11 @@ export async function getEmployee(ctx: ServiceContext, id: string): Promise<Empl
   return toEmployee(row, managed(row));
 }
 
-/** Owner edits job role, device mode, idle interval and joining date. Changes are audited. */
+/**
+ * Owner edits job role, device mode, work type, idle interval and joining date. Changes are
+ * audited. The work type (Phase 15) changes only while no session is open, so a session never
+ * runs under two rules; becoming a field worker signs their desktop agents out.
+ */
 export async function updateEmployee(
   ctx: ServiceContext,
   ownerId: string,
@@ -57,6 +61,24 @@ export async function updateEmployee(
       data.deviceMode = patch.deviceMode;
       changes.deviceMode = { from: before.deviceMode, to: patch.deviceMode };
     }
+    let agentsSignedOut = 0;
+    if (patch.workType !== undefined && patch.workType !== before.workType) {
+      // Same lock as Start day, End day, check-in and "Working on": they re-read the work type
+      // under it, so none of them in flight acts on the old one.
+      await repos.sessions.lockUser(id);
+      if (await repos.sessions.findOpen(id)) {
+        throw conflict(
+          'They are working now. Change the work type after they take a break or end the day.',
+          'EMPLOYEE_WORKING',
+        );
+      }
+      data.workType = patch.workType;
+      changes.workType = { from: before.workType, to: patch.workType };
+      // Field workers have no desktop agent.
+      if (patch.workType === 'FIELD')
+        agentsSignedOut = await repos.devices.revokeAllForUser(id, now);
+      if (before.workType === 'FREELANCER') await repos.taskTime.closeOpenForUser(id, now);
+    }
     if (patch.idleIntervalMin !== undefined && patch.idleIntervalMin !== before.idleIntervalMin) {
       data.idleIntervalMin = patch.idleIntervalMin;
       changes.idleIntervalMin = { from: before.idleIntervalMin, to: patch.idleIntervalMin };
@@ -74,7 +96,7 @@ export async function updateEmployee(
       action: 'employee.updated',
       entity: 'user',
       entityId: id,
-      meta: { changes },
+      meta: { changes, ...(agentsSignedOut > 0 ? { agentsSignedOut } : {}) },
       at: now,
     });
     return toEmployee(updated, managed(before));

@@ -6,6 +6,7 @@ import {
   IdSchema,
   UserRoleSchema,
   UserStatusSchema,
+  WorkTypeSchema,
 } from './common';
 import { PasswordSchema } from './password';
 
@@ -25,6 +26,8 @@ export const MeSchema = z.object({
   status: UserStatusSchema,
   jobRoleId: IdSchema.nullable(),
   deviceMode: DeviceModeSchema.nullable(),
+  /** Phase 15: the owner's choice; decides what My Day shows. */
+  workType: WorkTypeSchema,
   idleIntervalMin: z.number().int(),
   faceEnrolled: z.boolean(),
 });

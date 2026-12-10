@@ -1,4 +1,4 @@
-import { HeartbeatBatchBodySchema } from '@lk/shared';
+import { EndDayBodySchema, HeartbeatBatchBodySchema, SessionStartBodySchema } from '@lk/shared';
 import type { FastifyInstance } from 'fastify';
 import { currentUser } from '../plugins/auth';
 import type { ServiceContext } from '../services/context';
@@ -15,9 +15,12 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: ServiceContext)
   // desktop agent its device token (same session either way).
   const employee = { config: { auth: ['EMPLOYEE'] as const, device: true } };
 
+  // A field worker's page sends the location with Start day and End day (Phase 15); the agent
+  // and everyone else send no body.
   app.post('/api/v1/sessions/start', employee, async (request) => {
+    const body = SessionStartBodySchema.parse(request.body ?? {});
     return {
-      data: await startSession(ctx, currentUser(request).id, request.authDevice?.id ?? null),
+      data: await startSession(ctx, currentUser(request), request.authDevice?.id ?? null, body),
     };
   });
 
@@ -27,7 +30,8 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: ServiceContext)
 
   // "End day": stop work and mark today finished (the employee can start again later).
   app.post('/api/v1/sessions/end-day', employee, async (request) => {
-    return { data: await endDay(ctx, currentUser(request).id) };
+    const body = EndDayBodySchema.parse(request.body ?? {});
+    return { data: await endDay(ctx, currentUser(request), body) };
   });
 
   app.get('/api/v1/sessions/current', employee, async (request) => {

@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { DateOnlySchema, DeviceModeSchema, IdSchema, UserStatusSchema } from './common';
+import {
+  DateOnlySchema,
+  DeviceModeSchema,
+  IdSchema,
+  UserStatusSchema,
+  WorkTypeSchema,
+} from './common';
 
 export const IDLE_INTERVAL_MIN = 5;
 export const IDLE_INTERVAL_MAX = 120;
@@ -17,6 +23,8 @@ export const EmployeeSchema = z.object({
   status: UserStatusSchema,
   jobRoleId: IdSchema.nullable(),
   deviceMode: DeviceModeSchema.nullable(),
+  /** Phase 15 (owner-only setting). */
+  workType: WorkTypeSchema,
   idleIntervalMin: z.number().int(),
   faceEnrolled: z.boolean(),
   faceModelVersion: z.string().nullable(),
@@ -47,6 +55,8 @@ export const EmployeePatchBodySchema = z
   .object({
     jobRoleId: IdSchema.nullable().optional(),
     deviceMode: DeviceModeSchema.optional(),
+    /** Phase 15. Refused (409 EMPLOYEE_WORKING) while the employee has a session open. */
+    workType: WorkTypeSchema.optional(),
     idleIntervalMin: z.number().int().min(IDLE_INTERVAL_MIN).max(IDLE_INTERVAL_MAX).optional(),
     joiningDate: DateOnlySchema.optional(),
   })

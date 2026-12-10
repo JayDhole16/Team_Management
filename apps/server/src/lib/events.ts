@@ -1,5 +1,12 @@
 import { EventEmitter } from 'node:events';
-import type { Alert, DeviceMode, LiveStatus, SecurityAlertKind, TaskStatus } from '@lk/shared';
+import type {
+  Alert,
+  DeviceMode,
+  LiveStatus,
+  SecurityAlertKind,
+  TaskStatus,
+  WorkType,
+} from '@lk/shared';
 
 /**
  * In-process events. `realtime/socket.ts` forwards the owner/employee ones over Socket.IO
@@ -13,6 +20,7 @@ export interface AppEvents {
     phone: string;
     jobRoleId: string;
     deviceMode: DeviceMode;
+    workType: WorkType;
     at: string;
   };
   /** Raised by the code, login and registration services. Stored as an alert, then

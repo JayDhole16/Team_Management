@@ -10,6 +10,7 @@ import {
   type Employee,
   type EmployeePatchBody,
   type JobRole,
+  type WorkType,
 } from '@lk/shared';
 import { buildEmployeePatch } from './employeePatch';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,6 +26,8 @@ import {
   updateEmployee,
 } from '../../api/employees';
 import { listAlerts } from '../../api/alerts';
+import { serverNow } from '../../api/clock';
+import { getFieldVisits } from '../../api/field';
 import { listDepartments, setSubAdminDepartments } from '../../api/departments';
 import { listJobRoles } from '../../api/jobRoles';
 import { AlertCard, useLive } from '../../components/AlertViews';
@@ -32,7 +35,7 @@ import { ALERTS_KEY } from '../../realtime/effects';
 import { listTasks } from '../../api/tasks';
 import { listUpdates } from '../../api/updates';
 import { InboxLink, RecentUpdates } from '../../components/UpdateViews';
-import { TaskStatusBadge } from '../../components/TaskViews';
+import { TaskPriceTime, TaskStatusBadge } from '../../components/TaskViews';
 import { sortTasks } from '../../lib/tasks';
 import { CodePanel } from '../../components/CodePanel';
 import { UserHoursCard } from '../../components/HoursViews';
@@ -48,8 +51,8 @@ import {
   Spinner,
 } from '../../components/ui';
 import { departmentNameOf, sameIds, subAdminChoices, toggleId } from '../../lib/departments';
-import { DEVICE_MODE_LABEL, roleLabel } from '../../lib/labels';
-import { formatDateTime, formatDay } from '../../lib/time';
+import { DEVICE_MODE_LABEL, roleLabel, WORK_TYPE_HELP, WORK_TYPE_LABEL } from '../../lib/labels';
+import { formatDateTime, formatDay, formatMonth, istMonth } from '../../lib/time';
 import { NoDepartmentsNotice } from './DepartmentsPage';
 import { StatusBadge } from './EmployeesPage';
 
@@ -75,6 +78,7 @@ export function EmployeeDetailPage() {
       <PageHeader title={emp.name} actions={<StatusBadge status={emp.status} live={live} />} />
       <Profile emp={emp} roles={roles.data} departments={departments.data} />
       <UserHoursCard userId={emp.id} />
+      {emp.workType === 'FIELD' && <FieldVisitsCard userId={emp.id} />}
       <Tasks userId={emp.id} />
       <Updates userId={emp.id} />
       <IdleEvents userId={emp.id} />
@@ -112,8 +116,17 @@ function Profile({
     ],
     ['Job role', roleLabel(roles, emp.jobRoleId)],
     ['Department', departmentNameOf(emp.jobRoleId, roles, departments)],
-    ['Device type', emp.deviceMode ? DEVICE_MODE_LABEL[emp.deviceMode] : '—'],
-    ['Idle check', `every ${emp.idleIntervalMin} min`],
+    ['Work type', WORK_TYPE_LABEL[emp.workType]],
+    // A field worker has no desktop agent: no device and no idle checks.
+    ...(emp.workType === 'FIELD'
+      ? ([
+          ['Device type', 'None (the website on their phone)'],
+          ['Idle check', 'None (field worker)'],
+        ] as [string, string][])
+      : ([
+          ['Device type', emp.deviceMode ? DEVICE_MODE_LABEL[emp.deviceMode] : '—'],
+          ['Idle check', `every ${emp.idleIntervalMin} min`],
+        ] as [string, string][])),
     ['Joined', formatDay(emp.joiningDate)],
     ['Face scan', faceScanText(emp)],
   ];
@@ -131,6 +144,38 @@ function Profile({
           ))}
         </dl>
       </div>
+    </Card>
+  );
+}
+
+/** A field worker's visits this month, with the link to the full Field visits page. */
+function FieldVisitsCard({ userId }: { userId: string }) {
+  const month = istMonth(serverNow());
+  const visits = useQuery({
+    queryKey: ['field-visits', userId, month],
+    queryFn: () => getFieldVisits({ userId, month }),
+  });
+  const checkIns =
+    visits.data?.days.reduce(
+      (n, day) => n + day.points.filter((p) => p.kind === 'CHECK_IN').length,
+      0,
+    ) ?? 0;
+  return (
+    <Card className="space-y-2">
+      <h2 className="font-semibold">Field visits</h2>
+      <ErrorBox error={visits.error} />
+      {visits.data && (
+        <p className="text-sm text-gray-800">
+          {formatMonth(month)}: {visits.data.days.length} days, {checkIns} check-ins,{' '}
+          {visits.data.totalKm.toFixed(1)} km (straight line).
+        </p>
+      )}
+      <Link
+        to={`/owner/field-visits?employeeId=${encodeURIComponent(userId)}&month=${month}`}
+        className="inline-flex min-h-11 items-center text-sm font-medium text-blue-800 underline"
+      >
+        Open Field visits
+      </Link>
     </Card>
   );
 }
@@ -322,12 +367,14 @@ function Tasks({ userId }: { userId: string }) {
         <ul className="divide-y divide-gray-100">
           {sortTasks(tasks.data).map((task) => (
             <li key={task.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <span className="min-w-0 break-words">
+              <div className="min-w-0 break-words">
                 <span className="block text-sm font-medium">{task.title}</span>
                 <span className="block text-xs text-gray-600">
                   {task.project?.title ?? 'Direct task'}
                 </span>
-              </span>
+                {/* Phase 15: the price (owner only) and the hours of a freelancer's task. */}
+                <TaskPriceTime price={task.price} trackedMs={task.trackedMs} />
+              </div>
               <TaskStatusBadge status={task.status} />
             </li>
           ))}
@@ -361,6 +408,7 @@ function Updates({ userId }: { userId: string }) {
 function Settings({ emp, roles }: { emp: Employee; roles: JobRole[] }) {
   const queryClient = useQueryClient();
   const [jobRoleId, setJobRoleId] = useState(emp.jobRoleId ?? '');
+  const [workType, setWorkType] = useState<WorkType>(emp.workType);
   const [deviceMode, setDeviceMode] = useState<DeviceMode | ''>(emp.deviceMode ?? '');
   const [idle, setIdle] = useState(String(emp.idleIntervalMin));
   const [joiningDate, setJoiningDate] = useState(emp.joiningDate);
@@ -378,7 +426,7 @@ function Settings({ emp, roles }: { emp: Employee; roles: JobRole[] }) {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const result = buildEmployeePatch(emp, { jobRoleId, deviceMode, idle, joiningDate });
+    const result = buildEmployeePatch(emp, { jobRoleId, workType, deviceMode, idle, joiningDate });
     if (!result.ok) {
       setIdleError(result.idleError);
       return;
@@ -386,6 +434,14 @@ function Settings({ emp, roles }: { emp: Employee; roles: JobRole[] }) {
     setIdleError(undefined);
     if (Object.keys(result.body).length === 0) {
       setNoChanges(true);
+      return;
+    }
+    if (
+      result.body.workType === 'FIELD' &&
+      !window.confirm(
+        `Make ${emp.name} a field worker? Their desktop agent signs out now and they work from the website on their phone. Their location is saved at Start day, check-ins and End day.`,
+      )
+    ) {
       return;
     }
     if (
@@ -425,17 +481,35 @@ function Settings({ emp, roles }: { emp: Employee; roles: JobRole[] }) {
           ))}
         </SelectField>
         <SelectField
-          label="Device type"
-          value={deviceMode}
-          onChange={(e) => edited(setDeviceMode)(e.target.value as DeviceMode)}
-          hint="A Company MacBook is restricted once an admin has set it up. Own laptops follow the Own laptops switch on Access rules (On unless you turn it off)."
+          label="Work type"
+          value={workType}
+          onChange={(e) => edited(setWorkType)(e.target.value as WorkType)}
+          hint={`${WORK_TYPE_HELP[workType]} You can change it while they are not working.`}
         >
-          {(Object.keys(DEVICE_MODE_LABEL) as DeviceMode[]).map((mode) => (
-            <option key={mode} value={mode}>
-              {DEVICE_MODE_LABEL[mode]}
+          {(Object.keys(WORK_TYPE_LABEL) as WorkType[]).map((type) => (
+            <option key={type} value={type}>
+              {WORK_TYPE_LABEL[type]}
             </option>
           ))}
         </SelectField>
+        {workType !== 'FIELD' && (
+          <SelectField
+            label="Device type"
+            value={deviceMode}
+            onChange={(e) => edited(setDeviceMode)(e.target.value as DeviceMode)}
+            hint={
+              workType === 'FREELANCER'
+                ? 'Nothing is blocked for a freelancer on either device type.'
+                : 'A Company MacBook is restricted once an admin has set it up. Own laptops follow the Own laptops switch on Access rules (On unless you turn it off).'
+            }
+          >
+            {(Object.keys(DEVICE_MODE_LABEL) as DeviceMode[]).map((mode) => (
+              <option key={mode} value={mode}>
+                {DEVICE_MODE_LABEL[mode]}
+              </option>
+            ))}
+          </SelectField>
+        )}
         <Field
           label="Idle check every (minutes)"
           type="number"

@@ -6,7 +6,16 @@ import { fetchTodayHours } from '../../api/reports';
 import { endDay, startSession, stopSession } from '../../api/sessions';
 import { useAuth, useUser } from '../../auth/AuthProvider';
 import { authSession } from '../../auth/session';
+import {
+  FieldConsentCard,
+  FieldDayCard,
+  LocatingNotice,
+  MY_FIELD_DAY_KEY,
+  useLocationReader,
+  useMyConsent,
+} from '../../components/FieldDayCard';
 import { Stat } from '../../components/HoursViews';
+import { WORKING_ON_KEY, WorkingOnCard } from '../../components/WorkingOnCard';
 import {
   Badge,
   Button,
@@ -38,6 +47,10 @@ const DAY_BADGE: Record<DayStatus, { label: string; tone: Tone }> = {
  * 2026-10-21: nothing starts by itself at login). The timer is derived from the server's
  * `countedFrom` and `serverTime`; a page reload shows the same time. Time counts only while the
  * desktop agent runs (decided 2026-12-08): until it joins, the timer stays at zero.
+ *
+ * Phase 15: a field worker has no desktop agent (hours count from Start day); the page reads the
+ * location only when they press Start day, Start work again or End day, and shows check-ins. A
+ * freelancer picks the task they are working on.
  */
 export function MyDayPage() {
   const user = useUser();
@@ -50,6 +63,11 @@ export function MyDayPage() {
     refetchOnWindowFocus: true,
   });
   const now = useNow();
+  const isField = user.workType === 'FIELD';
+  const isFreelancer = user.workType === 'FREELANCER';
+  const consent = useMyConsent(isField);
+  const consentNeeded = isField && consent.data?.accepted === false;
+  const reader = useLocationReader();
 
   const [confirm, setConfirm] = useState<'end' | 'restart' | null>(null);
   const afterChange = async () => {
@@ -57,6 +75,8 @@ export function MyDayPage() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: MY_TODAY_KEY }),
       queryClient.invalidateQueries({ queryKey: ['my-hours'] }),
+      queryClient.invalidateQueries({ queryKey: MY_FIELD_DAY_KEY }),
+      queryClient.invalidateQueries({ queryKey: WORKING_ON_KEY }),
     ]);
   };
   const stop = useMutation({
@@ -68,7 +88,9 @@ export function MyDayPage() {
     },
   });
   const resume = useMutation({
-    mutationFn: startSession,
+    // `atDayStart`: Start day or Start work again (a field worker's location is saved), not Resume.
+    mutationFn: async (atDayStart: boolean) =>
+      startSession(isField && atDayStart ? { location: await reader.read() } : undefined),
     onSuccess: async () => {
       stop.reset();
       end.reset();
@@ -77,7 +99,7 @@ export function MyDayPage() {
     },
   });
   const end = useMutation({
-    mutationFn: endDay,
+    mutationFn: async () => endDay(isField ? { location: await reader.read() } : undefined),
     onSuccess: async () => {
       stop.reset();
       resume.reset();
@@ -114,10 +136,12 @@ export function MyDayPage() {
       {today.isError && (
         <Notice tone="amber">Could not refresh your hours. Retrying automatically.</Notice>
       )}
+      {consentNeeded && dayStatus !== 'WORKING' && <FieldConsentCard />}
       <Card className="text-center">
         <div className="mb-2 flex flex-wrap justify-center gap-2">
           <Badge tone={badge.tone}>{badge.label}</Badge>
           {working &&
+            !isField &&
             (agentOk ? (
               <Badge tone="green">Agent running</Badge>
             ) : (
@@ -155,8 +179,12 @@ export function MyDayPage() {
         )}
         <ErrorBox error={stop.error ?? resume.error ?? end.error} />
         <div className="mx-auto mt-3 flex max-w-xs flex-col gap-2">
-          {dayStatus === 'NOT_STARTED' && (
-            <Button className="w-full" loading={resume.isPending} onClick={() => resume.mutate()}>
+          {dayStatus === 'NOT_STARTED' && !consentNeeded && (
+            <Button
+              className="w-full"
+              loading={resume.isPending}
+              onClick={() => resume.mutate(true)}
+            >
               Start day
             </Button>
           )}
@@ -170,8 +198,12 @@ export function MyDayPage() {
               Stop session (break)
             </Button>
           )}
-          {dayStatus === 'PAUSED' && (
-            <Button className="w-full" loading={resume.isPending} onClick={() => resume.mutate()}>
+          {dayStatus === 'PAUSED' && !consentNeeded && (
+            <Button
+              className="w-full"
+              loading={resume.isPending}
+              onClick={() => resume.mutate(false)}
+            >
               Resume
             </Button>
           )}
@@ -180,13 +212,18 @@ export function MyDayPage() {
               End day
             </Button>
           )}
-          {dayStatus === 'ENDED' && (
+          {dayStatus === 'ENDED' && !consentNeeded && (
             <Button variant="secondary" className="w-full" onClick={() => setConfirm('restart')}>
               Start work again
             </Button>
           )}
         </div>
-        {working && totals.waitingForAgent && (
+        {isField && (
+          <div className="mt-3">
+            <LocatingNotice locating={reader.locating} problem={reader.problem} />
+          </div>
+        )}
+        {working && !isField && totals.waitingForAgent && (
           <div className="mt-3" data-testid="waiting-for-agent">
             <Notice tone="amber">
               Your time is not counted yet. Open Leaders Key Agent on your computer: your time
@@ -194,7 +231,7 @@ export function MyDayPage() {
             </Notice>
           </div>
         )}
-        {working && !totals.waitingForAgent && !agentOk && (
+        {working && !isField && !totals.waitingForAgent && !agentOk && (
           <p className="mt-3 text-xs text-gray-600">
             The desktop agent is not running on your computer. Start Leaders Key Agent: time without
             it is not counted.
@@ -206,6 +243,7 @@ export function MyDayPage() {
           <p className="text-sm text-gray-700">
             You worked {formatHours(totals.todaySec)} today. Work stops now. If you need to, you can
             start again later today.
+            {isField && ' Your location is saved now.'}
           </p>
           <ErrorBox error={end.error} />
           <div className="flex flex-col gap-2 sm:flex-row-reverse">
@@ -226,10 +264,11 @@ export function MyDayPage() {
         <div className="space-y-4">
           <p className="text-sm text-gray-700">
             You already ended your day. Your hours start counting again from now.
+            {isField && ' Your location is saved now.'}
           </p>
           <ErrorBox error={resume.error} />
           <div className="flex flex-col gap-2 sm:flex-row-reverse">
-            <Button loading={resume.isPending} onClick={() => resume.mutate()}>
+            <Button loading={resume.isPending} onClick={() => resume.mutate(true)}>
               Start work again
             </Button>
             <Button variant="secondary" onClick={() => setConfirm(null)}>
@@ -238,6 +277,8 @@ export function MyDayPage() {
           </div>
         </div>
       </Modal>
+      {isField && <FieldDayCard canCheckIn={dayStatus === 'WORKING' || dayStatus === 'PAUSED'} />}
+      {isFreelancer && <WorkingOnCard />}
       <dl className="grid grid-cols-2 gap-3">
         <Stat label="Today" value={formatHours(totals.todaySec)} />
         <Stat label="This month" value={formatHours(totals.monthSec)} />

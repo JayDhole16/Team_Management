@@ -15,6 +15,7 @@ import {
 } from '../lib/liveStatus';
 import { elapsedSec, serverNowFrom } from '../lib/timer';
 import { formatClock, formatHours, formatTime } from '../lib/time';
+import { WORK_TYPE_BADGE } from '../lib/labels';
 import { useRealtimeConnected } from '../realtime/RealtimeProvider';
 import { Badge, ErrorBox, Notice, Spinner } from './ui';
 
@@ -111,7 +112,10 @@ function LiveCard({
           <p className="font-semibold break-words text-gray-900">{e.name}</p>
           <p className="text-sm text-gray-600">{e.jobRole ?? 'No role'}</p>
         </div>
-        <Badge tone={status.tone}>{status.label}</Badge>
+        <div className="flex flex-wrap justify-end gap-1">
+          {WORK_TYPE_BADGE[e.workType] && <Badge tone="grey">{WORK_TYPE_BADGE[e.workType]}</Badge>}
+          <Badge tone={status.tone}>{status.label}</Badge>
+        </div>
       </div>
       {missing && (
         <p className="mt-2 text-sm font-medium text-red-800">
@@ -129,8 +133,13 @@ function LiveCard({
         </dd>
         <dt className="text-gray-600">Today</dt>
         <dd className="text-gray-900">{formatHours(e.todaySec + (counting(e) ? grown : 0))}</dd>
-        <dt className="text-gray-600">Last seen</dt>
-        <dd className="text-gray-900">{lastSeenText(e.lastSeenAt, now)}</dd>
+        {/* A field worker has no desktop agent to be "seen" by. */}
+        {e.workType !== 'FIELD' && (
+          <>
+            <dt className="text-gray-600">Last seen</dt>
+            <dd className="text-gray-900">{lastSeenText(e.lastSeenAt, now)}</dd>
+          </>
+        )}
         {e.lastIdle && (
           <>
             <dt className="text-gray-600">Last idle</dt>

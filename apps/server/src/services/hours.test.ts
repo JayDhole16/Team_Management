@@ -7,10 +7,13 @@ import {
   istMonthString,
   monthTotals,
   sessionMs,
+  taskEntryMs,
+  taskTrackedMs,
   todayTotals,
   type HeartbeatPoint,
   type HoursInput,
   type SessionSpan,
+  type TaskTimeSpan,
 } from './hours';
 
 const H = 3600;
@@ -263,5 +266,85 @@ describe('time counts only while the desktop agent runs (2026-12-08)', () => {
   it('a session the agent ran from the start has no flag', () => {
     const i = input({ sessions: [session('a', '2026-10-20T04:00:00Z', '2026-10-20T06:00:00Z')] });
     expect(day('2026-10-20', i)).toMatchObject({ workedSec: 2 * H, flags: [] });
+  });
+});
+
+describe('taskTrackedMs (Phase 15: the hours per task of a freelancer)', () => {
+  const MIN = 60_000;
+  const now = d('2026-12-10T10:00:00Z');
+  /** A "Working on" entry inside a session (times are minutes after 08:00 UTC). */
+  function entry(
+    taskId: string,
+    from: number,
+    to: number | null,
+    s: { from: number; to: number | null; countedFrom?: number | null },
+  ): TaskTimeSpan {
+    const at = (m: number) => new Date(d('2026-12-10T08:00:00Z').getTime() + m * MIN);
+    return {
+      taskId,
+      startedAt: at(from),
+      endedAt: to === null ? null : at(to),
+      session: {
+        startedAt: at(s.from),
+        endedAt: s.to === null ? null : at(s.to),
+        countedFrom:
+          s.countedFrom === undefined
+            ? at(s.from)
+            : s.countedFrom === null
+              ? null
+              : at(s.countedFrom),
+      },
+    };
+  }
+
+  it('counts a closed entry inside a counted session', () => {
+    expect(taskEntryMs(entry('t', 10, 40, { from: 0, to: 60 }), now)).toBe(30 * MIN);
+  });
+
+  it('counts nothing while the session is not counted (started on the web, no agent yet)', () => {
+    expect(taskEntryMs(entry('t', 10, 40, { from: 0, to: 60, countedFrom: null }), now)).toBe(0);
+  });
+
+  it('counts only from when the session started counting', () => {
+    expect(taskEntryMs(entry('t', 10, 40, { from: 0, to: 60, countedFrom: 25 }), now)).toBe(
+      15 * MIN,
+    );
+  });
+
+  it('counts nothing for an entry that ended before the session counted', () => {
+    expect(taskEntryMs(entry('t', 10, 20, { from: 0, to: 60, countedFrom: 30 }), now)).toBe(0);
+  });
+
+  it('ends an open entry with its session (a break, End day or the automatic close)', () => {
+    expect(taskEntryMs(entry('t', 10, null, { from: 0, to: 45 }), now)).toBe(35 * MIN);
+  });
+
+  it('caps a stored end that is later than the session end', () => {
+    expect(taskEntryMs(entry('t', 10, 90, { from: 0, to: 45 }), now)).toBe(35 * MIN);
+  });
+
+  it('counts an open entry in an open session up to now', () => {
+    // now is 10:00 UTC, 120 minutes after 08:00.
+    expect(taskEntryMs(entry('t', 100, null, { from: 0, to: null }), now)).toBe(20 * MIN);
+  });
+
+  it('never counts past now (an entry or session dated ahead)', () => {
+    expect(taskEntryMs(entry('t', 110, 200, { from: 0, to: 300 }), now)).toBe(10 * MIN);
+  });
+
+  it('adds up several entries of the same task and leaves out tasks without time', () => {
+    const totals = taskTrackedMs(
+      [
+        entry('a', 0, 20, { from: 0, to: 60 }),
+        entry('b', 20, 30, { from: 0, to: 60 }),
+        entry('a', 30, 60, { from: 0, to: 60 }),
+        entry('a', 70, 80, { from: 65, to: 100 }),
+        entry('c', 5, 10, { from: 0, to: 60, countedFrom: null }),
+      ],
+      now,
+    );
+    expect(totals.get('a')).toBe(60 * MIN);
+    expect(totals.get('b')).toBe(10 * MIN);
+    expect(totals.has('c')).toBe(false);
   });
 });

@@ -126,6 +126,9 @@ export function reconnectKeys(role: 'OWNER' | 'EMPLOYEE'): string[] {
         'my-tasks',
         'my-today',
         'my-hours',
+        // Phase 15: a freelancer's "Working on" and a field worker's points today.
+        'working-on',
+        'my-field-day',
         'completion',
         'team-access',
         'team-live',
@@ -143,7 +146,8 @@ export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
   switch (e.event) {
     case 'task:assigned':
       return {
-        invalidate: ['my-tasks', 'completion'],
+        // Phase 15: a freelancer's "Working on" choices change too.
+        invalidate: ['my-tasks', 'working-on', 'completion'],
         toast: {
           title: 'New task assigned',
           // The owner or (Phase 14) a sub-admin may have sent it.
@@ -155,8 +159,9 @@ export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
         beep: false,
       };
     case 'session:changed':
-      // Started or stopped in another tab or the desktop agent: refresh the timer at once.
-      return none('my-today', 'my-hours');
+      // Started or stopped in another tab or the desktop agent: refresh the timer at once, and
+      // (Phase 15) "Working on", which a break or End day clears, and a field worker's points.
+      return none('my-today', 'my-hours', 'working-on', 'my-field-day');
     // Phase 13: sub-admins only.
     case 'team:access-changed':
       // The owner granted or removed departments (or, Phase 14, gave or took back a project):
@@ -205,6 +210,6 @@ export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
     // Phase 14, sub-admins only: tasks were sent or changed status somewhere.
     // Phase 14: a task they do, send or run changed (an edit by the owner reaches My tasks).
     case 'task:changed':
-      return none('my-tasks', 'tasks', 'projects', 'project', 'completion');
+      return none('my-tasks', 'working-on', 'tasks', 'projects', 'project', 'completion');
   }
 }

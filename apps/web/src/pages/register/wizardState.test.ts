@@ -27,6 +27,7 @@ const claim: ClaimResponse = {
   registrationToken: 'reg-token',
   expiresAt: '2026-10-18T10:30:00.000Z',
   deviceMode: 'PERSONAL',
+  workType: 'OFFICE',
   presetJobRoleId: null,
   jobRoles: [{ id: ROLE, key: 'video_editor', label: 'Video editor', departmentId: null }],
   faceEnrollmentRequired: false,
@@ -58,9 +59,10 @@ describe('wizardReducer', () => {
     expect(run({ type: 'claimed', claim }).step).toBe('details');
     expect(run({ type: 'claimed', claim }, { type: 'details', details }).step).toBe('consent');
     expect(atFace().step).toBe('face');
-    expect(wizardReducer(atFace(), { type: 'registered', deviceMode: 'PERSONAL' }).step).toBe(
-      'done',
-    );
+    expect(
+      wizardReducer(atFace(), { type: 'registered', deviceMode: 'PERSONAL', workType: 'OFFICE' })
+        .step,
+    ).toBe('done');
   });
 
   it('pre-fills and keeps the role the owner preset', () => {
@@ -75,12 +77,17 @@ describe('wizardReducer', () => {
   });
 
   it('forgets the password and token once registered', () => {
-    const done = wizardReducer(atFace(), { type: 'registered', deviceMode: 'COMPANY_MACBOOK' });
+    const done = wizardReducer(atFace(), {
+      type: 'registered',
+      deviceMode: 'COMPANY_MACBOOK',
+      workType: 'FREELANCER',
+    });
     expect(done.details.password).toBe('');
     expect(done.details.passwordConfirm).toBe('');
     expect(done.claim).toBeNull();
     expect(JSON.stringify(done)).not.toContain(details.password);
     expect(done.registeredDeviceMode).toBe('COMPANY_MACBOOK');
+    expect(done.registeredWorkType).toBe('FREELANCER');
   });
 
   it('EMAIL_TAKEN returns to the details step with the specific message', () => {
@@ -168,6 +175,13 @@ describe('validateDetails', () => {
     );
   });
 
+  it('asks a field worker for no device confirmation (no desktop agent)', () => {
+    const unconfirmed = { ...details, deviceConfirmed: false };
+    expect(validateDetails(unconfirmed, 'FIELD')).toEqual({});
+    expect(validateDetails(unconfirmed, 'FREELANCER')).toHaveProperty('deviceConfirmed');
+    expect(validateDetails(unconfirmed, 'OFFICE')).toHaveProperty('deviceConfirmed');
+  });
+
   it('password rules: mismatch, common, contains the email name', () => {
     expect(
       validateDetails({ ...details, passwordConfirm: 'other-password-1' }).passwordConfirm,
@@ -242,6 +256,7 @@ describe('face step', () => {
     const s = wizardReducer(wizardReducer(atFace(), { type: 'face_scanned', face }), {
       type: 'registered',
       deviceMode: 'PERSONAL',
+      workType: 'OFFICE',
     });
     expect(s.face).toBeNull();
   });

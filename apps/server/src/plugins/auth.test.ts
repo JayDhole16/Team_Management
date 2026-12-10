@@ -92,6 +92,8 @@ describe('RBAC on every route', () => {
         'PATCH /api/v1/allowlist/:id',
         'DELETE /api/v1/allowlist/:id',
         'GET /api/v1/blocked-attempts',
+        'GET /api/v1/field/visits',
+        'PUT /api/v1/tasks/:id/price',
       ]),
     );
   });
@@ -153,6 +155,30 @@ describe('RBAC on every route', () => {
     expect(roles('POST', '/api/v1/ai/translate-update')).toEqual(['OWNER']);
     // Every signed-in user; the service decides the scope.
     expect(roles('GET', '/api/v1/completion')).toEqual(['OWNER+EMPLOYEE']);
+  });
+
+  it('field workers and freelancers (Phase 15): coordinates and prices stay with the owner', () => {
+    const roles = (method: string, url: string) =>
+      h.app.routeAuthTable
+        .filter((r) => r.method === method && r.url === url)
+        .map((r) => (r.auth === 'public' ? 'public' : [...r.auth].join('+')));
+    expect(roles('GET', '/api/v1/field/visits')).toEqual(['OWNER']);
+    expect(roles('PUT', '/api/v1/tasks/:id/price')).toEqual(['OWNER']);
+    for (const [method, url] of [
+      ['POST', '/api/v1/field/check-in'],
+      ['GET', '/api/v1/field/today'],
+      ['GET', '/api/v1/me/consent'],
+      ['POST', '/api/v1/me/consent'],
+      ['GET', '/api/v1/me/working-on'],
+      ['PUT', '/api/v1/me/working-on'],
+    ] as const) {
+      expect(roles(method, url), `${method} ${url}`).toEqual(['EMPLOYEE']);
+    }
+    const device = (method: string, url: string) =>
+      h.app.routeAuthTable.some((r) => r.method === method && r.url === url && r.device);
+    // The agent picks "Working on"; check-ins are the website's only.
+    expect(device('PUT', '/api/v1/me/working-on')).toBe(true);
+    expect(device('POST', '/api/v1/field/check-in')).toBe(false);
   });
 
   it('an employee token gets 403 on EVERY owner-only and team route', async () => {
