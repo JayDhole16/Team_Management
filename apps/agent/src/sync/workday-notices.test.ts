@@ -20,6 +20,8 @@ function day(notices: WorkdayState['notices'], date = '2026-10-20'): WorkdayStat
     currentBreak: null,
     request: null,
     notices,
+    quitAnswerSec: 180,
+    quitBreaksOverAnswerSec: 300,
     serverTime: new Date(NOW).toISOString(),
   };
 }

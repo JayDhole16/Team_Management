@@ -244,6 +244,8 @@ describe('tray menu: breaks (Phase 16)', () => {
     currentBreak: null,
     request: null,
     notices: [],
+    quitAnswerSec: 180,
+    quitBreaksOverAnswerSec: 300,
     serverTime: '2026-10-20T06:15:00.000Z',
   };
   const request = (status: 'PENDING' | 'APPROVED') => ({
@@ -298,6 +300,7 @@ describe('tray menu: breaks (Phase 16)', () => {
           kind: 'LUNCH',
           startedAt: '2026-10-20T07:30:00.000Z',
           plannedEndAt: '2026-10-20T08:00:00.000Z',
+          awayReason: null,
         },
       },
     });

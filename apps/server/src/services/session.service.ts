@@ -10,7 +10,7 @@ import type {
   StopSessionBody,
   WorkSession,
 } from '@lk/shared';
-import type { Device, User } from '../generated/prisma/client';
+import type { Device, User, WorkBreak } from '../generated/prisma/client';
 import { istDateString } from '../lib/clock';
 import { conflict } from '../lib/errors';
 import { isUniqueViolation, type Repos } from '../repositories';
@@ -30,12 +30,17 @@ import { toWorkSession } from './mappers';
 import { loadToday } from './report.service';
 import { restrictionPolicyFor } from './restriction.service';
 import {
+  announceAwayBreak,
+  announceClosedSilentBreak,
   checkShortDayAtEnd,
   closeOpenBreak,
   expireOpenRequests,
   planBreak,
+  reconcileSilentBreaks,
+  startAwayBreak,
   startBreak,
   workdayState,
+  type BreakPlan,
 } from './workday.service';
 
 /** Heartbeats are kept 90 days (ARCHITECTURE section 4). */
@@ -57,8 +62,14 @@ export async function startSession(
 ): Promise<WorkSession> {
   // Quick answers from the signed-in user; startSessionTx decides again under the lock.
   if (body.location && user.workType !== 'FIELD') throw locationNotAllowed();
-  const { session, created } = await startSessionTx(ctx, user, deviceId, body.location);
+  const { session, created, closedBreak } = await startSessionTx(
+    ctx,
+    user,
+    deviceId,
+    body.location,
+  );
   const userId = user.id;
+  announceClosedSilentBreak(ctx, closedBreak);
   ctx.bus.emit('presence:changed', { userId });
   // Start is idempotent (the agent calls it at every sign-in): only a new session is news.
   if (created) ctx.bus.emit('session:changed', { userId, at: ctx.clock().toISOString() });
@@ -70,7 +81,7 @@ async function startSessionTx(
   user: User,
   deviceId: string | null,
   location: FieldLocation | undefined,
-): Promise<{ session: WorkSession; created: boolean }> {
+): Promise<{ session: WorkSession; created: boolean; closedBreak: WorkBreak | null }> {
   const now = ctx.clock();
   const userId = user.id;
   try {
@@ -82,10 +93,10 @@ async function startSessionTx(
       // A field worker has no desktop agent (a start that was in flight when they were switched).
       if (field && deviceId !== null) throw fieldWorkerNoAgent();
       const open = await repos.sessions.findOpen(userId);
-      if (open) return { session: toWorkSession(open), created: false };
+      if (open) return { session: toWorkSession(open), created: false, closedBreak: null };
       if (field && !(await hasLocationConsent(repos, userId))) throw consentRequired();
       // Phase 16: Resume or Start work again ends the running break.
-      await closeOpenBreak(repos, userId, now);
+      const closedBreak = await closeOpenBreak(repos, userId, now);
       const dayBefore = field ? await dayStatusIn(repos, userId, now) : null;
       const session = await repos.sessions.create({
         userId,
@@ -103,14 +114,14 @@ async function startSessionTx(
           at: now,
         });
       }
-      return { session: toWorkSession(session), created: true };
+      return { session: toWorkSession(session), created: true, closedBreak };
     });
   } catch (err) {
     // The lock serialises starts; the partial unique index is the last line of defence.
     if (!isUniqueViolation(err)) throw err;
     const open = await ctx.data.repos.sessions.findOpen(userId);
     if (!open) throw err;
-    return { session: toWorkSession(open), created: false };
+    return { session: toWorkSession(open), created: false, closedBreak: null };
   }
 }
 
@@ -132,11 +143,31 @@ export async function closeOpenSession(
 }
 
 /**
+ * Sign-out (web or desktop agent) ends the open session (LOGOUT). On a day with break rules the
+ * time away is a break (decided 2026-12-11; see `startAwayBreak`). Call inside a transaction;
+ * after the commit pass the plan to `announceAwayBreak`.
+ */
+export async function closeSessionAtSignOut(
+  ctx: ServiceContext,
+  repos: Repos,
+  userId: string,
+  now: Date,
+): Promise<{ closed: WorkSession | null; plan: BreakPlan | null }> {
+  const closed = await closeOpenSession(repos, userId, now, 'LOGOUT');
+  if (!closed) return { closed, plan: null };
+  const at = new Date(closed.endedAt ?? now);
+  const plan = await startAwayBreak(repos, userId, at, 'SIGN_OUT', ctx.env.WORKDAY_TEST_SCALE);
+  return { closed, plan };
+}
+
+/**
  * "Stop session" (break). Idempotent: returns null when nothing was open.
  *
  * Phase 16: on a day with break rules the Stop starts the chosen break (Lunch, Tea, or the extra
  * break the owner approved); without a choice (an older desktop agent) a plain break while a
  * choice still fits. 409 when the choice is not available (see `planBreak`); nothing changes then.
+ * AWAY (the agent's quit or sign-out question, 2026-12-11) is never refused; with the breaks
+ * over the owner is told.
  */
 export async function stopSession(
   ctx: ServiceContext,
@@ -145,16 +176,24 @@ export async function stopSession(
 ): Promise<WorkSession | null> {
   const now = ctx.clock();
   const userId = user.id;
-  const closed = await ctx.data.transaction(async (repos) => {
+  const { closed, plan } = await ctx.data.transaction(async (repos) => {
     await repos.sessions.lockUser(userId);
-    if (!(await repos.sessions.findOpen(userId))) return null;
-    const plan = await planBreak(repos, user, body.breakKind, now, ctx.env.WORKDAY_TEST_SCALE);
+    if (!(await repos.sessions.findOpen(userId))) return { closed: null, plan: null };
+    const plan = await planBreak(
+      repos,
+      user,
+      body.breakKind,
+      now,
+      ctx.env.WORKDAY_TEST_SCALE,
+      body.awayReason ?? 'QUIT',
+    );
     const session = await closeOpenSession(repos, userId, now, 'MANUAL_STOP');
     if (session && plan) await startBreak(repos, userId, plan, new Date(session.endedAt ?? now));
-    return session;
+    return { closed: session, plan: session ? plan : null };
   });
   ctx.bus.emit('presence:changed', { userId });
   if (closed) ctx.bus.emit('session:changed', { userId, at: now.toISOString() });
+  announceAwayBreak(ctx, userId, plan, now);
   return closed;
 }
 
@@ -175,6 +214,7 @@ export async function endDay(
   // The day state is read under the lock, so a double click (or the web and the agent at once)
   // ends the day, and stores a field worker's END point, only once.
   let requestsExpired = 0;
+  let closedBreak: WorkBreak | null = null;
   const ended = await ctx.data.transaction(async (repos) => {
     await repos.sessions.lockUser(userId);
     const field = (await lockedWorkType(repos, user)) === 'FIELD';
@@ -188,7 +228,7 @@ export async function endDay(
     const closed = await closeOpenSession(repos, userId, now, 'END_OF_DAY');
     await repos.dayEnds.record(userId, istDateString(now), now);
     // Phase 16: the break ends, and a waiting or approved extra break expires.
-    await closeOpenBreak(repos, userId, now);
+    closedBreak = await closeOpenBreak(repos, userId, now);
     requestsExpired = await expireOpenRequests(repos, { userId }, now);
     if (field) {
       // Without their location consent no coordinates are kept (the point says NOT_SENT).
@@ -204,6 +244,7 @@ export async function endDay(
     return true;
   });
   if (!ended) return (await loadToday(ctx, userId, now)).day;
+  announceClosedSilentBreak(ctx, closedBreak);
   // Phase 16: under 8 counted hours tells the owner (once a day).
   if (requestsExpired > 0) ctx.bus.emit('alert:acked', { at: now.toISOString() });
   // In the background: the day is already ended, so a failure here must not turn it into a 500.
@@ -234,40 +275,54 @@ export async function recordHeartbeats(
   // Same inputs as GET /agent/config, so the fingerprint matches what the agent holds.
   const restriction = await restrictionPolicyFor(ctx.data.repos, user, device);
   const autocloseSec = ctx.env.SESSION_AUTOCLOSE_AFTER_SEC;
-  const { result, openBefore, countingStarted } = await ctx.data.transaction(async (repos) => {
-    await repos.sessions.lockUser(userId);
-    const openBefore = (await repos.sessions.findOpen(userId))?.id ?? null;
-    const since = new Date(now.getTime() - HEARTBEAT_MAX_AGE_MS - autocloseSec * 1000);
-    const sessions = await repos.sessions.listForMerge(userId, since);
-    const plan = planHeartbeatMerge({
-      sessions,
-      heartbeats: body.heartbeats.map((hb) => ({ at: new Date(hb.at), state: hb.state })),
-      now,
-      autocloseSec,
-    });
+  const { result, openBefore, countingStarted, alertsClosed } = await ctx.data.transaction(
+    async (repos) => {
+      await repos.sessions.lockUser(userId);
+      const openBefore = (await repos.sessions.findOpen(userId))?.id ?? null;
+      const since = new Date(now.getTime() - HEARTBEAT_MAX_AGE_MS - autocloseSec * 1000);
+      const sessions = await repos.sessions.listForMerge(userId, since);
+      const plan = planHeartbeatMerge({
+        sessions,
+        heartbeats: body.heartbeats.map((hb) => ({ at: new Date(hb.at), state: hb.state })),
+        now,
+        autocloseSec,
+      });
 
-    await repos.heartbeats.createMany(
-      plan.attach.map((hb) => ({ ...hb, userId, receivedAt: now })),
-    );
-    for (const [id, update] of plan.sessionUpdates) {
-      await repos.sessions.update(id, update);
-    }
-    await repos.sessionGaps.createMany(plan.gaps);
+      await repos.heartbeats.createMany(
+        plan.attach.map((hb) => ({ ...hb, userId, receivedAt: now })),
+      );
+      for (const [id, update] of plan.sessionUpdates) {
+        await repos.sessions.update(id, update);
+      }
+      await repos.sessionGaps.createMany(plan.gaps);
+      // 2026-12-11: the break a silent agent got goes again when its saved heartbeats reopen
+      // the session (and starts when the merge closes a silent session itself).
+      const alertsClosed = await reconcileSilentBreaks(
+        repos,
+        userId,
+        sessions,
+        plan.sessionUpdates,
+        now,
+        ctx.env.WORKDAY_TEST_SCALE,
+      );
 
-    const open = await repos.sessions.findOpen(userId);
-    return {
-      openBefore,
-      countingStarted: plan.countingStarted.length > 0,
-      result: {
-        accepted: plan.attach.length,
-        ignored: plan.ignored,
-        session: open ? toWorkSession(open) : null,
-        configRev: agentConfigRev(user, ctx.env, restriction),
-        workday: null,
-      } satisfies HeartbeatResult,
-    };
-  });
+      const open = await repos.sessions.findOpen(userId);
+      return {
+        alertsClosed,
+        openBefore,
+        countingStarted: plan.countingStarted.length > 0,
+        result: {
+          accepted: plan.attach.length,
+          ignored: plan.ignored,
+          session: open ? toWorkSession(open) : null,
+          configRev: agentConfigRev(user, ctx.env, restriction),
+          workday: null,
+        } satisfies HeartbeatResult,
+      };
+    },
+  );
   ctx.bus.emit('presence:changed', { userId });
+  if (alertsClosed > 0) ctx.bus.emit('alert:acked', { at: now.toISOString() });
   // Replayed heartbeats can reopen an auto-closed session. The agent's first heartbeat starts
   // the counting of a session begun on the web: its timers there refresh.
   if ((result.session?.id ?? null) !== openBefore || countingStarted) {
@@ -280,7 +335,8 @@ export async function recordHeartbeats(
 /**
  * Background job:
  * - a session whose agent has been silent for SESSION_AUTOCLOSE_AFTER_SEC is closed at its
- *   last heartbeat (AUTO_CLOSED);
+ *   last heartbeat (AUTO_CLOSED); on a day with break rules the time away is a break from
+ *   that heartbeat (AGENT_SILENT, 2026-12-11), removed again if saved heartbeats reopen it;
  * - a session that never got a heartbeat is closed SESSION_NO_HEARTBEAT_MAX_HOURS after it
  *   started (MAX_DURATION, flagged in reports).
  */
@@ -299,7 +355,11 @@ export async function autoCloseSessions(
     const last = s.lastHeartbeatAt as Date;
     const closed = await ctx.data.transaction(async (tx) => {
       await tx.sessions.lockUser(s.userId);
-      return tx.sessions.closeIfSilent(s.id, last);
+      const count = await tx.sessions.closeIfSilent(s.id, last);
+      if (count > 0) {
+        await startAwayBreak(tx, s.userId, last, 'AGENT_SILENT', ctx.env.WORKDAY_TEST_SCALE);
+      }
+      return count;
     });
     autoClosed += closed;
     if (closed > 0) {

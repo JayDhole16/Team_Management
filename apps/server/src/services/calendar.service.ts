@@ -3,6 +3,7 @@
 // pays the leave days.
 import type {
   Holiday,
+  HolidayAddResult,
   HolidayBody,
   HolidayRenameBody,
   PaidLeaveAddResult,
@@ -32,15 +33,19 @@ export async function listHolidays(ctx: ServiceContext, year?: number): Promise<
   return rows.map(toHoliday);
 }
 
-/** One holiday per date (409 HOLIDAY_EXISTS). Audited. */
+/**
+ * One holiday per date (409 HOLIDAY_EXISTS). Audited. The holiday replaces paid leave already on
+ * that day (decided 2026-12-11), so Phase 17 counts the day once, as the holiday. Removing the
+ * holiday later does not bring the leave back.
+ */
 export async function addHoliday(
   ctx: ServiceContext,
   ownerId: string,
   body: HolidayBody,
-): Promise<Holiday> {
+): Promise<HolidayAddResult> {
   const now = ctx.clock();
   try {
-    const row = await ctx.data.transaction(async (repos) => {
+    const { row, removed } = await ctx.data.transaction(async (repos) => {
       const created = await repos.holidays.create({
         day: body.day,
         name: body.name,
@@ -54,9 +59,20 @@ export async function addHoliday(
         meta: { day: body.day, name: body.name },
         at: now,
       });
-      return created;
+      const userIds = await repos.paidLeaves.removeOnDay(body.day);
+      for (const userId of userIds) {
+        await repos.audit.record({
+          actorUserId: ownerId,
+          action: 'paid_leave.removed_for_holiday',
+          entity: 'user',
+          entityId: userId,
+          meta: { day: body.day, holidayId: created.id },
+          at: now,
+        });
+      }
+      return { row: created, removed: userIds.length };
     });
-    return toHoliday(row);
+    return { ...toHoliday(row), paidLeaveRemoved: removed };
   } catch (err) {
     if (isUniqueViolation(err)) {
       throw conflict('There is already a holiday on that date.', 'HOLIDAY_EXISTS');

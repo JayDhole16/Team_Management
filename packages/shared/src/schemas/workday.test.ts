@@ -3,8 +3,10 @@ import { AgentConfigSchema } from './agent';
 import { alertGoesToTeam, AlertKindSchema, describeAlert } from './alerts';
 import { HeartbeatResultSchema } from './sessions';
 import {
+  breakLabel,
   BreakRequestBodySchema,
   formatMinutes,
+  HolidayAddResultSchema,
   HolidayBodySchema,
   PaidLeaveRangeBodySchema,
   StopSessionBodySchema,
@@ -21,6 +23,39 @@ describe('Phase 16 schemas', () => {
     expect(StopSessionBodySchema.safeParse({ breakKind: 'UNSPECIFIED' }).success).toBe(false);
     expect(StopSessionBodySchema.safeParse({ breakKind: 'WHOLE_HOUR' }).success).toBe(false);
     expect(StopSessionBodySchema.safeParse({ minutes: 10 }).success).toBe(false);
+  });
+
+  it('Stop AWAY (quit or sign-out) may say why; the reason needs AWAY', () => {
+    expect(StopSessionBodySchema.parse({ breakKind: 'AWAY' })).toEqual({ breakKind: 'AWAY' });
+    expect(
+      StopSessionBodySchema.parse({ breakKind: 'AWAY', awayReason: 'SIGN_OUT' }).awayReason,
+    ).toBe('SIGN_OUT');
+    expect(StopSessionBodySchema.safeParse({ awayReason: 'QUIT' }).success).toBe(false);
+    expect(StopSessionBodySchema.safeParse({ breakKind: 'TEA', awayReason: 'QUIT' }).success).toBe(
+      false,
+    );
+    // The server alone decides that the agent went silent.
+    expect(
+      StopSessionBodySchema.safeParse({ breakKind: 'AWAY', awayReason: 'AGENT_SILENT' }).success,
+    ).toBe(false);
+  });
+
+  it('break labels say why a break started without a choice', () => {
+    expect(breakLabel('TEA')).toBe('Tea break');
+    expect(breakLabel('TEA', 'QUIT')).toBe('Tea break (agent closed)');
+    expect(breakLabel('AWAY', 'SIGN_OUT')).toBe('Away (signed out)');
+    expect(breakLabel('AWAY', 'AGENT_SILENT')).toBe('Away (agent offline)');
+  });
+
+  it('adding a holiday says how many paid-leave days it replaced', () => {
+    const ok = {
+      id: '0b6b4f4e-6a2e-4c1e-9a3b-2f1d5c7e8a90',
+      day: '2026-11-08',
+      name: 'Diwali',
+      paidLeaveRemoved: 2,
+    };
+    expect(HolidayAddResultSchema.parse(ok).paidLeaveRemoved).toBe(2);
+    expect(HolidayAddResultSchema.safeParse({ ...ok, paidLeaveRemoved: -1 }).success).toBe(false);
   });
 
   it('an extra break is 5 to 60 whole minutes', () => {
@@ -85,13 +120,16 @@ describe('Phase 16 schemas', () => {
     expect(describeAlert({ ...base, workdayKind: 'DAY_OVER_9H', workdayMinutes: 480 })).toContain(
       'more than 9 hours',
     );
+    expect(describeAlert({ ...base, workdayKind: 'BREAK_UNAPPROVED', workdayMinutes: 15 })).toBe(
+      'Rahul: left work with no breaks left, without your approval (counted as a 15 min break)',
+    );
     expect(describeAlert({ ...base, workdayKind: 'NOPE' })).toBe('Rahul: working hours alert');
     expect(workdayAlertText('DAY_SHORT', null)).toContain('less than 8h');
   });
 
   it('extra-break requests go to the owner only; the other working-day alerts to the team too', () => {
     expect(alertGoesToTeam({ kind: 'WORKDAY', workdayKind: 'BREAK_REQUEST' })).toBe(false);
-    for (const kind of ['BREAK_OVERRUN', 'DAY_SHORT', 'DAY_OVER_9H']) {
+    for (const kind of ['BREAK_OVERRUN', 'DAY_SHORT', 'DAY_OVER_9H', 'BREAK_UNAPPROVED']) {
       expect(alertGoesToTeam({ kind: 'WORKDAY', workdayKind: kind })).toBe(true);
     }
     expect(alertGoesToTeam({ kind: 'IDLE' })).toBe(true);

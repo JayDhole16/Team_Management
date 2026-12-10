@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { SoundButton } from '../components/AlertViews';
 import { useTeamAccess, useTeamOpenAlertCount } from '../components/TeamViews';
 import { ToastProvider } from '../components/Toasts';
+import { employeeLogoutWarning } from '../lib/logout-warning';
 import { registerServiceWorker } from '../lib/push';
 import { AlertSoundProvider } from '../realtime/AlertSoundProvider';
 import { RealtimeProvider } from '../realtime/RealtimeProvider';
@@ -25,8 +26,6 @@ const ownNav: NavItem[] = [
   { to: '/me/hours', label: 'My hours' },
   { to: '/me/profile', label: 'Profile' },
 ];
-
-export const EMPLOYEE_LOGOUT_WARNING = 'Logging out ends your work session. Log out now?';
 
 export function EmployeeLayout() {
   return (
@@ -56,7 +55,7 @@ function EmployeeShell() {
   }, [subAdmin]);
 
   if (!subAdmin) {
-    return <AppShell nav={ownNav} tabs={ownTabs} logoutWarning={EMPLOYEE_LOGOUT_WARNING} />;
+    return <AppShell nav={ownNav} tabs={ownTabs} logoutWarning={employeeLogoutWarning} />;
   }
   const nav: NavItem[] = [
     ...ownNav,
@@ -77,7 +76,7 @@ function EmployeeShell() {
     <AppShell
       nav={nav}
       tabs={tabs}
-      logoutWarning={EMPLOYEE_LOGOUT_WARNING}
+      logoutWarning={employeeLogoutWarning}
       headerExtra={<SoundButton compact />}
     />
   );

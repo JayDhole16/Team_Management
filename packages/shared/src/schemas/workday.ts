@@ -10,6 +10,10 @@ import { DateOnlySchema, IdSchema, safeText } from './common';
  * - When no choice fits, the breaks are over: the employee may End day or ask the owner for an
  *   extra break (minutes they type); only an approved request can be taken, once.
  * - No day rules on Sundays, company holidays, the employee's paid leave, or for freelancers.
+ *
+ * Follow-up of 2026-12-11 (the user's answers): quitting the agent, signing out, or the agent
+ * going silent stops work and starts a break ("Away"): a Tea while one is left, else a 15-min
+ * Away break. With the breaks over it is a break without the owner's approval (the owner is told).
  */
 
 export const LUNCH_BREAK_MIN = 30;
@@ -21,16 +25,42 @@ export const DAY_BREAK_ALLOWANCE_MIN = 60;
 export const BREAK_OVERRUN_GRACE_MIN = 5;
 /** "Your 8 hours are done"; under this at End day is a short day. */
 export const DAY_TARGET_HOURS = 8;
-/** Alert when this long has passed since the day's first Start day without End day. */
+/**
+ * Alert when the employee has been at work this long today (working and on breaks, from the
+ * day's first Start day; the time after End day does not count) without End day.
+ */
 export const DAY_MAX_HOURS = 9;
 export const EXTRA_BREAK_MIN_MINUTES = 5;
 export const EXTRA_BREAK_MAX_MINUTES = 60;
 /** At most this many extra-break requests a day (stops a loop flooding the owner). */
 export const BREAK_REQUESTS_PER_DAY = 10;
 
-/** What a break was. UNSPECIFIED: a plain Stop without a choice (an older desktop agent). */
-export const BreakKindSchema = z.enum(['LUNCH', 'TEA', 'EXTRA', 'UNSPECIFIED']);
+/** The planned length of an Away break (quit, sign-out, the agent went silent). */
+export const AWAY_BREAK_MIN = 15;
+/**
+ * The quit / sign-out question in the desktop agent: with breaks left, the break starts on its own
+ * after this long without an answer (the question does not say so).
+ */
+export const QUIT_ANSWER_MIN = 3;
+/** With the breaks over: the owner is told, and the break starts, after this long. */
+export const QUIT_BREAKS_OVER_ANSWER_MIN = 5;
+
+/**
+ * What a break was. UNSPECIFIED: a plain Stop without a choice (an older desktop agent). AWAY: the
+ * employee left (quit, sign-out, the agent went silent) when no Tea was left to count it as.
+ */
+export const BreakKindSchema = z.enum(['LUNCH', 'TEA', 'EXTRA', 'UNSPECIFIED', 'AWAY']);
 export type BreakKind = z.infer<typeof BreakKindSchema>;
+
+/** Why a break started without a choice: the employee quit, signed out, or the agent went silent. */
+export const AwayReasonSchema = z.enum(['QUIT', 'SIGN_OUT', 'AGENT_SILENT']);
+export type AwayReason = z.infer<typeof AwayReasonSchema>;
+
+export const AWAY_REASON_LABELS: Record<AwayReason, string> = {
+  QUIT: 'agent closed',
+  SIGN_OUT: 'signed out',
+  AGENT_SILENT: 'agent offline',
+};
 
 /** The choices the break picker offers. */
 export const BreakChoiceSchema = z.enum(['LUNCH', 'TEA']);
@@ -46,15 +76,31 @@ export const BREAK_KIND_LABELS: Record<BreakKind, string> = {
   TEA: 'Tea break',
   EXTRA: 'Extra break',
   UNSPECIFIED: 'Break',
+  AWAY: 'Away',
 };
+
+/** "Tea break", "Tea break (agent closed)", "Away (signed out)". */
+export function breakLabel(kind: BreakKind, awayReason: AwayReason | null = null): string {
+  const label = BREAK_KIND_LABELS[kind];
+  return awayReason ? `${label} (${AWAY_REASON_LABELS[awayReason]})` : label;
+}
 
 /**
  * POST /sessions/stop. LUNCH or TEA: one of today's choices. EXTRA: takes the break the owner
- * approved. No body (an older agent): a plain break while a choice still fits.
+ * approved. AWAY: the employee is leaving (quit or sign-out in the desktop agent): the server
+ * picks the break (see `planBreak`); `awayReason` says which (QUIT when left out). No body (an
+ * older agent): a plain break while a choice still fits.
  */
 export const StopSessionBodySchema = z
-  .object({ breakKind: z.enum(['LUNCH', 'TEA', 'EXTRA']).optional() })
-  .strict();
+  .object({
+    breakKind: z.enum(['LUNCH', 'TEA', 'EXTRA', 'AWAY']).optional(),
+    awayReason: z.enum(['QUIT', 'SIGN_OUT']).optional(),
+  })
+  .strict()
+  .refine((b) => b.awayReason === undefined || b.breakKind === 'AWAY', {
+    message: 'awayReason goes with breakKind AWAY',
+    path: ['awayReason'],
+  });
 export type StopSessionBody = z.infer<typeof StopSessionBodySchema>;
 
 // --- Extra-break requests ---
@@ -131,6 +177,8 @@ export const CurrentBreakSchema = z.object({
    * fitted; null only for breaks stored without a length.
    */
   plannedEndAt: z.iso.datetime().nullable(),
+  /** Set when the break started because the employee left (quit, sign-out, agent silent). */
+  awayReason: AwayReasonSchema.nullable(),
 });
 export type CurrentBreak = z.infer<typeof CurrentBreakSchema>;
 
@@ -154,6 +202,13 @@ export const WorkdayStateSchema = z.object({
   request: BreakRequestViewSchema.nullable(),
   /** Today's notices, oldest first. */
   notices: z.array(WorkdayNoticeSchema),
+  /**
+   * The desktop agent's quit / sign-out question: seconds without an answer before the break
+   * starts (breaks left), and before the owner is told and the break starts (breaks over).
+   * QUIT_ANSWER_MIN and QUIT_BREAKS_OVER_ANSWER_MIN, divided by the server's test scale.
+   */
+  quitAnswerSec: z.number().int().min(1),
+  quitBreaksOverAnswerSec: z.number().int().min(1),
   serverTime: z.iso.datetime(),
 });
 export type WorkdayState = z.infer<typeof WorkdayStateSchema>;
@@ -165,6 +220,7 @@ export const WorkdayAlertKindSchema = z.enum([
   'BREAK_OVERRUN',
   'DAY_SHORT',
   'DAY_OVER_9H',
+  'BREAK_UNAPPROVED',
 ]);
 export type WorkdayAlertKind = z.infer<typeof WorkdayAlertKindSchema>;
 
@@ -187,7 +243,9 @@ export function workdayAlertText(kind: WorkdayAlertKind, minutes: number | null)
     case 'DAY_SHORT':
       return `day ended short: ${minutes !== null ? formatMinutes(minutes) : 'less than 8h'} worked (under ${DAY_TARGET_HOURS}h)`;
     case 'DAY_OVER_9H':
-      return `more than ${DAY_MAX_HOURS} hours since Start day without End day${minutes !== null ? ` (${formatMinutes(minutes)} worked)` : ''}`;
+      return `more than ${DAY_MAX_HOURS} hours at work today (breaks included) without End day${minutes !== null ? ` (${formatMinutes(minutes)} worked)` : ''}`;
+    case 'BREAK_UNAPPROVED':
+      return `left work with no breaks left, without your approval${minutes !== null ? ` (counted as a ${minutes} min break)` : ''}`;
   }
 }
 
@@ -196,6 +254,7 @@ export const WORKDAY_ALERT_TITLES: Record<WorkdayAlertKind, string> = {
   BREAK_OVERRUN: 'Break ran over',
   DAY_SHORT: 'Day ended short',
   DAY_OVER_9H: 'Day past 9 hours',
+  BREAK_UNAPPROVED: 'Break without approval',
 };
 
 /** What the employee is told. */
@@ -214,7 +273,7 @@ export function workdayNoticeText(notice: Pick<WorkdayNotice, 'kind' | 'minutes'
     case 'DAY_OVER_9H':
       return {
         title: 'Your day has passed 9 hours',
-        body: 'It is more than 9 hours since you started today. Remember to press End day.',
+        body: 'You have been at work for more than 9 hours today, breaks included. Remember to press End day.',
       };
     case 'BREAK_APPROVED':
       return {
@@ -258,6 +317,15 @@ export const HolidaySchema = z.object({
   name: z.string(),
 });
 export type Holiday = z.infer<typeof HolidaySchema>;
+
+/**
+ * POST /holidays answer. A holiday replaces paid leave on its day (decided 2026-12-11): the leave
+ * rows on that day are removed, and this says for how many employees.
+ */
+export const HolidayAddResultSchema = HolidaySchema.extend({
+  paidLeaveRemoved: z.number().int().min(0),
+});
+export type HolidayAddResult = z.infer<typeof HolidayAddResultSchema>;
 
 /** A range of leave is at most this many calendar days. */
 export const PAID_LEAVE_RANGE_MAX_DAYS = 62;

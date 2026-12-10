@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { cpus, hostname, release, userInfo } from 'node:os';
 import { join, win32 } from 'node:path';
-import { CONSENT_VERSION } from '@lk/shared';
+import { AWAY_BREAK_MIN, CONSENT_VERSION } from '@lk/shared';
 import { app, dialog, powerMonitor, safeStorage, shell, type BrowserWindow } from 'electron';
 import winUnblockScript from '../../../../scripts/win-unblock.ps1?raw';
 import { macJudge, winAppVerdict, winJudge, type AppJudge } from '../enforcement/app-guard';
@@ -31,6 +31,7 @@ import { IdleEventQueue } from '../sync/event-queue';
 import { HeartbeatQueue } from '../sync/queue';
 import { createPrefsStore, createTokenStore } from '../sync/stores';
 import { BREAKS_OVER_TEXT } from '../shared/break-text';
+import { ASK_AWAY_BREAK_LABEL, leaveQuestion, type LeaveAction } from '../shared/quit-text';
 import { createBlockNotices } from './block-notice';
 import { loadBuildConfig } from './build-config';
 import { createCameraCheck } from './camera-check';
@@ -354,7 +355,7 @@ async function main(): Promise<void> {
   if (process.platform === 'darwin') app.dock?.hide();
 
   const win: BrowserWindow = createAgentWindow(() => quitting);
-  registerIpc(core, { openDashboard, openProfile });
+  registerIpc(core, { openDashboard, openProfile, signOut: () => confirmLeave('signOut') });
 
   /** A yes/no question from the tray (End day, Start work again). */
   async function confirm(title: string, detail: string, yes: string): Promise<boolean> {
@@ -395,35 +396,122 @@ async function main(): Promise<void> {
     }
   }
 
-  async function confirmQuit(): Promise<void> {
+  /**
+   * Quit and Sign out (decided with the user 2026-12-11): while working on a day with break
+   * rules the time away is a break (the words and timers are in shared/quit-text.ts). One
+   * question at a time.
+   */
+  let leaveOpen = false;
+  async function confirmLeave(action: LeaveAction): Promise<void> {
+    if (leaveOpen) {
+      showWindow(win);
+      return;
+    }
+    leaveOpen = true;
+    try {
+      await askLeave(action);
+    } finally {
+      leaveOpen = false;
+    }
+  }
+
+  const stillWorking = () => {
     const state = core.getState();
-    const working = state.screen === 'home' && state.session !== null;
-    // On a company MacBook the Mac's proxy points at the agent: no agent, no websites.
-    const filter = quitStopsWebsites(state.restricted);
-    // On an own laptop during a session the owner is told (the proxy settings come back).
-    const own = working && ownRestrictionActive(state.restricted);
-    if (working || filter) {
-      const { response } = await dialog.showMessageBox(win, {
-        type: 'warning',
-        buttons: ['Quit', 'Cancel'],
-        defaultId: 1,
-        cancelId: 1,
-        title: 'Quit Leaders Key Agent?',
-        message: working ? 'Quitting stops time tracking.' : 'Quit Leaders Key Agent?',
-        detail: [
-          working
-            ? 'Your work session ends about 3 minutes after you quit. Use "Stop session (break)" for a break instead.'
-            : null,
-          filter ? QUIT_WITH_FILTER : null,
-          own ? QUIT_OWN : null,
-        ]
-          .filter(Boolean)
-          .join(' '),
-      });
-      if (response !== 0) return;
+    return state.screen === 'home' && state.session !== null;
+  };
+
+  /** Starts the break (offline: the server's auto-close turns the silence into one later). */
+  async function startAwayBreak(action: LeaveAction): Promise<void> {
+    if (stillWorking()) await core.stopSession('AWAY', action === 'quit' ? 'QUIT' : 'SIGN_OUT');
+  }
+
+  async function leave(action: LeaveAction): Promise<void> {
+    if (action === 'signOut') {
+      await core.signOut();
+      return;
     }
     quitting = true;
     app.quit();
+  }
+
+  async function askLeave(action: LeaveAction): Promise<void> {
+    const state = core.getState();
+    const working = stillWorking();
+    // On a company MacBook the Mac's proxy points at the agent: no agent, no websites.
+    const filter = action === 'quit' && quitStopsWebsites(state.restricted);
+    // On an own laptop during a session the owner is told (the proxy settings come back).
+    const own = action === 'quit' && working && ownRestrictionActive(state.restricted);
+    const detail = (text: string | null) =>
+      [text, filter ? QUIT_WITH_FILTER : null, own ? QUIT_OWN : null].filter(Boolean).join(' ');
+    const q = leaveQuestion({ action, working, workday: state.workday });
+    // The question is attached to the window: show it first, or (a sheet on macOS) nobody
+    // might see it while its timer runs (code review 2026-12-11).
+    if (q.kind !== 'none' || filter) showWindow(win);
+
+    if (q.kind === 'none' || q.kind === 'plain') {
+      if (q.kind === 'none' && !filter) return leave(action);
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning',
+        buttons: [action === 'quit' ? 'Quit' : 'Sign out', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        title: q.kind === 'plain' ? q.title : 'Quit Leaders Key Agent?',
+        message: q.kind === 'plain' ? q.message : 'Quit Leaders Key Agent?',
+        detail: detail(q.kind === 'plain' ? q.detail : null),
+      });
+      if (response === 0) await leave(action);
+      return;
+    }
+
+    if (q.kind === 'away') {
+      // No answer: the break starts on its own, and the question stays open.
+      const timer = setTimeout(() => void startAwayBreak(action), q.autoBreakMs);
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning',
+        buttons: ['Continue', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        title: q.title,
+        message: q.message,
+        detail: detail(q.detail),
+      });
+      clearTimeout(timer);
+      if (response !== 0) return;
+      await startAwayBreak(action);
+      await leave(action);
+      return;
+    }
+
+    // The breaks are over. No answer: the AWAY stop tells the owner and starts the break (both
+    // on the server); the question closes and the window shows the break.
+    const unanswered = new AbortController();
+    const timer = setTimeout(() => {
+      unanswered.abort();
+      void startAwayBreak(action).then(() => showWindow(win));
+    }, q.autoBreakMs);
+    const buttons = [...(q.canAsk ? [ASK_AWAY_BREAK_LABEL] : []), q.endDayLabel, 'Cancel'];
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      buttons,
+      defaultId: buttons.length - 1,
+      cancelId: buttons.length - 1,
+      title: q.title,
+      message: q.message,
+      detail: detail(q.detail),
+      // Electron closes it as if cancelled; needs the parent window on macOS.
+      signal: unanswered.signal,
+    });
+    clearTimeout(timer);
+    if (unanswered.signal.aborted) return;
+    const picked = buttons[response];
+    if (picked === ASK_AWAY_BREAK_LABEL) {
+      // The usual waiting flow: they keep working until the owner answers.
+      await core.requestExtraBreak(AWAY_BREAK_MIN);
+      showWindow(win);
+    } else if (picked === q.endDayLabel) {
+      await core.endDay();
+      if (!stillWorking()) await leave(action);
+    }
   }
 
   const tray = createAgentTray({
@@ -475,7 +563,7 @@ async function main(): Promise<void> {
           openDashboard();
           return;
         case 'signOut':
-          void core.signOut();
+          void confirmLeave('signOut');
           return;
         case 'testBeep':
           void os.beep();
@@ -487,7 +575,7 @@ async function main(): Promise<void> {
           void core.dismissIdlePrompt();
           return;
         case 'quit':
-          void confirmQuit();
+          void confirmLeave('quit');
           return;
       }
     },

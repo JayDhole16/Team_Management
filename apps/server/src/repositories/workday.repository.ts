@@ -1,4 +1,4 @@
-import type { BreakKind, BreakRequestStatus, Prisma } from '../generated/prisma/client';
+import type { AwayReason, BreakKind, BreakRequestStatus, Prisma } from '../generated/prisma/client';
 import { dateOnlyToDb } from '../lib/clock';
 import type { Db } from './index';
 
@@ -20,7 +20,35 @@ export function createWorkBreakRepository(db: Db) {
       kind: BreakKind;
       plannedMin: number | null;
       startedAt: Date;
+      awayReason?: AwayReason | null;
     }) => db.workBreak.create({ data: { ...data, day: dateOnlyToDb(data.day) } }),
+
+    /** The break the auto-close started for a silent agent at `startedAt` (2026-12-11). */
+    findSilentAt: (userId: string, startedAt: Date) =>
+      db.workBreak.findFirst({ where: { userId, awayReason: 'AGENT_SILENT', startedAt } }),
+
+    /** Its agent was only offline and its saved heartbeats reopened the session. */
+    delete: (id: string) => db.workBreak.delete({ where: { id } }),
+
+    /** Its session was extended by saved heartbeats: the break starts later. */
+    findById: (id: string) => db.workBreak.findUnique({ where: { id } }),
+
+    /**
+     * Its session was extended by saved heartbeats: the break starts later, and its reminder and
+     * overrun are due again from the new start (code review 2026-12-11).
+     */
+    moveStart: (id: string, startedAt: Date) =>
+      db.workBreak.update({
+        where: { id },
+        data: { startedAt, remindedAt: null, overrunAlertedAt: null, overrunAlertId: null },
+      }),
+
+    /** A leaving break whose approved request closed meanwhile: a plain Away break instead. */
+    replan: (id: string, kind: BreakKind, plannedMin: number) =>
+      db.workBreak.update({ where: { id }, data: { kind, plannedMin } }),
+
+    linkOverrunAlert: (id: string, overrunAlertId: string) =>
+      db.workBreak.update({ where: { id }, data: { overrunAlertId } }),
 
     /** Ends the break if it is still running. Returns rows changed. */
     async closeIfOpen(id: string, endedAt: Date): Promise<number> {

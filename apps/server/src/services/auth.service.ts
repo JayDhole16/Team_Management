@@ -8,7 +8,8 @@ import { burnPasswordCheck, verifyPassword } from '../lib/passwords';
 import type { Repos } from '../repositories';
 import type { ServiceContext } from './context';
 import { toMe } from './mappers';
-import { closeOpenSession } from './session.service';
+import { closeSessionAtSignOut } from './session.service';
+import { announceAwayBreak } from './workday.service';
 
 export interface IssuedSession {
   accessToken: string;
@@ -203,10 +204,12 @@ export async function logout(ctx: ServiceContext, refreshToken: string | undefin
   // Every token of this sign-in, so an older one cannot come back within the grace period.
   await ctx.data.repos.refreshTokens.revokeFamily(stored.familyId, now);
   if (revoked === 1 && stored.expiresAt > now) {
-    const closed = await ctx.data.transaction((repos) =>
-      closeOpenSession(repos, stored.userId, now, 'LOGOUT'),
+    // The time away is a break (2026-12-11).
+    const { closed, plan } = await ctx.data.transaction((repos) =>
+      closeSessionAtSignOut(ctx, repos, stored.userId, now),
     );
     ctx.bus.emit('presence:changed', { userId: stored.userId });
     if (closed) ctx.bus.emit('session:changed', { userId: stored.userId, at: now.toISOString() });
+    announceAwayBreak(ctx, stored.userId, plan, now);
   }
 }

@@ -5,6 +5,8 @@ import {
   breakPickerView,
   breakStatus,
   choiceLabel,
+  holidayAddedText,
+  logoutWarning,
   parseExtraMinutes,
   rulesOffText,
 } from './workday';
@@ -23,6 +25,8 @@ const base: WorkdayState = {
   currentBreak: null,
   request: null,
   notices: [],
+  quitAnswerSec: 180,
+  quitBreaksOverAnswerSec: 300,
   serverTime: '2026-10-19T05:00:00.000Z',
 };
 
@@ -66,6 +70,7 @@ describe('breakStatus', () => {
     kind: 'LUNCH' as const,
     startedAt: '2026-10-19T07:30:00.000Z',
     plannedEndAt: '2026-10-19T08:00:00.000Z',
+    awayReason: null,
   };
 
   it('counts down to the planned end, in India time', () => {
@@ -84,6 +89,11 @@ describe('breakStatus', () => {
   it('has no countdown for a plain break', () => {
     const s = breakStatus({ ...lunch, kind: 'UNSPECIFIED', plannedEndAt: null }, 0);
     expect(s).toEqual({ title: 'Break', leftSec: null, overMin: 0 });
+  });
+
+  it('says why a break started without a choice (2026-12-11)', () => {
+    const away = { ...lunch, kind: 'AWAY' as const, awayReason: 'SIGN_OUT' as const };
+    expect(breakStatus(away, 0).title).toBe('Away (signed out) · back by 13:30');
   });
 });
 
@@ -116,5 +126,31 @@ describe('parseExtraMinutes', () => {
     expect(parseExtraMinutes('12.5', 5, 60).ok).toBe(false);
     expect(parseExtraMinutes('', 5, 60).ok).toBe(false);
     expect(parseExtraMinutes('abc', 5, 60).ok).toBe(false);
+  });
+});
+
+describe('leaving work (decided 2026-12-11)', () => {
+  it('the Log out question says the time away is a break', () => {
+    expect(logoutWarning(base, false)).toBe('Logging out ends your work session. Log out now?');
+    expect(logoutWarning(null, true)).toBe('Logging out ends your work session. Log out now?');
+    expect(logoutWarning({ ...base, rulesOn: false }, true)).toContain('ends your work session');
+    expect(logoutWarning(base, true)).toBe(
+      'Logging out stops your work and starts a break. It counts as a Tea break (15 min). Log out now?',
+    );
+    expect(logoutWarning({ ...base, choices: ['LUNCH'] }, true)).toContain('a 15-min break');
+    expect(
+      logoutWarning({ ...base, choices: [], breaksOver: true, request: request('APPROVED') }, true),
+    ).toContain('approved extra break (20 min)');
+    const over = logoutWarning({ ...base, choices: [], breaksOver: true }, true);
+    expect(over).toMatch(/^Your breaks for today are over\./);
+    expect(over).toContain('the owner is told');
+  });
+
+  it('the Holidays page says how much paid leave a holiday replaced', () => {
+    expect(holidayAddedText('Diwali', 0)).toBe('Diwali added.');
+    expect(holidayAddedText('Diwali', 1)).toBe(
+      'Diwali added. Paid leave on that day was removed for 1 employee.',
+    );
+    expect(holidayAddedText('Diwali', 3)).toContain('for 3 employees');
   });
 });

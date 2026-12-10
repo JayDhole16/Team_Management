@@ -1309,6 +1309,8 @@ describe('AgentCore', () => {
         currentBreak: null,
         request: null,
         notices: [],
+        quitAnswerSec: 180,
+        quitBreaksOverAnswerSec: 300,
         serverTime: now().toISOString(),
         ...patch,
       };
@@ -1328,6 +1330,20 @@ describe('AgentCore', () => {
       await core.startSession();
       await core.stopSession();
       expect(server.stopBodies[1]).toBeUndefined();
+    });
+
+    it('quit or sign-out stops with AWAY and says which (2026-12-11)', async () => {
+      server.workday = workday();
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore();
+      await signIn(core);
+      await core.stopSession('AWAY', 'SIGN_OUT');
+      await core.startSession();
+      await core.stopSession('AWAY');
+      expect(server.stopBodies).toEqual([
+        { breakKind: 'AWAY', awayReason: 'SIGN_OUT' },
+        { breakKind: 'AWAY' },
+      ]);
     });
 
     it('a refused stop shows the server message and fetches the current choices', async () => {

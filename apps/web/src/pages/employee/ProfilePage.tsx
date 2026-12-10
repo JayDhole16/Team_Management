@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { listJobRoles } from '../../api/jobRoles';
 import { useUser } from '../../auth/AuthProvider';
 import { Card, Notice, PageHeader } from '../../components/ui';
-import { EMPLOYEE_LOGOUT_WARNING } from '../../layouts/EmployeeLayout';
+import { employeeLogoutWarning } from '../../lib/logout-warning';
 import { LogoutButton } from '../../layouts/AppShell';
 import { DEVICE_MODE_LABEL, roleLabel } from '../../lib/labels';
 import { FaceRescanCard } from './FaceRescanCard';
@@ -37,7 +37,7 @@ export function ProfilePage() {
         password&rdquo; on the login page. The desktop agent download comes in a later update.
       </Notice>
       <div className="md:hidden">
-        <LogoutButton warning={EMPLOYEE_LOGOUT_WARNING} />
+        <LogoutButton warning={employeeLogoutWarning} />
       </div>
     </div>
   );

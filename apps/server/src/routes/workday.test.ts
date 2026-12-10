@@ -14,6 +14,7 @@ import type { HTTPMethods } from 'fastify';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { shortDaySweepDue } from '../jobs/workday';
 import type { AppEvents } from '../lib/events';
+import { autoCloseSessions } from '../services/session.service';
 import { runWorkdayChecks, sweepShortDays } from '../services/workday.service';
 import { bearer, createHarness, EMPLOYEE_PASSWORD, type Harness } from '../test/helpers';
 
@@ -574,6 +575,257 @@ describe('breaks, extra-break requests and working-hours alerts (Phase 16)', () 
 
     it('the owner has no working day', async () => {
       expect((await call('GET', '/api/v1/me/workday', 'owner')).statusCode).toBe(403);
+    });
+  });
+
+  describe('leaving: quit, sign-out, a silent agent (decided 2026-12-11)', () => {
+    /** Signs Rahul in on a desktop agent; returns its auth header and a heartbeat sender. */
+    async function agent(installId = '4f1c2d3e-5a6b-4c7d-8e9f-0a1b2c3d4e5f') {
+      const login = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/agent/login',
+        payload: {
+          email: RAHUL,
+          password: EMPLOYEE_PASSWORD,
+          consentVersion: CONSENT_VERSION,
+          device: {
+            installId,
+            os: 'windows',
+            osVersion: '10',
+            hostname: 'RAHUL-PC',
+            agentVersion: '0.9.0',
+          },
+        },
+      });
+      expect(login.statusCode, login.body).toBe(200);
+      const headers = bearer(
+        AgentLoginResponseSchema.parse(login.json<{ data: unknown }>().data).deviceToken,
+      );
+      const beat = (at: Date[]) =>
+        h.app.inject({
+          method: 'POST',
+          url: '/api/v1/agent/heartbeat',
+          headers,
+          payload: { heartbeats: at.map((t) => ({ at: t.toISOString(), state: 'ACTIVE' })) },
+        });
+      return { headers, beat };
+    }
+    const breaks = () =>
+      h.db.workBreak.findMany({ where: { userId: rahulId }, orderBy: { startedAt: 'asc' } });
+    const minutesAgo = (m: number) => new Date(h.clock.now().getTime() - m * 60_000);
+
+    it('quit with a Tea left: a Tea break; then a 15-min Away break when only Lunch fits', async () => {
+      await start();
+      expect((await stop({ breakKind: 'AWAY' })).statusCode).toBe(200);
+      expect((await state()).currentBreak).toMatchObject({ kind: 'TEA', awayReason: 'QUIT' });
+      h.clock.advanceMinutes(15);
+      await start();
+      await stop({ breakKind: 'TEA' });
+      h.clock.advanceMinutes(10);
+      await start();
+      // Lunch still fits (35 min left), no Tea is left: Away, 15 min, no alert.
+      expect((await stop({ breakKind: 'AWAY', awayReason: 'SIGN_OUT' })).statusCode).toBe(200);
+      const away = await state();
+      expect(away.currentBreak).toMatchObject({ kind: 'AWAY', awayReason: 'SIGN_OUT' });
+      expect(
+        Date.parse(away.currentBreak?.plannedEndAt ?? '') -
+          Date.parse(away.currentBreak?.startedAt ?? ''),
+      ).toBe(15 * 60_000);
+      expect(away.teasTaken).toBe(2);
+      await h.drain();
+      expect(workdayAlerts(await ownerAlerts(), 'BREAK_UNAPPROVED')).toHaveLength(0);
+    });
+
+    it('with the breaks over: an Away break, and the owner and sub-admin are told once', async () => {
+      await useAllBreaks();
+      expect((await stop({ breakKind: 'AWAY' })).statusCode).toBe(200);
+      expect((await state()).currentBreak).toMatchObject({ kind: 'AWAY', awayReason: 'QUIT' });
+      await h.drain();
+      expect(workdayAlerts(await ownerAlerts(), 'BREAK_UNAPPROVED')).toEqual([
+        expect.objectContaining({ employeeId: rahulId, workdayMinutes: 15 }),
+      ]);
+      expect(workdayAlerts(await teamAlerts(), 'BREAK_UNAPPROVED')).toHaveLength(1);
+      // Stop again while on the break: nothing open, nothing new.
+      expect((await stop({ breakKind: 'AWAY' })).statusCode).toBe(200);
+      await h.drain();
+      expect(workdayAlerts(await ownerAlerts(), 'BREAK_UNAPPROVED')).toHaveLength(1);
+    });
+
+    it('an approved extra break is used when they leave', async () => {
+      await useAllBreaks();
+      const asked = await call('POST', '/api/v1/me/break-requests', RAHUL, { minutes: 20 });
+      const request = data(asked, BreakRequestViewSchema);
+      await call('POST', `/api/v1/break-requests/${request.id}/approve`, 'owner');
+      expect((await stop({ breakKind: 'AWAY' })).statusCode).toBe(200);
+      expect((await state()).currentBreak).toMatchObject({ kind: 'EXTRA', awayReason: 'QUIT' });
+      expect(
+        (await h.db.breakRequest.findUniqueOrThrow({ where: { id: request.id } })).status,
+      ).toBe('USED');
+      await h.drain();
+      expect(workdayAlerts(await ownerAlerts(), 'BREAK_UNAPPROVED')).toHaveLength(0);
+    });
+
+    it('web sign-out: the time away is a break', async () => {
+      const login = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        payload: { email: RAHUL, password: EMPLOYEE_PASSWORD },
+      });
+      const cookie = login.cookies.find((c) => c.name === 'lk_refresh');
+      if (!cookie) throw new Error('no refresh cookie');
+      await start();
+      h.clock.advanceMinutes(30);
+      const out = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/logout',
+        cookies: { lk_refresh: cookie.value },
+      });
+      expect(out.statusCode).toBe(200);
+      expect(await breaks()).toEqual([
+        expect.objectContaining({ kind: 'TEA', awayReason: 'SIGN_OUT', startedAt: h.clock.now() }),
+      ]);
+    });
+
+    it('agent sign-out with the breaks over: an Away break and BREAK_UNAPPROVED', async () => {
+      await useAllBreaks();
+      const { headers } = await agent();
+      const out = await h.app.inject({ method: 'POST', url: '/api/v1/agent/logout', headers });
+      expect(out.statusCode, out.body).toBe(200);
+      expect((await breaks()).at(-1)).toMatchObject({ kind: 'AWAY', awayReason: 'SIGN_OUT' });
+      await h.drain();
+      expect(workdayAlerts(await ownerAlerts(), 'BREAK_UNAPPROVED')).toHaveLength(1);
+    });
+
+    it('a silent agent: a break from its last heartbeat, no BREAK_UNAPPROVED', async () => {
+      await useAllBreaks();
+      const { beat } = await agent();
+      await beat([h.clock.now()]);
+      const last = h.clock.now();
+      h.clock.advanceMinutes(4);
+      expect((await autoCloseSessions(h.app.serviceContext)).autoClosed).toBe(1);
+      expect((await breaks()).at(-1)).toMatchObject({
+        kind: 'AWAY',
+        awayReason: 'AGENT_SILENT',
+        startedAt: last,
+        endedAt: null,
+      });
+      await h.drain();
+      expect(workdayAlerts(await ownerAlerts(), 'BREAK_UNAPPROVED')).toHaveLength(0);
+    });
+
+    it('a silent agent that was only offline: its saved heartbeats remove the break and its alert', async () => {
+      await start();
+      const { beat } = await agent();
+      await beat([h.clock.now()]);
+      // Offline for 25 minutes: auto-closed after 3, a Tea from the last heartbeat, which runs
+      // over (reminder at 15, BREAK_OVERRUN at 20).
+      for (let m = 0; m < 25; m += 1) {
+        h.clock.advanceMinutes(1);
+        await autoCloseSessions(h.app.serviceContext);
+        await checks();
+      }
+      expect((await breaks())[0]).toMatchObject({ kind: 'TEA', awayReason: 'AGENT_SILENT' });
+      await h.drain();
+      expect(workdayAlerts(await ownerAlerts(), 'BREAK_OVERRUN')).toHaveLength(1);
+
+      // Back online: the queue sends a heartbeat every minute of those 25.
+      const res = await beat(Array.from({ length: 26 }, (_, i) => minutesAgo(25 - i)));
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await breaks()).toEqual([]);
+      expect(await h.db.workSession.count({ where: { userId: rahulId, endedAt: null } })).toBe(1);
+      const overrun = workdayAlerts(await ownerAlerts(), 'BREAK_OVERRUN');
+      expect(overrun[0]?.ownerAckAt).not.toBeNull();
+      expect((await state()).teasTaken).toBe(0);
+      const audit = await h.db.auditLog.findMany({
+        where: { action: 'work_break.removed_agent_offline', entityId: rahulId },
+      });
+      expect(audit).toHaveLength(1);
+      expect(audit[0]?.meta).toMatchObject({ overrunAlertClosed: true });
+    });
+
+    it('a Start / Stop AWAY loop beeps the owner once a day; later ones are stored quietly', async () => {
+      await useAllBreaks();
+      await stop({ breakKind: 'AWAY' });
+      h.clock.advanceMinutes(5);
+      await start();
+      await stop({ breakKind: 'AWAY' });
+      await h.drain();
+      const alerts = workdayAlerts(await ownerAlerts(), 'BREAK_UNAPPROVED');
+      expect(alerts.map((a) => a.notified).sort()).toEqual([false, true]);
+    });
+
+    it('a silent break taken with the breaks over is reported when they come back', async () => {
+      await useAllBreaks();
+      const { beat } = await agent();
+      await beat([h.clock.now()]);
+      h.clock.advanceMinutes(4);
+      await autoCloseSessions(h.app.serviceContext);
+      await h.drain();
+      expect(workdayAlerts(await ownerAlerts(), 'BREAK_UNAPPROVED')).toHaveLength(0);
+      // The agent was quit or crashed: no saved heartbeats; they press Start again.
+      h.clock.advanceMinutes(10);
+      await start();
+      await h.drain();
+      expect(workdayAlerts(await ownerAlerts(), 'BREAK_UNAPPROVED')).toEqual([
+        expect.objectContaining({ employeeId: rahulId, notified: true }),
+      ]);
+    });
+
+    it('a silent break moved by saved heartbeats is due again from its new start', async () => {
+      await start();
+      const { beat } = await agent();
+      await beat([h.clock.now()]);
+      for (let m = 0; m < 25; m += 1) {
+        h.clock.advanceMinutes(1);
+        await autoCloseSessions(h.app.serviceContext);
+        await checks();
+      }
+      await h.drain();
+      expect(workdayAlerts(await ownerAlerts(), 'BREAK_OVERRUN')).toHaveLength(1);
+      // Worked offline for 15 more minutes, then the laptop slept: the heartbeats stop 10
+      // minutes ago, so the session closes again there and the break starts then.
+      const res = await beat(Array.from({ length: 16 }, (_, i) => minutesAgo(25 - i)));
+      expect(res.statusCode, res.body).toBe(200);
+      const moved = await breaks();
+      expect(moved).toEqual([
+        expect.objectContaining({
+          awayReason: 'AGENT_SILENT',
+          startedAt: minutesAgo(10),
+          remindedAt: null,
+          overrunAlertedAt: null,
+          overrunAlertId: null,
+        }),
+      ]);
+      expect(workdayAlerts(await ownerAlerts(), 'BREAK_OVERRUN')[0]?.ownerAckAt).not.toBeNull();
+    });
+
+    it('no break on a day without rules', async () => {
+      h.clock.advanceMinutes(6 * 24 * 60); // Sunday
+      await start();
+      expect((await stop({ breakKind: 'AWAY' })).statusCode).toBe(200);
+      const { beat } = await agent();
+      await start();
+      await beat([h.clock.now()]);
+      h.clock.advanceMinutes(4);
+      await autoCloseSessions(h.app.serviceContext);
+      expect(await breaks()).toEqual([]);
+    });
+  });
+
+  describe('the 9-hour clock: End day pauses it (decided 2026-12-11)', () => {
+    it('Start work again after End day carries on from where the day stopped', async () => {
+      await start(FARID); // Monday 10:30
+      h.clock.advanceMinutes(7 * 60); // 17:30
+      await call('POST', '/api/v1/sessions/end-day', FARID);
+      h.clock.advanceMinutes(3 * 60); // 20:30: 10 h since Start day, 7 h at work
+      await start(FARID);
+      expect(await checks()).toMatchObject({ overNine: 0 });
+      h.clock.advanceMinutes(2 * 60 - 1);
+      expect(await checks()).toMatchObject({ overNine: 0 });
+      h.clock.advanceMinutes(1); // 9 h at work
+      expect(await checks()).toMatchObject({ overNine: 1 });
+      await h.drain();
+      expect(workdayAlerts(await ownerAlerts(), 'DAY_OVER_9H')).toHaveLength(1);
     });
   });
 

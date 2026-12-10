@@ -1,8 +1,10 @@
 import {
+  HolidayAddResultSchema,
   HolidaySchema,
   PaidLeaveAddResultSchema,
   PaidLeaveListSchema,
   type Holiday,
+  type HolidayAddResult,
   type HolidayBody,
   type PaidLeaveAddResult,
   type PaidLeaveList,
@@ -18,8 +20,9 @@ const OkSchema = z.object({ ok: z.literal(true) });
 export const listHolidays = (year: number): Promise<Holiday[]> =>
   apiGet(`/holidays${toQuery({ year: String(year) })}`, z.array(HolidaySchema));
 
-export const addHoliday = (body: HolidayBody): Promise<Holiday> =>
-  apiPost('/holidays', HolidaySchema, body);
+/** Paid leave already on that day is removed (decided 2026-12-11); the answer says for how many. */
+export const addHoliday = (body: HolidayBody): Promise<HolidayAddResult> =>
+  apiPost('/holidays', HolidayAddResultSchema, body);
 
 export const renameHoliday = (id: string, name: string): Promise<Holiday> =>
   apiPatch(`/holidays/${encodeURIComponent(id)}`, HolidaySchema, { name });

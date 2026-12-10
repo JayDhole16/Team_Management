@@ -2,9 +2,13 @@
 // The rules are pure (workday-rules.ts); counted hours come from services/hours.ts through
 // report.service.ts. Decided with the user 2026-12-09/10 (docs/PROGRESS.md, Decisions).
 import {
+  AWAY_BREAK_MIN,
   BREAK_CHOICE_MIN,
   BREAK_REQUESTS_PER_DAY,
+  QUIT_ANSWER_MIN,
+  QUIT_BREAKS_OVER_ANSWER_MIN,
   type Alert,
+  type AwayReason,
   type BreakRequestBody,
   type BreakRequestView,
   type StopSessionBody,
@@ -27,10 +31,12 @@ import { isUniqueViolation, type Repos } from '../repositories';
 import type { ServiceContext } from './context';
 import { deriveDayStatus } from './day-status';
 import { lockedWorkType } from './field.service';
+import type { MergePlan, MergeSession } from './heartbeat-merge';
 import { istDayRange } from './hours';
 import { toAlert } from './mappers';
 import { countedOnDay } from './report.service';
 import {
+  atWorkMs,
   breakSummary,
   dayRulesOff,
   dayStart,
@@ -121,6 +127,7 @@ export async function workdayState(
   notices.sort((a, b) => a.at.localeCompare(b.at));
 
   const end = current ? plannedEnd(current, scale) : null;
+  const answerSec = (min: number) => Math.max(1, Math.round((min * 60) / Math.max(1, scale)));
   return {
     date: day,
     rulesOn,
@@ -137,10 +144,13 @@ export async function workdayState(
           kind: current.kind,
           startedAt: current.startedAt.toISOString(),
           plannedEndAt: end?.toISOString() ?? null,
+          awayReason: current.awayReason,
         }
       : null,
     request: openRequest ? toRequestView(openRequest) : null,
     notices,
+    quitAnswerSec: answerSec(QUIT_ANSWER_MIN),
+    quitBreaksOverAnswerSec: answerSec(QUIT_BREAKS_OVER_ANSWER_MIN),
     serverTime: now.toISOString(),
   };
 }
@@ -150,6 +160,10 @@ export interface BreakPlan {
   plannedMin: number | null;
   /** EXTRA: the approved request it uses. */
   requestId: string | null;
+  /** Set when the employee left (quit, sign-out, agent silent) instead of choosing a break. */
+  awayReason: AwayReason | null;
+  /** They left with the breaks over and no approved extra break: the owner is told. */
+  unapproved: boolean;
 }
 
 /**
@@ -159,6 +173,9 @@ export interface BreakPlan {
  * - EXTRA: only with the owner's approval;
  * - no choice (an older desktop agent): a plain break while a choice still fits, else the
  *   approved extra break, else refused (the breaks are over).
+ * - AWAY (quit, sign-out, the agent went silent; decided 2026-12-11): never refused. The
+ *   approved extra break if there is one (not for a silent agent: the break may be removed again),
+ *   else a Tea while one is offered, else a 15-min Away break, unapproved when the breaks are over.
  */
 export async function planBreak(
   repos: Repos,
@@ -166,6 +183,7 @@ export async function planBreak(
   choice: StopSessionBody['breakKind'],
   now: Date,
   scale: number,
+  awayReason: AwayReason = 'QUIT',
 ): Promise<BreakPlan | null> {
   const day = istDateString(now);
   const workType = await lockedWorkType(repos, user);
@@ -176,7 +194,35 @@ export async function planBreak(
   const open = await repos.breakRequests.findOpen(user.id);
   const approved =
     open && open.status === 'APPROVED' && dbDateToString(open.day) === day ? open : null;
+  const chosen = { awayReason: null, unapproved: false };
 
+  if (choice === 'AWAY') {
+    if (approved && awayReason !== 'AGENT_SILENT') {
+      return {
+        kind: 'EXTRA',
+        plannedMin: approved.minutes,
+        requestId: approved.id,
+        awayReason,
+        unapproved: false,
+      };
+    }
+    if (summary.choices.includes('TEA')) {
+      return {
+        kind: 'TEA',
+        plannedMin: BREAK_CHOICE_MIN.TEA,
+        requestId: null,
+        awayReason,
+        unapproved: false,
+      };
+    }
+    return {
+      kind: 'AWAY',
+      plannedMin: AWAY_BREAK_MIN,
+      requestId: null,
+      awayReason,
+      unapproved: summary.breaksOver,
+    };
+  }
   if (choice === 'LUNCH' || choice === 'TEA') {
     if (!summary.choices.includes(choice)) {
       throw conflict(
@@ -186,16 +232,16 @@ export async function planBreak(
         'BREAK_NOT_AVAILABLE',
       );
     }
-    return { kind: choice, plannedMin: BREAK_CHOICE_MIN[choice], requestId: null };
+    return { kind: choice, plannedMin: BREAK_CHOICE_MIN[choice], requestId: null, ...chosen };
   }
   if (choice === 'EXTRA' || summary.choices.length === 0) {
     if (!approved) throw conflict(BREAKS_OVER_MESSAGE, 'BREAK_NEEDS_APPROVAL');
-    return { kind: 'EXTRA', plannedMin: approved.minutes, requestId: approved.id };
+    return { kind: 'EXTRA', plannedMin: approved.minutes, requestId: approved.id, ...chosen };
   }
   // A plain Stop (an older agent, or a request without a choice) still gets a reminder and an
   // overrun alert: it is planned as the longest choice that fits (security review 2026-12-10).
   const plannedMin = Math.max(...summary.choices.map((c) => BREAK_CHOICE_MIN[c]));
-  return { kind: 'UNSPECIFIED', plannedMin, requestId: null };
+  return { kind: 'UNSPECIFIED', plannedMin, requestId: null, ...chosen };
 }
 
 /** Stores the break a Stop started (same transaction); an approved request becomes USED. */
@@ -211,6 +257,7 @@ export async function startBreak(
     kind: plan.kind,
     plannedMin: plan.plannedMin,
     startedAt,
+    awayReason: plan.awayReason,
   });
   if (plan.requestId) {
     const used = await repos.breakRequests.transition(plan.requestId, ['APPROVED'], {
@@ -218,19 +265,188 @@ export async function startBreak(
       breakId: created.id,
       closedAt: startedAt,
     });
-    if (used === 0) throw conflict(BREAKS_OVER_MESSAGE, 'BREAK_NEEDS_APPROVAL');
+    if (used === 0) {
+      // Leaving is never refused (security review 2026-12-11): a sign-out must not fail, and
+      // so keep its device token alive, because the request expired at that moment.
+      if (plan.awayReason === null) throw conflict(BREAKS_OVER_MESSAGE, 'BREAK_NEEDS_APPROVAL');
+      await repos.breaks.replan(created.id, 'AWAY', AWAY_BREAK_MIN);
+    }
   }
+}
+
+/**
+ * The session ended without a break being chosen (sign-out, or the auto-close for a silent
+ * agent; decided 2026-12-11): the time away is a break. Call inside the transaction that closed
+ * the session, at the session's end. Null when nothing was started (no day rules, not an active
+ * employee, a break already running).
+ */
+export async function startAwayBreak(
+  repos: Repos,
+  userId: string,
+  at: Date,
+  reason: AwayReason,
+  scale: number,
+): Promise<BreakPlan | null> {
+  const user = await repos.users.findById(userId);
+  if (!isActiveEmployee(user)) return null;
+  if (await repos.breaks.findOpen(userId)) return null;
+  const plan = await planBreak(repos, user, 'AWAY', at, scale, reason);
+  if (plan) await startBreak(repos, userId, plan, at);
+  return plan;
+}
+
+/**
+ * After the commit: an employee who left with the breaks over and no approval is reported to the
+ * owner and sub-admins (BREAK_UNAPPROVED). Not for a silent agent (a dropped Wi-Fi must not
+ * alert; BREAK_OVERRUN still comes if they stay away). Never throws.
+ */
+export function announceAwayBreak(
+  ctx: ServiceContext,
+  userId: string,
+  plan: BreakPlan | null,
+  at: Date,
+): void {
+  if (!plan?.unapproved || plan.awayReason === 'AGENT_SILENT') return;
+  ctx.background.spawn('unapproved break alert', () =>
+    raiseUnapprovedAlert(ctx, userId, plan.plannedMin, at),
+  );
+}
+
+/**
+ * BREAK_UNAPPROVED: every one is stored, but only the first of the IST day beeps and pushes
+ * (security review 2026-12-11: a Start / Stop AWAY loop must not flood the owner).
+ */
+async function raiseUnapprovedAlert(
+  ctx: ServiceContext,
+  userId: string,
+  minutes: number | null,
+  at: Date,
+): Promise<void> {
+  const dayStartsAt = istDayRange(istDateString(at)).start;
+  await raiseWorkdayAlert(
+    ctx,
+    userId,
+    'BREAK_UNAPPROVED',
+    minutes,
+    at,
+    async () => true,
+    undefined,
+    async (repos) =>
+      (await repos.alerts.count({
+        userId,
+        kind: 'WORKDAY',
+        workdayKind: 'BREAK_UNAPPROVED',
+        at: { gte: dayStartsAt },
+      })) === 0,
+  );
+}
+
+/**
+ * After the commit of Start or End day that closed a break: a silent agent's break taken with
+ * the breaks over is reported now (security review 2026-12-11). At the auto-close it was not, as
+ * the agent may only have been offline; a break still there when the employee comes back was
+ * real (force quit, crash, shutdown). Never throws.
+ */
+export function announceClosedSilentBreak(ctx: ServiceContext, closed: WorkBreak | null): void {
+  if (!closed || closed.kind !== 'AWAY' || closed.awayReason !== 'AGENT_SILENT') return;
+  ctx.background.spawn('silent break alert', async () => {
+    const day = dbDateToString(closed.day);
+    const before = (await ctx.data.repos.breaks.listForDay(closed.userId, day)).filter(
+      (b) => b.id !== closed.id && b.startedAt < closed.startedAt,
+    );
+    const scale = ctx.env.WORKDAY_TEST_SCALE;
+    const atStart = breakSummary(before.map(toSpan), istDayRange(day), closed.startedAt, scale);
+    if (!atStart.breaksOver) return;
+    await raiseUnapprovedAlert(ctx, closed.userId, closed.plannedMin, ctx.clock());
+  });
+}
+
+/**
+ * Replayed heartbeats changed sessions (see heartbeat-merge.ts). Inside `recordHeartbeats`'s
+ * transaction, after the session updates:
+ * - an auto-closed session that was reopened: its AGENT_SILENT break is removed (the agent was
+ *   only offline), and its overrun alert closed; one that was extended: the break starts at the
+ *   new end (removed if nothing is left of it);
+ * - an open session the merge closed as silent: the break starts, as in the auto-close job.
+ * Returns the alerts closed.
+ */
+export async function reconcileSilentBreaks(
+  repos: Repos,
+  userId: string,
+  before: readonly MergeSession[],
+  updates: MergePlan['sessionUpdates'],
+  now: Date,
+  scale: number,
+): Promise<number> {
+  let alertsClosed = 0;
+  for (const [id, update] of updates) {
+    const old = before.find((s) => s.id === id);
+    if (!old) continue;
+    const oldEnd = old.endedAt;
+    if (old.endReason === 'AUTO_CLOSED' && oldEnd && (!update.endedAt || update.endedAt > oldEnd)) {
+      const silent = await repos.breaks.findSilentAt(userId, oldEnd);
+      if (silent) {
+        const gone =
+          !update.endedAt || (silent.endedAt !== null && silent.endedAt <= update.endedAt);
+        if (gone) {
+          await repos.breaks.delete(silent.id);
+          const closed = silent.overrunAlertId
+            ? await repos.alerts.ackQuietly(silent.overrunAlertId, now, null)
+            : 0;
+          alertsClosed += closed;
+          // Traceable (security review 2026-12-11): the owner may have seen that alert.
+          await repos.audit.record({
+            actorUserId: null,
+            action: 'work_break.removed_agent_offline',
+            entity: 'user',
+            entityId: userId,
+            meta: {
+              breakId: silent.id,
+              kind: silent.kind,
+              startedAt: silent.startedAt.toISOString(),
+              overrunAlertId: silent.overrunAlertId,
+              overrunAlertClosed: closed > 0,
+              sessionId: id,
+            },
+            at: now,
+          });
+        } else if (update.endedAt) {
+          await repos.breaks.moveStart(silent.id, update.endedAt);
+          // The old start's overrun alert was about time they were working.
+          if (silent.overrunAlertId) {
+            alertsClosed += await repos.alerts.ackQuietly(silent.overrunAlertId, now, null);
+          }
+        }
+      }
+    }
+    // Closed as silent by this batch (newly, or again later than before, e.g. after the old
+    // break was cut at midnight and removed): the time away is a break. Not while a later
+    // session runs; `startAwayBreak` does nothing while another break is open.
+    const closedLater =
+      update.endedAt !== null &&
+      update.endReason === 'AUTO_CLOSED' &&
+      (oldEnd === null || update.endedAt > oldEnd);
+    if (closedLater && update.endedAt && !(await repos.sessions.findOpen(userId))) {
+      await startAwayBreak(repos, userId, update.endedAt, 'AGENT_SILENT', scale);
+    }
+  }
+  return alertsClosed;
 }
 
 /**
  * Ends the user's running break (Resume, Start work again, End day, Remove employee). A break
  * from an earlier day ends at that day's midnight. Call inside the transaction.
  */
-export async function closeOpenBreak(repos: Repos, userId: string, now: Date): Promise<boolean> {
+export async function closeOpenBreak(
+  repos: Repos,
+  userId: string,
+  now: Date,
+): Promise<WorkBreak | null> {
   const open = await repos.breaks.findOpen(userId);
-  if (!open) return false;
+  if (!open) return null;
   const dayEnd = istDayRange(dbDateToString(open.day)).end;
-  return (await repos.breaks.closeIfOpen(open.id, now < dayEnd ? now : dayEnd)) > 0;
+  const endedAt = now < dayEnd ? now : dayEnd;
+  return (await repos.breaks.closeIfOpen(open.id, endedAt)) > 0 ? { ...open, endedAt } : null;
 }
 
 /**
@@ -271,20 +487,26 @@ async function raiseWorkdayAlert(
   minutes: number | null,
   at: Date,
   claim: (repos: Repos) => Promise<boolean>,
+  /** Same transaction, after the insert (e.g. the break keeps its overrun alert). */
+  link?: (repos: Repos, alertId: string) => Promise<unknown>,
+  /** Whether it beeps and pushes (default yes); a quiet one is only listed. */
+  loud?: (repos: Repos) => Promise<boolean>,
 ): Promise<boolean> {
   // The once-only mark and the alert commit together (code review 2026-12-10): a failed insert
   // leaves the mark unset, so the next check tries again.
   const row = await ctx.data.transaction(async (repos) => {
     if (!(await claim(repos))) return null;
-    return repos.alerts.create({
+    const created = await repos.alerts.create({
       kind: 'WORKDAY',
       userId,
       workdayKind: kind,
       workdayMinutes: minutes,
       at,
       receivedAt: at,
-      notified: true,
+      notified: loud ? await loud(repos) : true,
     });
+    if (link) await link(repos, created.id);
+    return created;
   });
   if (!row) return false;
   ctx.bus.emit('alert:created', { alert: toAlert(row) });
@@ -551,8 +773,21 @@ export async function runWorkdayChecks(ctx: ServiceContext): Promise<WorkdayChec
     }
     if (
       due.overrun &&
-      (await raiseWorkdayAlert(ctx, b.userId, 'BREAK_OVERRUN', b.plannedMin, now, (r) =>
-        r.breaks.markOverrunAlerted(b.id, now),
+      (await raiseWorkdayAlert(
+        ctx,
+        b.userId,
+        'BREAK_OVERRUN',
+        b.plannedMin,
+        now,
+        // Under the user's lock and on a fresh read (code review 2026-12-11): saved heartbeats
+        // may have just removed the break or moved its start.
+        async (r) => {
+          await r.sessions.lockUser(b.userId);
+          const fresh = await r.breaks.findById(b.id);
+          if (!fresh || !dueBreakChecks(fresh, now, scale).overrun) return false;
+          return r.breaks.markOverrunAlerted(b.id, now);
+        },
+        (r, alertId) => r.breaks.linkOverrunAlert(b.id, alertId),
       ))
     ) {
       result.overrun += 1;
@@ -572,12 +807,15 @@ export async function runWorkdayChecks(ctx: ServiceContext): Promise<WorkdayChec
     const ended = await repos.dayEnds.findForDay(userId, today);
     const status = deriveDayStatus({ now, sessions, dayEndedAt: ended?.endedAt ?? null });
     if (status === 'ENDED' || status === 'NOT_STARTED') continue;
+    // The 9-hour clock (2026-12-11): working and breaks from the first Start day; End day
+    // pauses it.
     const startedAt = dayStart(sessions, range);
+    const breaks = startedAt ? await repos.breaks.listForDay(userId, today) : [];
+    const atWork = startedAt ? atWorkMs([...sessions, ...breaks], startedAt, now) : 0;
     const nineDue = dueDayChecks({
-      now,
-      startedAt,
       status,
       countedMs: 0,
+      atWorkMs: atWork,
       eightHoursAt: now,
       overNineAt: marks?.overNineAt ?? null,
       scale,
@@ -587,10 +825,9 @@ export async function runWorkdayChecks(ctx: ServiceContext): Promise<WorkdayChec
     if (!isActiveEmployee(user) || (await rulesOffFor(repos, user, today)).off) continue;
     const { countedMs } = await countedOnDay(ctx, userId, today, now);
     const due = dueDayChecks({
-      now,
-      startedAt,
       status,
       countedMs,
+      atWorkMs: atWork,
       eightHoursAt: marks?.eightHoursAt ?? null,
       overNineAt: marks?.overNineAt ?? null,
       scale,

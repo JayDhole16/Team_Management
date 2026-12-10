@@ -44,6 +44,20 @@ export function createPaidLeaveRepository(db: Db) {
       return count;
     },
 
+    /**
+     * A holiday added on `day` replaces the paid leave there (decided 2026-12-11). Returns the
+     * employees whose leave was removed.
+     */
+    async removeOnDay(day: string): Promise<string[]> {
+      const rows = await db.paidLeave.findMany({
+        where: { day: dateOnlyToDb(day) },
+        select: { userId: true },
+      });
+      if (rows.length === 0) return [];
+      await db.paidLeave.deleteMany({ where: { day: dateOnlyToDb(day) } });
+      return rows.map((r) => r.userId);
+    },
+
     async remove(userId: string, day: string): Promise<number> {
       const { count } = await db.paidLeave.deleteMany({
         where: { userId, day: dateOnlyToDb(day) },

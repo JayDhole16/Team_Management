@@ -1,6 +1,7 @@
 import {
   BREAK_CHOICE_MIN,
   BREAK_KIND_LABELS,
+  breakLabel,
   formatMinutes,
   type BreakChoice,
   type CurrentBreak,
@@ -26,9 +27,12 @@ export function formatIstTime(iso: string): string {
 export const choiceLabel = (choice: BreakChoice): string =>
   `${BREAK_KIND_LABELS[choice]} (${BREAK_CHOICE_MIN[choice]} min)`;
 
-/** "Lunch break · back by 13:30", or "Break" for a plain one. */
+/**
+ * "Lunch break · back by 13:30", "Tea break (agent closed) · back by 13:30", or "Break" for a
+ * plain one.
+ */
 export function breakLine(current: CurrentBreak): string {
-  const label = BREAK_KIND_LABELS[current.kind];
+  const label = breakLabel(current.kind, current.awayReason);
   return current.plannedEndAt ? `${label} · back by ${formatIstTime(current.plannedEndAt)}` : label;
 }
 

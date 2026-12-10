@@ -145,6 +145,20 @@ test('the owner adds holidays and paid leave', async ({ page, request }, testInf
     .click();
   await expect(list.getByRole('listitem')).toHaveCount(before - 1);
 
+  // --- A holiday on a paid-leave day removes that leave (decided 2026-12-11) ---
+  await page.goto('/owner/holidays');
+  await page.getByLabel('Date').fill(`${year}-11-06`);
+  await page.getByLabel('Name').fill('Founders Day');
+  await page.getByRole('button', { name: 'Add holiday' }).click();
+  await expect(page.getByTestId('holiday-added')).toHaveText(
+    'Founders Day added. Paid leave on that day was removed for 1 employee.',
+  );
+  await page.goto(`/owner/employees/${workerId}`);
+  for (let y = now; y < year; y += 1) {
+    await leave.getByRole('button', { name: 'Next year' }).click();
+  }
+  await expect(list.getByRole('listitem')).toHaveCount(before - 2);
+
   // Clean up the holiday (a fresh database each run, but keep the page tidy for the next test).
   await page.goto('/owner/holidays');
   for (let y = now; y < year; y += 1) {
@@ -157,4 +171,11 @@ test('the owner adds holidays and paid leave', async ({ page, request }, testInf
     .getByRole('button', { name: 'Remove holiday' })
     .click();
   await expect(page.getByTestId('holiday-row').filter({ hasText: 'Lakshmi Puja' })).toHaveCount(0);
+  const founders = page.getByTestId('holiday-row').filter({ hasText: 'Founders Day' });
+  await founders.getByRole('button', { name: 'Remove' }).click();
+  await page
+    .getByRole('dialog', { name: 'Remove this holiday?' })
+    .getByRole('button', { name: 'Remove holiday' })
+    .click();
+  await expect(founders).toHaveCount(0);
 });

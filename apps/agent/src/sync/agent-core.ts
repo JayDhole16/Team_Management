@@ -9,6 +9,7 @@ import {
   type FaceTemplate,
   type HeartbeatResult,
   type RestrictionReportInput,
+  type StopSessionBody,
   type WorkdayState,
   type WorkingOn,
   type WorkSession,
@@ -261,9 +262,13 @@ export class AgentCore {
   /**
    * Phase 16: `breakKind` is the break picked (Lunch, Tea, or the extra break the owner
    * approved); none is a plain stop (freelancers, days without break rules). The server refuses a
-   * choice that no longer fits; the message says what to do.
+   * choice that no longer fits; the message says what to do. AWAY (the quit or sign-out
+   * question, 2026-12-11): the server picks the break and never refuses it.
    */
-  stopSession(breakKind?: 'LUNCH' | 'TEA' | 'EXTRA'): Promise<void> {
+  stopSession(
+    breakKind?: NonNullable<StopSessionBody['breakKind']>,
+    awayReason?: NonNullable<StopSessionBody['awayReason']>,
+  ): Promise<void> {
     return this.serial(() =>
       this.busyWhile(async () => {
         // Pressing Stop answers "Are you there?" too.
@@ -271,7 +276,9 @@ export class AgentCore {
         // Heartbeats from before the break go first, so they land in the right session.
         await this.flush();
         try {
-          await this.deps.api.stopSession(breakKind ? { breakKind } : undefined);
+          await this.deps.api.stopSession(
+            breakKind ? { breakKind, ...(awayReason ? { awayReason } : {}) } : undefined,
+          );
         } catch (err) {
           // The choices may have changed meanwhile: show the server's current ones.
           if (err instanceof AgentApiError && err.kind === 'rejected') {

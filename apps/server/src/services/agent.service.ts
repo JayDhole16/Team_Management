@@ -19,8 +19,8 @@ import type { ServiceContext } from './context';
 import { fieldWorkerNoAgent } from './field.service';
 import { loadToday } from './report.service';
 import { restrictionPolicyFor } from './restriction.service';
-import { closeOpenSession } from './session.service';
-import { workdayState } from './workday.service';
+import { closeSessionAtSignOut } from './session.service';
+import { announceAwayBreak, workdayState } from './workday.service';
 
 /** `last_seen_at` is written at most this often per device (every request authenticates). */
 const TOUCH_EVERY_MS = 60_000;
@@ -183,10 +183,10 @@ export function getAgentConfig(
 }
 
 /** "Sign out" in the agent: this device's token stops working and the work session ends
- *  (LOGOUT), like the web logout. */
+ *  (LOGOUT), like the web logout; the time away is a break (2026-12-11). */
 export async function agentLogout(ctx: ServiceContext, user: User, device: Device): Promise<void> {
   const now = ctx.clock();
-  const closed = await ctx.data.transaction(async (repos) => {
+  const { closed, plan } = await ctx.data.transaction(async (repos) => {
     await repos.devices.revoke(device.id, now);
     await repos.audit.record({
       actorUserId: user.id,
@@ -195,10 +195,11 @@ export async function agentLogout(ctx: ServiceContext, user: User, device: Devic
       entityId: device.id,
       at: now,
     });
-    return closeOpenSession(repos, user.id, now, 'LOGOUT');
+    return closeSessionAtSignOut(ctx, repos, user.id, now);
   });
   ctx.bus.emit('presence:changed', { userId: user.id });
   if (closed) ctx.bus.emit('session:changed', { userId: user.id, at: now.toISOString() });
+  announceAwayBreak(ctx, user.id, plan, now);
 }
 
 /** Owner: an employee's desktop agents (Employee page, "Device info"). */

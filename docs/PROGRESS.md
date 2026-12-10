@@ -19,7 +19,7 @@ Update this at the end of every phase (the `/phase` command does it).
 | 13 | Departments, sub-admins, remove employee | done | 2026-12-10 | Departments page (add, rename, archive, move and add job roles), sub-admin access per department (Team live, alerts, hours; scoped on the server, 404 outside, 403 without access), Remove employee and Removed employees with Bring back. See "Phase 13" below. |
 | 14 | Projects and tasks for sub-admins, Completion tab | done | 2026-12-10 | The owner gives a project to a sub-admin (`projects.manager_id`); sub-admins get Team projects and Team tasks (AI breakdown, direct tasks, send and reassign only to their departments' employees and themselves, checked on the server); new Completion page for the owner (everything), sub-admins (their scope) and employees (their own tasks) with month, department, employee, project and status filters. See "Phase 14" below. |
 | 15 | Work types: field workers and freelancers | done | 2026-12-10 | The owner sets each employee's work type: Office (as before), Field (website on the phone, hours from Start day without the agent, no idle checks or blocking, location only at Start day, "Check in here" and End day; owner-only Field visits page with straight-line km per day) or Freelancer (desktop agent, never restricted, "Working on" gives hours per task, owner-only task prices). Consent v6. See "Phase 15" below. |
-| 16 | Breaks, holidays, paid leave, working-hours alerts | done | 2026-12-10 | Office and Field workers pick Lunch (30 min, once) or Tea (15 min, twice) within 1 hour a day (web and agent); when none fits, "Your breaks for today are over": End day or ask the owner for an extra break (minutes typed; owner approves or rejects). Reminder when the break time is up, BREAK_OVERRUN 5 min later, "8 hours done", DAY_SHORT, DAY_OVER_9H (WORKDAY alerts with beep, toast, push). Owner Holidays page and Paid leave per employee; no rules on Sundays, holidays, paid leave or for freelancers. See "Phase 16" below. |
+| 16 | Breaks, holidays, paid leave, working-hours alerts | done | 2026-12-10 (follow-up 2026-12-11) | Follow-up: quit, sign-out and a silent agent count as breaks; a holiday removes paid leave on its day; End day pauses the 9-hour clock. Office and Field workers pick Lunch (30 min, once) or Tea (15 min, twice) within 1 hour a day (web and agent); when none fits, "Your breaks for today are over": End day or ask the owner for an extra break (minutes typed; owner approves or rejects). Reminder when the break time is up, BREAK_OVERRUN 5 min later, "8 hours done", DAY_SHORT, DAY_OVER_9H (WORKDAY alerts with beep, toast, push). Owner Holidays page and Paid leave per employee; no rules on Sundays, holidays, paid leave or for freelancers. See "Phase 16" below. |
 | 17 | Salary slips and freelancer statements | todo | | |
 | 11 | Packaging and deployment | todo | | |
 | 12 | Hardening and handover | todo | | |
@@ -985,6 +985,79 @@ Client change request of 2026-12-09; the user's answers of 2026-12-10 are under 
 - The plan had out-of-scope Completion filters answer 404; after the review they match nothing instead (they only ever narrowed the scope, and a 404 broke stale links).
 - "Tasks they created" (BUILD_PLAN) became "their direct tasks"; tasks they wrote in a project follow the project (the user's answer after the security review).
 
+## Phase 16 follow-up — leaving work counts as a break, holiday over leave, the 9-hour clock (done 2026-12-11)
+The three open decisions of Phase 16; the user's answers of 2026-12-11 are under Decisions.
+
+**Built**
+- Data: migration `20261211190000_away_breaks`:
+  - `BreakKind` AWAY;
+  - `work_breaks.away_reason` (QUIT, SIGN_OUT, AGENT_SILENT);
+  - `work_breaks.overrun_alert_id`, so a removed break closes its overrun alert.
+- Shared:
+  - Stop takes `breakKind: AWAY` with `awayReason` (QUIT or SIGN_OUT).
+  - `AWAY_BREAK_MIN` (15), `QUIT_ANSWER_MIN` (3), `QUIT_BREAKS_OVER_ANSWER_MIN` (5).
+  - `breakLabel` ("Tea break (agent closed)").
+  - `WorkdayState.quitAnswerSec` and `quitBreaksOverAnswerSec`, divided by the test scale; `currentBreak.awayReason`.
+  - The new WORKDAY alert kind BREAK_UNAPPROVED, which goes to the owner and the department sub-admins.
+  - `HolidayAddResultSchema`.
+- Server:
+  - `planBreak('AWAY')` is never refused. It picks the approved extra break, else a Tea while one is offered, else a 15-min Away break, unapproved when the breaks are over (BREAK_UNAPPROVED after the commit).
+  - Web and agent sign-out start a SIGN_OUT break (`closeSessionAtSignOut`).
+  - The auto-close job starts an AGENT_SILENT break from the last heartbeat.
+  - Replayed heartbeats that reopen or extend an auto-closed session remove or shorten that break and close its overrun alert (`reconcileSilentBreaks`).
+  - The 9-hour clock is `atWorkMs`: working and breaks from the first Start day, so the time after End day does not count.
+  - `addHoliday` removes paid leave on that day (audited `paid_leave.removed_for_holiday`) and says for how many employees.
+- Agent: one Quit / Sign out question (`shared/quit-text.ts`), from the tray and the window's Sign out:
+  - **Continue / Cancel**: the break starts on its own after `quitAnswerSec`, and the question stays open.
+  - With the breaks over: **Ask for a 15-min break / End day and quit (sign out) / Cancel**. After `quitBreaksOverAnswerSec` the question closes (`showMessageBox` `signal`), the AWAY stop runs and the window shows the break.
+  - The old "session ends about 3 minutes after you quit" line is gone.
+- Web:
+  - The employee's Log out reads the session and the day first and says the time away is a break (breaks over: Log out anyway or Cancel).
+  - Break titles say why ("Away (signed out)").
+  - Holidays says how much paid leave a new holiday removed.
+
+**Tests**
+- `pnpm typecheck`, `pnpm lint` and `pnpm test` pass after the review fixes. Unit 1379: shared 166, face 14, server 614, web 210, agent 375.
+- Playwright: `workday`, `guards` and `realtime` on desktop and phone (18 passed), and `agent` (5 passed); `agent` and `workday` again after the review fixes (9 passed). The holidays test adds a holiday over a paid-leave day. The agent spec answers the native Sign out question in the main process and checks its words.
+- Server (`routes/workday.test.ts`):
+  - Stop AWAY: Tea, then Away when only Lunch fits; with the breaks over BREAK_UNAPPROVED once, to the owner and the sub-admin; an approved extra break is used.
+  - Web and agent sign-out start the break.
+  - A silent agent: a break from its last heartbeat, with no BREAK_UNAPPROVED; when its saved heartbeats come in, the break is removed and the overrun alert closed.
+  - No break on a day without rules.
+  - The 9-hour clock after End day and Start work again.
+  - After the reviews:
+    - the second BREAK_UNAPPROVED of the day is quiet;
+    - a silent break taken with the breaks over is reported at Start;
+    - a silent break moved by saved heartbeats is due again from its new start, and its old overrun alert is closed;
+    - the removal is audited.
+- Other tests:
+  - `routes/holidays.test.ts`: a holiday removes the leave on its day only, audited, with the count.
+  - `workday-rules.test.ts`: `atWorkMs`.
+  - Agent `quit-text.test.ts`, and `agent-core` (the AWAY stop body).
+  - Web `lib/workday.test.ts`: the Log out words, the holiday text, break titles.
+
+**Reviews (security-reviewer and code-reviewer, 2026-12-11), fixed**
+- **BREAK_UNAPPROVED flood.** A Start / Stop AWAY loop raised one alert per cycle. Each one is still stored, but only the first of the IST day beeps and pushes; later ones are quiet.
+- **Force quit avoided the alert.** A silent agent's Away break taken with the breaks over is now reported when the employee presses Start or End day and the break is still there (a real absence, not a Wi-Fi drop).
+- **Removed silent breaks left no trace.** The removal is audited (`work_break.removed_agent_offline`, with the break, its overrun alert and whether that was closed), and the closed-alert count is exact.
+- **Sign-out could fail.** If the approved extra break expired at the same moment, the logout failed, and the agent's device token stayed valid. Leaving now falls back to a plain Away break and never fails.
+- **A moved silent break kept its old marks.** Saved heartbeats that move the break's start now reset its reminder and overrun, and close the overrun alert raised from the old start.
+- **Overrun job against the heartbeat replay.** The overrun claim now takes the user's lock and re-reads the break, so a break removed or moved meanwhile gets no alert.
+- **A silent break cut at midnight and then removed was not replaced** when the session closed again later. It is now.
+- **Other fixes:**
+  - The quit and sign-out question shows the agent window first (on macOS it is a sheet on that window).
+  - Paid-leave cards refresh after a holiday removed leave.
+
+**Reviews, left as they are**
+- Saved heartbeats remove a silent break even when they are IDLE: the session ran, as it does online, and idle time is not counted as work. Idle alerts that arrive late are stored without a beep, as before.
+- A holiday and paid leave added for the same day at the same instant (two owner requests) can still leave both. Owner-only and very unlikely.
+- A Sign out pressed while the quit question is open brings the window forward and does nothing else.
+
+**Deviations from the plan**
+- The agent sends Stop AWAY (SIGN_OUT) before signing out. The server's logout also starts the SIGN_OUT break, for the web and for an agent that could not send the stop.
+- Web Log out uses the browser's confirm (OK / Cancel), so "Ask for an extra break" and "End day" are a hint to use My Day instead of buttons.
+- "End day" in the breaks-over question ends the day, then quits or signs out (labelled so).
+
 ## Phase 16 — Breaks, holidays, paid leave, working-hours alerts (done 2026-12-10)
 Client change request of 2026-12-09; the user's answers of 2026-12-10 (including the change at plan approval: two choices and an approval flow for extra breaks) are under Decisions.
 
@@ -1279,6 +1352,17 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
   - Field workers: phone only, no agent, hours from Start day, location at Start day, check-ins and End day; travelling allowance = straight-line km x rate.
   - Freelancers: fixed price per task, hours per task shown, desktop agent without blocking, monthly statement.
 - 2026-12-09: all consents are taken (client approved consent v2026-12-v5); the Own laptops switch starts On.
+- Phase 16 follow-up (2026-12-11), the user's answers:
+  - A holiday added on a day someone already has paid leave removes that leave (the day counts once, as the holiday). Removing the holiday later does not bring it back.
+  - Quitting the agent or signing out while working counts as break time:
+    - with breaks left, the question says so; Continue starts a 15-min break that counts as a Tea while one is left. With no answer it starts on its own after 3 min (the question does not say so) and stays open; the agent stays open on the break;
+    - with the breaks over, the question offers asking the owner for an extra break (or End day); with no answer for 5 min the owner is told (BREAK_UNAPPROVED) and the break starts.
+  - When no question can be shown (crash, force quit, shutdown, sleep), the auto-closed time is a break too.
+  - "Past 9 hours" after End day and Start work again: left to me. End day pauses the 9-hour clock: it counts time at work today (working and breaks) from the first Start day.
+  - My calls:
+    - a silent agent's break is removed again when its saved heartbeats show it was only offline, and it never raises BREAK_UNAPPROVED (a Wi-Fi drop must not alert; BREAK_OVERRUN still comes);
+    - a silent agent never uses an approved extra break;
+    - the web Log out uses the browser's confirm, with "Log out anyway" in place of the agent's timers.
 - Phase 16 (2026-12-10), the user's answers:
   - When less of the hour is left than any choice needs, the hour counts as used (the breaks are over).
   - No day rules on Sundays.
@@ -1315,9 +1399,15 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
   - End day early on another test employee: "Day ended short".
   - Do the same breaks in the desktop agent on your Windows test account (never your daily one). Check the tray items, the "Take a break…" dialog, and the notice window with a beep for the reminder and the owner's answer.
   - On a holiday or a paid-leave day you add for today, My Day says so and Break is the plain Stop.
-- [ ] Phase 16 [DECISION]: a holiday added on a day that already has paid leave keeps the leave row. Should Phase 17 count such a day once (as the holiday), or should adding the holiday remove the leave?
-- [ ] Phase 16 [DECISION]: quitting the agent or signing out ends the session without a break row, so that pause does not use the 1 hour. Should it count as break time?
-- [ ] Phase 16 [DECISION]: "past 9 hours" counts from the day's first Start day even after End day and Start work again, so it fires as soon as they restart late in the day. Should End day reset it?
+- [x] Phase 16 [DECISION] (answered 2026-12-11, built in the follow-up): a holiday removes paid leave on its day; quit, sign-out and a silent agent count as breaks; End day pauses the 9-hour clock.
+- [ ] Phase 16 follow-up [SETUP]: run `pnpm db:migrate` (adds the Away break kind, `away_reason`, the overrun alert link), then restart `pnpm dev` and the agent.
+- [ ] Phase 16 follow-up [TEST] with `WORKDAY_TEST_SCALE=60` (the quit timers become 3 s and 5 s), on your Windows test account (never your daily one):
+  - Start day, then Quit from the tray. The question says the break counts as a Tea; leave it unanswered: after about 3 s My Day shows "Tea break (agent closed)" and the question is still there. Cancel keeps the agent open on the break.
+  - Use up the breaks, then Quit and leave the question: after about 5 s it closes, the window shows the break, and the owner gets "Break without approval". Again with "Ask for a 15-min break": the owner gets the request and the agent stays open.
+  - Sign out from the window while working: the same questions.
+  - Start day and end the agent's process in Task Manager: about 3 min later (not scaled) My Day shows "Away (agent offline)" or "Tea break (agent offline)".
+  - On the web, Log out while working: the question says the time away is a break.
+  - Holidays: add a holiday on a day a test employee has paid leave; the page says the leave was removed.
 - [x] Phase 16 [DECISION] defaults (answered 2026-12-10): reminder when the break time is up, owner alert 5 min later, short day also at 00:05.
 - [ ] Phase 0: open http://localhost:5173 after `pnpm dev`. The page shows Server: OK and Database: OK. Then run `docker compose stop db`; within 10 s it should show Database: Down with the Docker hint. Run `docker compose start db` afterwards.
 - [ ] Phase 0: open `.env` yourself and note OWNER_PASSWORD (generated; used by the Phase 1 seed). Never share `.env`.

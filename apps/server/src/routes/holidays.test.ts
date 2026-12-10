@@ -1,4 +1,9 @@
-import { HolidaySchema, PaidLeaveAddResultSchema, PaidLeaveListSchema } from '@lk/shared';
+import {
+  HolidayAddResultSchema,
+  HolidaySchema,
+  PaidLeaveAddResultSchema,
+  PaidLeaveListSchema,
+} from '@lk/shared';
 import type { HTTPMethods } from 'fastify';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bearer, createHarness, type Harness } from '../test/helpers';
@@ -108,6 +113,34 @@ describe('holidays and paid leave (Phase 16, owner only)', () => {
       'paid_leave.added',
       'paid_leave.removed',
     ]);
+  });
+
+  it('a holiday added on a paid-leave day removes that leave (decided 2026-12-11)', async () => {
+    const other = await h.registerEmployee({ email: 'priya@example.com' });
+    const leave = (userId: string) => `/api/v1/employees/${userId}/paid-leave`;
+    // Mon 9 and Tue 10 Nov for one employee, Mon 9 for the other.
+    await call('POST', leave(employee.userId), owner, { from: '2026-11-09', to: '2026-11-10' });
+    await call('POST', leave(other.userId), owner, { from: '2026-11-09', to: '2026-11-09' });
+
+    const added = await call('POST', '/api/v1/holidays', owner, { day: '2026-11-09', name: 'X' });
+    expect(added.statusCode, added.body).toBe(201);
+    expect(data(added, HolidayAddResultSchema).paidLeaveRemoved).toBe(2);
+
+    const days = async (userId: string) =>
+      data(await call('GET', `${leave(userId)}?year=2026`, owner), PaidLeaveListSchema).days;
+    expect(await days(employee.userId)).toEqual(['2026-11-10']);
+    expect(await days(other.userId)).toEqual([]);
+    const audits = await h.db.auditLog.findMany({
+      where: { action: 'paid_leave.removed_for_holiday' },
+    });
+    expect(audits.map((a) => a.entityId).sort()).toEqual([employee.userId, other.userId].sort());
+
+    // Removing the holiday does not bring the leave back; a holiday on a free day removes none.
+    const holiday = data(added, HolidaySchema);
+    await call('DELETE', `/api/v1/holidays/${holiday.id}`, owner);
+    expect(await days(other.userId)).toEqual([]);
+    const free = await call('POST', '/api/v1/holidays', owner, { day: '2026-11-11', name: 'Y' });
+    expect(data(free, HolidayAddResultSchema).paidLeaveRemoved).toBe(0);
   });
 
   it('paid leave: ranges are checked, the owner and freelancers have none', async () => {

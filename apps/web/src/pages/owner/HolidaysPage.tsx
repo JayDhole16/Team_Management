@@ -14,6 +14,7 @@ import {
 } from '../../components/ui';
 import { serverNow } from '../../api/clock';
 import { formatDay, istDate } from '../../lib/time';
+import { holidayAddedText } from '../../lib/workday';
 
 export const HOLIDAYS_KEY = ['holidays'] as const;
 
@@ -39,8 +40,8 @@ export function HolidaysPage() {
       <PageHeader title="Holidays" />
       <p className="text-sm text-gray-700 md:max-w-2xl">
         Company holidays for everyone. On a holiday there are no break times or working-hours
-        alerts, and paid leave is not counted on it. Sundays are always off, so you do not need to
-        add them.
+        alerts. Adding a holiday on a day someone already has paid leave removes that leave (the day
+        counts once, as the holiday). Sundays are always off, so you do not need to add them.
       </p>
       <AddHoliday onAdded={(day) => setYear(Number(day.slice(0, 4)))} />
       <Card className="space-y-3">
@@ -91,13 +92,21 @@ function useRefreshHolidays() {
 
 function AddHoliday({ onAdded }: { onAdded: (day: string) => void }) {
   const refresh = useRefreshHolidays();
+  const queryClient = useQueryClient();
   const [day, setDay] = useState('');
   const [name, setName] = useState('');
+  const [done, setDone] = useState<string | null>(null);
   const add = useMutation({
     mutationFn: () => addHoliday({ day, name: name.trim() }),
+    onMutate: () => setDone(null),
     onSuccess: async (holiday) => {
       setDay('');
       setName('');
+      setDone(holidayAddedText(holiday.name, holiday.paidLeaveRemoved));
+      // Paid-leave cards still open elsewhere drop the removed days.
+      if (holiday.paidLeaveRemoved > 0) {
+        await queryClient.invalidateQueries({ queryKey: ['paid-leave'] });
+      }
       onAdded(holiday.day);
       await refresh();
     },
@@ -131,6 +140,11 @@ function AddHoliday({ onAdded }: { onAdded: (day: string) => void }) {
       </form>
       <div className="mt-2">
         <ErrorBox error={add.error} />
+        {done && (
+          <p className="text-sm text-green-700" role="status" data-testid="holiday-added">
+            {done}
+          </p>
+        )}
       </div>
     </Card>
   );

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { istDayRange } from './hours';
 import {
+  atWorkMs,
   breakSummary,
   breakUsedMs,
   dayRulesOff,
@@ -200,12 +201,42 @@ describe('dayStart', () => {
   });
 });
 
+describe('atWorkMs (the 9-hour clock, decided 2026-12-11)', () => {
+  const span = (from: string, to: string | null) => ({
+    startedAt: ist(from),
+    endedAt: to ? ist(to) : null,
+  });
+  const hours = (ms: number) => ms / (60 * MIN);
+
+  it('a normal day: working and breaks from the first Start day', () => {
+    const spans = [span('09:00', '13:00'), span('13:00', '13:30'), span('13:30', null)];
+    expect(hours(atWorkMs(spans, ist('09:00'), ist('18:00')))).toBe(9);
+  });
+
+  it('End day pauses it: the gap until Start work again does not count', () => {
+    // 09:00 to 17:30, End day; Start work again at 21:00.
+    const spans = [span('09:00', '17:30'), span('21:00', null)];
+    expect(hours(atWorkMs(spans, ist('09:00'), ist('21:15')))).toBe(8.75);
+    expect(hours(atWorkMs(spans, ist('09:00'), ist('21:30')))).toBe(9);
+  });
+
+  it('a running break counts up to now; overlaps count once', () => {
+    const spans = [span('09:00', '12:00'), span('12:00', null), span('11:30', '12:30')];
+    expect(hours(atWorkMs(spans, ist('09:00'), ist('13:00')))).toBe(4);
+  });
+
+  it('nothing before the first Start day (a session from yesterday) or after now', () => {
+    const night = { startedAt: ist('22:00', '2026-10-18'), endedAt: ist('00:30') };
+    expect(hours(atWorkMs([night, span('09:00', null)], ist('09:00'), ist('10:00')))).toBe(1);
+    expect(atWorkMs([], ist('09:00'), ist('10:00'))).toBe(0);
+  });
+});
+
 describe('dueDayChecks', () => {
   const base = {
-    now: ist('17:00'),
-    startedAt: ist('09:00'),
     status: 'WORKING' as const,
     countedMs: 7 * 60 * MIN,
+    atWorkMs: 8 * 60 * MIN,
     eightHoursAt: null,
     overNineAt: null,
     scale: 1,
@@ -219,19 +250,21 @@ describe('dueDayChecks', () => {
     ).toBe(false);
   });
 
-  it('9 hours: wall time since the first Start day, while the day is not ended, once', () => {
-    expect(dueDayChecks({ ...base, now: ist('17:59') }).overNine).toBe(false);
-    expect(dueDayChecks({ ...base, now: ist('18:00') }).overNine).toBe(true);
+  it('9 hours at work, while the day is not ended, once', () => {
+    const nine = 9 * 60 * MIN;
+    expect(dueDayChecks({ ...base, atWorkMs: nine - MIN }).overNine).toBe(false);
+    expect(dueDayChecks({ ...base, atWorkMs: nine }).overNine).toBe(true);
     // On a break still counts (the day is not ended).
-    expect(dueDayChecks({ ...base, now: ist('18:30'), status: 'PAUSED' }).overNine).toBe(true);
-    expect(dueDayChecks({ ...base, now: ist('18:30'), status: 'ENDED' }).overNine).toBe(false);
-    expect(dueDayChecks({ ...base, now: ist('19:00'), overNineAt: ist('18:00') }).overNine).toBe(
+    expect(dueDayChecks({ ...base, atWorkMs: nine, status: 'PAUSED' }).overNine).toBe(true);
+    expect(dueDayChecks({ ...base, atWorkMs: nine, status: 'ENDED' }).overNine).toBe(false);
+    expect(dueDayChecks({ ...base, atWorkMs: nine, status: 'NOT_STARTED' }).overNine).toBe(false);
+    expect(dueDayChecks({ ...base, atWorkMs: nine, overNineAt: ist('18:00') }).overNine).toBe(
       false,
     );
   });
 
   it('follows the test scale', () => {
-    const scaled = { ...base, scale: 60, now: new Date(ist('09:00').getTime() + 9 * MIN) };
+    const scaled = { ...base, scale: 60, atWorkMs: 9 * MIN };
     expect(dueDayChecks({ ...scaled, countedMs: 8 * MIN })).toEqual({
       eightHours: true,
       overNine: true,

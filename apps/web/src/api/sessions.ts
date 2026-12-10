@@ -1,13 +1,19 @@
 import {
   DayInfoSchema,
+  SessionCurrentSchema,
   WorkSessionSchema,
   type DayInfo,
   type EndDayBody,
+  type SessionCurrent,
   type SessionStartBody,
   type StopSessionBody,
   type WorkSession,
 } from '@lk/shared';
-import { apiPost } from './client';
+import { apiGet, apiPost } from './client';
+
+/** The open session, if any. */
+export const fetchCurrentSession = (): Promise<SessionCurrent> =>
+  apiGet('/sessions/current', SessionCurrentSchema);
 
 /**
  * Idempotent: returns the open session if there already is one. A field worker sends the

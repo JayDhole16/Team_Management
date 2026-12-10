@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { useUser } from '../../auth/AuthProvider';
 import { Card, PageHeader } from '../../components/ui';
-import { EMPLOYEE_LOGOUT_WARNING } from '../../layouts/EmployeeLayout';
+import { employeeLogoutWarning } from '../../lib/logout-warning';
 import { LogoutButton } from '../../layouts/AppShell';
 
 /** A sub-admin's phone tab "More" (Phase 13): the pages the Team tab pushed out of the bar. */
@@ -32,7 +32,7 @@ export function EmployeeMorePage() {
         </Link>
       ))}
       <div className="md:hidden">
-        <LogoutButton warning={EMPLOYEE_LOGOUT_WARNING} />
+        <LogoutButton warning={employeeLogoutWarning} />
       </div>
     </div>
   );

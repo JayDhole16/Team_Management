@@ -36,7 +36,7 @@ export function AppShell({
 }: {
   nav: NavItem[];
   tabs: NavItem[];
-  logoutWarning?: string;
+  logoutWarning?: LogoutWarning;
   /** Shown in the top bar on every page (the owner's alert sound button). */
   headerExtra?: ReactNode;
 }) {
@@ -109,11 +109,14 @@ function SideLink({ item }: { item: NavItem }) {
   );
 }
 
+/** The question before logging out: fixed, or read when the button is pressed. */
+export type LogoutWarning = string | (() => Promise<string>);
+
 export function LogoutButton({
   warning,
   children,
 }: {
-  warning?: string | undefined;
+  warning?: LogoutWarning | undefined;
   children?: ReactNode;
 }) {
   const { logout } = useAuth();
@@ -121,7 +124,12 @@ export function LogoutButton({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   async function onClick() {
-    if (warning && !window.confirm(warning)) return;
+    if (warning) {
+      setBusy(true);
+      const text = typeof warning === 'string' ? warning : await warning();
+      setBusy(false);
+      if (!window.confirm(text)) return;
+    }
     setBusy(true);
     setFailed(false);
     try {

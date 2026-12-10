@@ -20,7 +20,12 @@ import { isOwnPage } from './window';
  */
 export function registerIpc(
   core: AgentCore,
-  actions: { openDashboard: () => void; openProfile: () => void },
+  actions: {
+    openDashboard: () => void;
+    openProfile: () => void;
+    /** Sign out asks first while working (the time away is a break, 2026-12-11). */
+    signOut: () => Promise<void>;
+  },
 ): void {
   function handle<S extends z.ZodType>(
     channel: string,
@@ -46,7 +51,9 @@ export function registerIpc(
   });
   handle(IPC.login, LoginInputSchema, (input) => core.login(input));
   handle(IPC.startSession, NoInputSchema, () => core.startSession());
-  handle(IPC.stopSession, StopSessionInputSchema, (input) => core.stopSession(input?.breakKind));
+  handle(IPC.stopSession, StopSessionInputSchema, (input) =>
+    core.stopSession(input?.breakKind, input?.awayReason),
+  );
   handle(IPC.requestExtraBreak, RequestExtraBreakInputSchema, (input) =>
     core.requestExtraBreak(input.minutes),
   );
@@ -58,6 +65,6 @@ export function registerIpc(
   handle(IPC.runCameraTest, NoInputSchema, () => core.runCameraTest());
   handle(IPC.openProfile, NoInputSchema, () => actions.openProfile());
   handle(IPC.openDashboard, NoInputSchema, () => actions.openDashboard());
-  handle(IPC.signOut, NoInputSchema, () => core.signOut());
+  handle(IPC.signOut, NoInputSchema, () => actions.signOut());
   handle(IPC.backToLogin, NoInputSchema, () => core.backToLogin());
 }

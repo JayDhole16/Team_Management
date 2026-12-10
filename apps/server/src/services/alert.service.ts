@@ -146,7 +146,10 @@ export function teamAlertScope(
     // requests (only the owner answers them, decided 2026-12-10).
     OR: [
       { kind: { in: ['IDLE', 'TAMPER'] } },
-      { kind: 'WORKDAY', workdayKind: { in: ['BREAK_OVERRUN', 'DAY_SHORT', 'DAY_OVER_9H'] } },
+      {
+        kind: 'WORKDAY',
+        workdayKind: { in: ['BREAK_OVERRUN', 'DAY_SHORT', 'DAY_OVER_9H', 'BREAK_UNAPPROVED'] },
+      },
     ],
     // Never their own alerts: a sub-admin must not close an alert about themselves.
     userId: { not: viewerId },

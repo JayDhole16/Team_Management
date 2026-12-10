@@ -147,28 +147,65 @@ export function dayStart(
   return first === null ? null : new Date(first);
 }
 
+export interface Span {
+  startedAt: Date;
+  /** Null while it runs: it counts up to the end of the window. */
+  endedAt: Date | null;
+}
+
+/**
+ * Time at work (decided 2026-12-11): the union of the sessions and breaks inside [from, to]. From
+ * the day's first Start day (`dayStart`) to now, that is the 9-hour clock: working and breaks
+ * count, the time after End day (no session, no break) does not, so End day pauses the clock and
+ * Start work again carries on from where it stopped.
+ */
+export function atWorkMs(spans: readonly Span[], from: Date, to: Date): number {
+  const parts = spans
+    .map((s) => ({
+      start: Math.max(s.startedAt.getTime(), from.getTime()),
+      end: Math.min((s.endedAt ?? to).getTime(), to.getTime()),
+    }))
+    .filter((p) => p.end > p.start)
+    .sort((a, b) => a.start - b.start);
+  let total = 0;
+  let curStart = -Infinity;
+  let curEnd = -Infinity;
+  for (const p of parts) {
+    if (p.start > curEnd) {
+      if (curEnd > curStart) total += curEnd - curStart;
+      curStart = p.start;
+      curEnd = p.end;
+    } else if (p.end > curEnd) {
+      curEnd = p.end;
+    }
+  }
+  if (curEnd > curStart) total += curEnd - curStart;
+  return total;
+}
+
 export interface DayCheckInput {
-  now: Date;
-  /** First Start day of today (see `dayStart`). */
-  startedAt: Date | null;
   status: DayStatus;
   /** Counted work time today (services/hours.ts). */
   countedMs: number;
+  /** Time at work today, from the first Start day (see `atWorkMs`). */
+  atWorkMs: number;
   eightHoursAt: Date | null;
   overNineAt: Date | null;
   scale: number;
 }
 
-/** "Your 8 hours are done" once a day; DAY_OVER_9H once a day while the day is not ended. */
+/**
+ * "Your 8 hours are done" once a day; DAY_OVER_9H once a day after 9 hours at work while the day
+ * is not ended.
+ */
 export function dueDayChecks(input: DayCheckInput): { eightHours: boolean; overNine: boolean } {
   const eightHours =
     input.eightHoursAt === null && input.countedMs >= ruleMs(DAY_TARGET_HOURS * 60, input.scale);
   const overNine =
     input.overNineAt === null &&
-    input.startedAt !== null &&
     input.status !== 'ENDED' &&
     input.status !== 'NOT_STARTED' &&
-    input.now.getTime() - input.startedAt.getTime() >= ruleMs(DAY_MAX_HOURS * 60, input.scale);
+    input.atWorkMs >= ruleMs(DAY_MAX_HOURS * 60, input.scale);
   return { eightHours, overNine };
 }
 

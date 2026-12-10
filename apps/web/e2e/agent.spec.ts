@@ -123,10 +123,16 @@ test.describe('desktop agent', () => {
     await expect(agent.getByText('Working', { exact: true })).toBeVisible();
     await expect(page.getByText('Working', { exact: true })).toBeVisible();
 
-    // Sign out on the agent ends the session everywhere.
+    // Sign out on the agent ends the session everywhere. While working it asks first (the time
+    // away is a break, 2026-12-11): a native question Playwright cannot click, so the main
+    // process answers Continue and the question is checked.
+    const asked = await answerNativeQuestions(app);
     await agent.getByRole('button', { name: 'Sign out' }).click();
     await expect(agent.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await expect(page.getByText('On break', { exact: true })).toBeVisible();
+    expect(await asked()).toContainEqual(
+      expect.objectContaining({ message: 'Signing out stops your work and starts a break.' }),
+    );
   });
 
   test('presence check with the real face library: nobody at the camera, owner alerted, answered', async ({
@@ -190,6 +196,7 @@ test.describe('desktop agent', () => {
 
     // Sign out ends the session first: with Own laptops On (the default), closing the agent in a
     // session would tell the owner "the desktop agent was closed during a work session".
+    await answerNativeQuestions(app);
     await agent.getByRole('button', { name: 'Sign out' }).click();
     await expect(agent.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
@@ -389,4 +396,23 @@ function connectThrough(host: string): Promise<number> {
     req.on('error', reject);
     req.end();
   });
+}
+
+/**
+ * The agent's native questions (Quit, Sign out) cannot be clicked by Playwright: from now on the
+ * main process answers each with its first button (Continue). Returns what was asked.
+ */
+async function answerNativeQuestions(app: ElectronApplication) {
+  await app.evaluate(({ dialog }) => {
+    const asked: { title?: string; message: string; buttons?: string[] }[] = [];
+    (globalThis as { __lkAsked?: typeof asked }).__lkAsked = asked;
+    // Only the e2e test replaces it; the signature matches the overload used by the agent.
+    dialog.showMessageBox = ((...args: unknown[]) => {
+      const options = args.at(-1) as { title?: string; message: string; buttons?: string[] };
+      asked.push({ title: options.title, message: options.message, buttons: options.buttons });
+      return Promise.resolve({ response: 0, checkboxChecked: false });
+    }) as typeof dialog.showMessageBox;
+  });
+  return () =>
+    app.evaluate(() => (globalThis as { __lkAsked?: { message: string }[] }).__lkAsked ?? []);
 }

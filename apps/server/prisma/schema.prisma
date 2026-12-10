@@ -140,6 +140,20 @@ enum BreakKind {
   EXTRA
   /// A plain Stop without a choice (an older agent) while a choice still fitted.
   UNSPECIFIED
+  /// The employee left (quit, sign-out, agent silent) with no Tea left to count it as
+  /// (2026-12-11). Planned as 15 minutes.
+  AWAY
+}
+
+/// Why a break started without a choice (2026-12-11).
+enum AwayReason {
+  /// The employee quit the desktop agent (or did not answer its quit question).
+  QUIT
+  /// Sign out on the web or in the agent.
+  SIGN_OUT
+  /// The agent went silent and the session was auto-closed. Removed again if the agent was
+  /// only offline and its saved heartbeats reopen the session.
+  AGENT_SILENT
 }
 
 /// Phase 16: an extra break asked of the owner. PENDING and APPROVED are "open" (one per user).
@@ -647,6 +661,7 @@ model Alert {
   ownerAckBy   User?         @relation("AlertAckedBy", fields: [ownerAckById], references: [id])
   device       Device?       @relation(fields: [deviceId], references: [id])
   breakRequest BreakRequest?
+  overrunBreak WorkBreak?
 
   @@index([ownerAckAt, at])
   @@index([userId, at])
@@ -807,23 +822,29 @@ model TaskTimeEntry {
 /// Phase 16: a break (Stop) of an Office or Field worker on a day with break rules. Ends at the
 /// next start, at End day, or at midnight (Asia/Kolkata). Its real length counts toward the hour.
 model WorkBreak {
-  id               String    @id @default(uuid()) @db.Uuid
-  userId           String    @map("user_id") @db.Uuid
+  id               String      @id @default(uuid()) @db.Uuid
+  userId           String      @map("user_id") @db.Uuid
   /// Calendar date in Asia/Kolkata.
-  day              DateTime  @db.Date
+  day              DateTime    @db.Date
   kind             BreakKind
-  /// Lunch 30, Tea 15, Extra as approved; null for UNSPECIFIED (no reminder).
-  plannedMin       Int?      @map("planned_min")
-  startedAt        DateTime  @map("started_at")
-  endedAt          DateTime? @map("ended_at")
+  /// Lunch 30, Tea 15, Away 15, Extra as approved, UNSPECIFIED the longest choice that fitted;
+  /// null only for rows stored without a length.
+  plannedMin       Int?        @map("planned_min")
+  startedAt        DateTime    @map("started_at")
+  endedAt          DateTime?   @map("ended_at")
   /// "Your break time is up" sent to the employee.
-  remindedAt       DateTime? @map("reminded_at")
+  remindedAt       DateTime?   @map("reminded_at")
   /// BREAK_OVERRUN alert raised (5 minutes after the planned end).
-  overrunAlertedAt DateTime? @map("overrun_alerted_at")
-  createdAt        DateTime  @default(now()) @map("created_at")
+  overrunAlertedAt DateTime?   @map("overrun_alerted_at")
+  /// That alert, so a break removed again (AGENT_SILENT) can close it.
+  overrunAlertId   String?     @unique @map("overrun_alert_id") @db.Uuid
+  /// Set when the break started because the employee left (2026-12-11).
+  awayReason       AwayReason? @map("away_reason")
+  createdAt        DateTime    @default(now()) @map("created_at")
 
-  user    User          @relation(fields: [userId], references: [id])
-  request BreakRequest?
+  user         User          @relation(fields: [userId], references: [id])
+  request      BreakRequest?
+  overrunAlert Alert?        @relation(fields: [overrunAlertId], references: [id], onDelete: SetNull)
 
   /// At most one open break per user, enforced by the database.
   @@unique([userId], map: "work_breaks_one_open_per_user", where: raw("ended_at IS NULL"))

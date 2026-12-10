@@ -1,6 +1,8 @@
 import {
+  AWAY_BREAK_MIN,
   BREAK_CHOICE_MIN,
   BREAK_KIND_LABELS,
+  breakLabel,
   formatMinutes,
   type BreakChoice,
   type BreakRequestView,
@@ -43,7 +45,7 @@ export function rulesOffText(state: WorkdayState): string | null {
 }
 
 export interface BreakStatus {
-  /** "Lunch break · back by 13:30", or "Break" for a plain one. */
+  /** "Lunch break · back by 13:30", "Away (signed out) · back by 13:30", or "Break". */
   title: string;
   /** Seconds until the planned end (0 once it has passed); null for a plain break. */
   leftSec: number | null;
@@ -53,7 +55,7 @@ export interface BreakStatus {
 
 /** The running break, at the server's current time. */
 export function breakStatus(current: CurrentBreak, serverNowMs: number): BreakStatus {
-  const label = BREAK_KIND_LABELS[current.kind];
+  const label = breakLabel(current.kind, current.awayReason);
   if (!current.plannedEndAt) return { title: label, leftSec: null, overMin: 0 };
   const endMs = Date.parse(current.plannedEndAt);
   const diff = endMs - serverNowMs;
@@ -93,4 +95,33 @@ export function parseExtraMinutes(
     return { ok: false, message: `Ask for ${min} to ${max} minutes.` };
   }
   return { ok: true, minutes };
+}
+
+/** Owner, Holidays: "Diwali added. Paid leave on that day was removed for 2 employees." */
+export function holidayAddedText(name: string, paidLeaveRemoved: number): string {
+  if (paidLeaveRemoved === 0) return `${name} added.`;
+  const who = paidLeaveRemoved === 1 ? '1 employee' : `${paidLeaveRemoved} employees`;
+  return `${name} added. Paid leave on that day was removed for ${who}.`;
+}
+
+/**
+ * Log out while working (decided 2026-12-11): the time away is a break, which the server starts.
+ * `workday` null (not loaded, or no day rules) or no running session: the plain warning.
+ */
+export function logoutWarning(workday: WorkdayState | null, working: boolean): string {
+  if (!working || !workday?.rulesOn) return 'Logging out ends your work session. Log out now?';
+  if (workday.request?.status === 'APPROVED') {
+    return `Logging out stops your work and starts your approved extra break (${workday.request.minutes} min). Log out now?`;
+  }
+  if (!workday.breaksOver && workday.choices.length > 0) {
+    const counts = workday.choices.includes('TEA')
+      ? `It counts as a Tea break (${AWAY_BREAK_MIN} min).`
+      : `It counts as a ${AWAY_BREAK_MIN}-min break.`;
+    return `Logging out stops your work and starts a break. ${counts} Log out now?`;
+  }
+  return (
+    'Your breaks for today are over. Logging out now starts a break without the owner’s ' +
+    'approval, and the owner is told. To ask for an extra break or end your day, press Cancel ' +
+    'and use My Day. Log out anyway?'
+  );
 }
