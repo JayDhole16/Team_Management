@@ -264,3 +264,18 @@ export function istSundayToday(): boolean {
   }).format(new Date());
   return day === 'Sun';
 }
+
+/** Phase 17: the owner-only joining date (so a new test employee worked in an earlier month). */
+export async function setJoiningDateViaApi(
+  request: APIRequestContext,
+  employeeId: string,
+  joiningDate: string,
+) {
+  await asOwner(request, async (token) => {
+    const res = await request.patch(`/api/v1/employees/${employeeId}`, {
+      headers: { authorization: `Bearer ${token}` },
+      data: { joiningDate },
+    });
+    expect(res.ok(), `joining date: ${res.status()}`).toBeTruthy();
+  });
+}

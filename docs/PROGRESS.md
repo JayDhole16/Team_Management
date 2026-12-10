@@ -20,7 +20,7 @@ Update this at the end of every phase (the `/phase` command does it).
 | 14 | Projects and tasks for sub-admins, Completion tab | done | 2026-12-10 | The owner gives a project to a sub-admin (`projects.manager_id`); sub-admins get Team projects and Team tasks (AI breakdown, direct tasks, send and reassign only to their departments' employees and themselves, checked on the server); new Completion page for the owner (everything), sub-admins (their scope) and employees (their own tasks) with month, department, employee, project and status filters. See "Phase 14" below. |
 | 15 | Work types: field workers and freelancers | done | 2026-12-10 | The owner sets each employee's work type: Office (as before), Field (website on the phone, hours from Start day without the agent, no idle checks or blocking, location only at Start day, "Check in here" and End day; owner-only Field visits page with straight-line km per day) or Freelancer (desktop agent, never restricted, "Working on" gives hours per task, owner-only task prices). Consent v6. See "Phase 15" below. |
 | 16 | Breaks, holidays, paid leave, working-hours alerts | done | 2026-12-10 (follow-up 2026-12-11) | Follow-up: quit, sign-out and a silent agent count as breaks; a holiday removes paid leave on its day; End day pauses the 9-hour clock. Office and Field workers pick Lunch (30 min, once) or Tea (15 min, twice) within 1 hour a day (web and agent); when none fits, "Your breaks for today are over": End day or ask the owner for an extra break (minutes typed; owner approves or rejects). Reminder when the break time is up, BREAK_OVERRUN 5 min later, "8 hours done", DAY_SHORT, DAY_OVER_9H (WORKDAY alerts with beep, toast, push). Owner Holidays page and Paid leave per employee; no rules on Sundays, holidays, paid leave or for freelancers. See "Phase 16" below. |
-| 17 | Salary slips and freelancer statements | todo | | |
+| 17 | Salary slips and freelancer statements | done | 2026-12-11 | Owner sets each Office or Field worker's monthly salary and one rate per km. Slips are made as drafts on the 10th (owner only) and published to employees on the 12th, then locked. Pay = salary for Mon-Sat working days minus holidays, paid leave in full, the other days by the share of 8 h a day worked (capped), plus km x rate for field workers. Freelancers get a statement of tasks completed in the month. Bonus and deduction lines, unlock to correct, PDF download (pdf-lib). Owner Salary page and slip page, a Salary card on the Employee page, employee My salary. See "Phase 17" below. |
 | 11 | Packaging and deployment | todo | | |
 | 12 | Hardening and handover | todo | | |
 
@@ -985,6 +985,63 @@ Client change request of 2026-12-09; the user's answers of 2026-12-10 are under 
 - The plan had out-of-scope Completion filters answer 404; after the review they match nothing instead (they only ever narrowed the scope, and a 404 broke stale links).
 - "Tasks they created" (BUILD_PLAN) became "their direct tasks"; tasks they wrote in a project follow the project (the user's answer after the security review).
 
+## Phase 17 — Salary slips and freelancer statements (done 2026-12-11)
+Client change request of 2026-12-09; the user's answers of 2026-12-11 are under Decisions.
+
+**Built**
+- Data: migration `20261211230000_salary`:
+  - `salaries` (one row per employee, whole rupees). It is its own table, so a salary never rides along in employee data that sub-admins can read.
+  - `pay_settings` (one row: rate per km in paise, so Rs. 3.50 works).
+  - `pay_months` (when the 10th's and the 12th's steps ran, so each runs once).
+  - `pay_slips`: kind SALARY or STATEMENT, DRAFT or PUBLISHED, a `details` snapshot of every input checked by a shared Zod schema, the total, and `first_published_at` / `reopened_at`. One per employee and month; the total is never below 0 (database check).
+  - `pay_slip_lines`: BONUS or DEDUCTION, label, amount; at most 20 per slip.
+- Shared `schemas/salary.ts`: bodies, views, limits (salary up to 1 crore, rate up to Rs. 1,000 a km, a total up to Rs. 100 crore), `salaryPdfFileName`, the `salary:published` and `salary:changed` events (month only, never amounts).
+- Formula, pure and unit-tested (`services/salary-calc.ts`):
+  - Working days = Mon-Sat of the month minus holidays. Day rate = salary / working days.
+  - Employed range: from the joining date (or the 1st) to the removal day (or the last day), all in IST.
+  - Leave pay = day rate x paid-leave days inside the employed range.
+  - Work pay = day rate x the other employed working days x min(1, hours worked / (those days x 8 h)). Hours come only from `services/hours.ts`, include Sundays and holidays, and are split at midnight IST.
+  - Leave pay and work pay are rounded as one sum, so a full month pays exactly the salary. Travel = km (the same per-day km as Field visits) x rate, rounded on its own.
+  - Statement: the freelancer's tasks completed in the IST month, with price ("No price set" = Rs. 0) and their own tracked hours per task.
+- Server:
+  - `salary.service.ts`, `salary.repository.ts`, `routes/salary.ts`; 17 owner-only routes and 3 employee routes (`/me/salary-slips`, its detail and PDF; only their own published slips, anything else is 404).
+  - The job `jobs/salary.ts` checks every minute: from 00:00 IST on the 10th it makes last month's drafts, from 00:00 IST on the 12th it publishes them; each step once (claimed in `pay_months`), and a server that was off catches up.
+  - Owner actions: Make draft slips (any month that has ended), Recalculate all drafts (keeps the lines; also makes missing slips), Publish all new drafts, and per slip Recalculate, bonus or deduction lines, Delete draft, Publish, Unlock to correct, PDF.
+  - PDF made on the server with pdf-lib (A4, Helvetica, dates in IST, "DRAFT - not final" on drafts). Text the font cannot show becomes "?". Sent as an attachment with `no-store` and `nosniff`; all salary responses are `no-store`.
+  - Audit rows for every change, never with an amount (`salary.changed`, `pay_settings.changed`, `pay_month.*`, `pay_slip.*`). Logs never hold amounts; the job logs only the error name and code, or the ids of employees whose slip failed.
+  - `report.service.monthDayTotals` and `field.service.monthKmDays` were taken out so the slip uses the same numbers as My hours and Field visits.
+- Web:
+  - Owner **Salary** page (menu, More on a phone): rate per km, month picker (default last month), the month's total and status, the buttons above, who has no salary entered, and the list of slips. After an action it lists anyone left out and why.
+  - Owner slip page `/owner/salary/slips/:id`: the breakdown, lines, the actions and Download PDF.
+  - **Salary** card on the Employee page: monthly salary for Office and Field, and the person's slips or statements.
+  - Employee **My salary** (`/me/salary`; menu, the sub-admin More page and a button on My hours): published slips, the breakdown and Download PDF. A slip being corrected shows "Being corrected" without amounts.
+  - Realtime: a published slip refreshes My salary with a toast "Salary slip ready"; an unlocked slip disappears from an open page at once.
+
+**Tests**
+- `salary-calc.test.ts` (20): full month, short hours, the cap, Sunday make-up, mid-month joining, removal, removal with paid leave, not employed, no working day, holidays, paid leave, leave outside the employed days, rounding, field km, statement, total never below 0, schedule boundaries (18:29 and 18:30 UTC on the 9th), January.
+- `routes/salary.test.ts` (10): the 10th/12th/lock flow and the job run twice; unlock and publish again; own slips only and sub-admin 403; joining, holiday, leave and short hours; removal; field km and a freelancer statement; owner actions; "Publish all" before the 10th; out-of-date drafts reported, no empty statements, sessions across midnight IST at both month edges; amounts never in logs or audit.
+- `salary-pdf.test.ts`, `jobs/salary.test.ts`, the salary routes in `auth.test.ts` (owner-only and employee-only lists), web `lib/salary.test.ts` and `realtime/effects.test.ts`.
+- Playwright `e2e/salary.spec.ts` (desktop and phone): the owner sets the salary and rate, makes drafts, adds a bonus, publishes and downloads the PDF; the employee opens My salary from My hours and downloads it. `phone.spec.ts` checks the Salary link.
+
+**Reviews**
+- The security review asked for, and got: amounts kept out of the job's error log; "Publish all" and the 12th publish only never-published drafts; the 12th's step is closed by a manual publish only after the 10th ran; `salary:changed` on unlock; the total limit; the stored snapshot checked on read; removing a bonus cannot take the total below 0; `no-store` on every salary response.
+- The code review asked for, and got: the publish button counts only slips it will publish; My salary never keeps showing a slip after it is unlocked; Recalculate all lists drafts it could not recalculate (salary cleared, joining date moved, deductions now above the pay) instead of skipping them silently; a single slip's Recalculate refuses when the deductions are above the new pay; one failing employee no longer stops the month (the job retries them and logs their ids); no Rs. 0 statement for a freelancer with no completed task; Make draft slips is always shown for an ended month; a salary field limited to 1 crore; unused code removed.
+- Left as is:
+  - Make draft slips writes the slips and its audit row in separate steps (each slip is created on its own; nothing is half-written).
+  - If the server is off from the 10th to the end of the month, the job does not go back to that month on its own; the owner presses Make draft slips and Publish.
+
+**Deviations from the plan**
+- The owner can publish all drafts by hand any time after the month has ended (needed for the e2e test, and useful for an early payday); the 12th then publishes only what is left.
+- Slips made or unlocked after the 12th are published only by the owner.
+- `firstPublishedAt` was added so an unlocked slip cannot be deleted and is not picked up by "Publish all".
+- `salaryPdfFileName` lives in shared so the owner's and the employee's downloads have the same name.
+- The Salary card also shows on a removed employee's page (their old slips stay readable).
+
+**Known limits**
+- "Bring back" clears the removal date, so someone removed and brought back counts as employed for the whole time in between (see Manual checks, a decision for you).
+- Hours worked on a paid-leave day also count toward hours worked, as the formula says (see Manual checks).
+- Location can still be faked; km now affects pay (km rules of 2026-12-10, no daily cap).
+
 ## Phase 16 follow-up — leaving work counts as a break, holiday over leave, the 9-hour clock (done 2026-12-11)
 The three open decisions of Phase 16; the user's answers of 2026-12-11 are under Decisions.
 
@@ -1352,6 +1409,11 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
   - Field workers: phone only, no agent, hours from Start day, location at Start day, check-ins and End day; travelling allowance = straight-line km x rate.
   - Freelancers: fixed price per task, hours per task shown, desktop agent without blocking, monthly statement.
 - 2026-12-09: all consents are taken (client approved consent v2026-12-v5); the Own laptops switch starts On.
+- Phase 17 (2026-12-11), the user's answers:
+  - Hours worked on Sundays and holidays count toward hours worked (still capped at 100% of the salary).
+  - Slips for any month with data; a month runs from the 1st to its last day (28 to 31 days). Day rate = salary / working days (Mon-Sat minus holidays), as in the spec.
+  - Freelancer statements get bonus and deduction lines; unpriced tasks are listed as "No price set".
+  - The owner can unlock a published slip, correct it and publish it again (audited).
 - Phase 16 follow-up (2026-12-11), the user's answers:
   - A holiday added on a day someone already has paid leave removes that leave (the day counts once, as the holiday). Removing the holiday later does not bring it back.
   - Quitting the agent or signing out while working counts as break time:
@@ -1389,6 +1451,13 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 
 ## Manual checks pending
 (Things a human must verify on real devices.)
+- [ ] Phase 17 [SETUP]: run `pnpm db:migrate` (adds salaries, pay settings, pay months, slips and lines), then restart `pnpm dev`.
+- [ ] Phase 17 [SETUP]: enter each Office and Field worker's monthly salary (Employees, the person, Salary) and the rate per km (Salary).
+- [ ] Phase 17 [TEST]: Salary, pick last month, Make draft slips. Check one slip with a calculator: a full month, and one with a holiday and paid leave. Add a bonus, publish, download the PDF on a computer and on a phone (through the tunnel). As the employee, open My salary (or the button on My hours) and download it.
+- [ ] Phase 17 [DECISION]: tell employees that slips appear on the 12th for the previous month.
+- [ ] Phase 17 [DECISION]: someone removed and later brought back is counted as employed for the months in between (the app keeps no removal history). Should those months give no slip (needs a small history of removals), or is that fine?
+- [ ] Phase 17 [DECISION]: hours worked on a paid-leave day count toward that month's hours (the formula as written). Keep it, or leave them out?
+- [ ] Phase 17 [SETUP] (suggestion): the lockfile warns that argon2 0.45.1 is deprecated; bump it to ^0.45.2 in a small separate change.
 - [ ] Phase 16 [SETUP]: run `pnpm db:migrate` (adds breaks, break requests, day marks, holidays, paid leave), then restart `pnpm dev`.
 - [ ] Phase 16 [SETUP]: add this year's company holidays on Holidays (menu, or More on a phone).
 - [ ] Phase 16 [TEST] quick test without waiting hours: put `WORKDAY_TEST_SCALE=60` in `.env` and restart `pnpm dev`. Every rule then runs 60 times faster: Lunch 30 s, Tea 15 s, overrun alert 5 s after the break time, "8 hours done" after 8 min, past 9 h after 9 min. Remove the line, or set it to 1, when done; the server refuses any other value in production.

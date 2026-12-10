@@ -295,3 +295,22 @@ describe('working-day events (Phase 16)', () => {
     expect(reconnectKeys('EMPLOYEE')).toContain('my-workday');
   });
 });
+
+describe('salary (Phase 17)', () => {
+  it('a published slip refreshes My salary with a quiet toast (no amount in the event)', () => {
+    const fx = employeeEffects({ event: 'salary:published', payload: { month: '2026-11' } });
+    expect(fx.invalidate).toEqual(['my-salary']);
+    expect(fx.beep).toBe(false);
+    expect(fx.toast).toMatchObject({
+      title: 'Salary slip ready',
+      body: 'Your slip for November 2026 is ready.',
+      link: { to: '/me/salary' },
+    });
+    expect(reconnectKeys('EMPLOYEE')).toContain('my-salary');
+    expect(employeeEffects({ event: 'salary:changed', payload: { month: '2026-11' } })).toEqual({
+      invalidate: ['my-salary'],
+      toast: null,
+      beep: false,
+    });
+  });
+});

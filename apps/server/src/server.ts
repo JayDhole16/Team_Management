@@ -5,6 +5,7 @@ import { startExpireCodesJob } from './jobs/expire-codes';
 import { startLiveStatusJob } from './jobs/live-status';
 import { startSessionJobs } from './jobs/sessions';
 import { startWorkdayJob } from './jobs/workday';
+import { startSalaryJob } from './jobs/salary';
 import { createDataAccess } from './repositories';
 import { createHealthRepository } from './repositories/health.repository';
 import { createPrismaClient } from './repositories/prisma';
@@ -37,6 +38,7 @@ const stopExpireJob = startExpireCodesJob(app.serviceContext, app.log);
 const stopSessionJobs = startSessionJobs(app.serviceContext, app.log);
 const stopLiveStatusJob = startLiveStatusJob(app);
 const stopWorkdayJob = startWorkdayJob(app.serviceContext, app.log);
+const stopSalaryJob = startSalaryJob(app.serviceContext, app.log);
 
 async function shutdown(signal: string) {
   app.log.info(`${signal} received, shutting down`);
@@ -44,6 +46,7 @@ async function shutdown(signal: string) {
   stopSessionJobs();
   stopLiveStatusJob();
   stopWorkdayJob();
+  stopSalaryJob();
   await app.close();
   // Let alert and push writes that are still running finish before the database goes.
   await app.serviceContext.background.drain();

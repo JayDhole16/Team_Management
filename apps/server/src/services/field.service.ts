@@ -193,6 +193,20 @@ export async function myFieldDay(ctx: ServiceContext, user: User): Promise<MyFie
   return { points: points.map(toMyFieldPoint) };
 }
 
+/**
+ * km per IST day of a month with the km rules (field-distance.ts), oldest first. The Field visits
+ * page and the Phase 17 travelling allowance both use it, so they always show the same km.
+ */
+export async function monthKmDays(repos: Repos, userId: string, month: string) {
+  const range = istMonthRange(month);
+  const first = istDateString(range.start);
+  const last = istDateString(new Date(range.end.getTime() - 1));
+  // From the day before: a trip across midnight into the 1st (one work session) counts on it.
+  const dayBefore = istDateString(new Date(range.start.getTime() - 1));
+  const points = await repos.fieldPoints.listForUserDays(userId, dayBefore, last);
+  return kmPerDay(points).filter((d) => d.date >= first);
+}
+
 /** Owner only (enforced by the route): one employee's visits and km per day in a month. */
 export async function fieldVisits(
   ctx: ServiceContext,
@@ -200,15 +214,7 @@ export async function fieldVisits(
 ): Promise<FieldVisits> {
   const user = await ctx.data.repos.users.findById(query.userId);
   if (!user || user.role !== 'EMPLOYEE') throw notFound('Employee');
-  const range = istMonthRange(query.month);
-  const first = istDateString(range.start);
-  const last = istDateString(new Date(range.end.getTime() - 1));
-  // From the day before: a trip across midnight into the 1st (one work session) counts on it.
-  const dayBefore = istDateString(new Date(range.start.getTime() - 1));
-  const points = await ctx.data.repos.fieldPoints.listForUserDays(user.id, dayBefore, last);
-  const days = kmPerDay(points)
-    .filter((d) => d.date >= first)
-    .reverse();
+  const days = (await monthKmDays(ctx.data.repos, user.id, query.month)).reverse();
   return {
     userId: user.id,
     month: query.month,

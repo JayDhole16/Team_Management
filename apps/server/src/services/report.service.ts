@@ -77,6 +77,20 @@ export async function countedOnDay(ctx: ServiceContext, userId: string, day: str
   return { countedMs: (total?.workedSec ?? 0) * 1000, sessions };
 }
 
+/**
+ * Phase 17: counted time per IST day of a month (the same numbers as the month report, from
+ * services/hours.ts), for the salary slip.
+ */
+export async function monthDayTotals(
+  ctx: ServiceContext,
+  userId: string,
+  month: string,
+  now: Date,
+): Promise<{ date: string; workedSec: number }[]> {
+  const { input } = await loadMonth(ctx, userId, month, now);
+  return dailyTotals(month, input).map((d) => ({ date: d.date, workedSec: d.workedSec }));
+}
+
 /** O-5 / E-5: month total, per-day breakdown and sessions. */
 export async function monthHours(
   ctx: ServiceContext,

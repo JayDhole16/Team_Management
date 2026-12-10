@@ -94,8 +94,34 @@ describe('RBAC on every route', () => {
         'GET /api/v1/blocked-attempts',
         'GET /api/v1/field/visits',
         'PUT /api/v1/tasks/:id/price',
+        // Phase 17: salaries are owner only (sub-admins never see them).
+        'GET /api/v1/salary/settings',
+        'PUT /api/v1/salary/settings',
+        'GET /api/v1/employees/:id/salary',
+        'PUT /api/v1/employees/:id/salary',
+        'GET /api/v1/employees/:id/salary-slips',
+        'GET /api/v1/salary/months/:month',
+        'POST /api/v1/salary/months/:month/drafts',
+        'POST /api/v1/salary/months/:month/recalculate',
+        'POST /api/v1/salary/months/:month/publish',
+        'GET /api/v1/salary/slips/:id',
+        'DELETE /api/v1/salary/slips/:id',
+        'POST /api/v1/salary/slips/:id/recalculate',
+        'POST /api/v1/salary/slips/:id/publish',
+        'POST /api/v1/salary/slips/:id/unlock',
+        'POST /api/v1/salary/slips/:id/lines',
+        'DELETE /api/v1/salary/slips/:id/lines/:lineId',
+        'GET /api/v1/salary/slips/:id/pdf',
       ]),
     );
+    // Not one salary route lets an employee or a sub-admin in, and none takes the agent token.
+    for (const r of h.app.routeAuthTable.filter((x) => x.url.includes('/salary'))) {
+      if (r.auth === 'public') throw new Error(`${r.url} is public`);
+      expect([...r.auth], `${r.method} ${r.url}`).toEqual(
+        r.url.startsWith('/api/v1/me/') ? ['EMPLOYEE'] : ['OWNER'],
+      );
+      expect(r.device, `${r.method} ${r.url}`).toBeFalsy();
+    }
   });
 
   it('team routes (Phase 13) are for sub-admins only, and push for the owner and sub-admins', () => {
@@ -258,6 +284,9 @@ describe('RBAC on every route', () => {
         'GET /api/v1/agent/config',
         'POST /api/v1/agent/logout',
         'POST /api/v1/agent/restriction-report',
+        'GET /api/v1/me/salary-slips',
+        'GET /api/v1/me/salary-slips/:id',
+        'GET /api/v1/me/salary-slips/:id/pdf',
       ]),
     );
     for (const route of employeeOnly) {

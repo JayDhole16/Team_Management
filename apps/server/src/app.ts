@@ -24,6 +24,7 @@ import { registerEmployeeRoutes } from './routes/employees';
 import { registerFieldRoutes } from './routes/field';
 import { registerHealthRoutes } from './routes/health';
 import { registerHolidayRoutes } from './routes/holidays';
+import { registerSalaryRoutes } from './routes/salary';
 import { registerJobRoleRoutes } from './routes/job-roles';
 import { registerLiveRoutes } from './routes/live';
 import { registerMeRoutes } from './routes/me';
@@ -170,6 +171,7 @@ export function buildApp(deps: AppDeps, options: { logger?: FastifyServerOptions
   registerRestrictionRoutes(app, ctx);
   registerWorkdayRoutes(app, ctx);
   registerHolidayRoutes(app, ctx);
+  registerSalaryRoutes(app, ctx);
 
   return app;
 }

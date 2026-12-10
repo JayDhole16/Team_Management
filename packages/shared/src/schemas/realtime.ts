@@ -3,6 +3,7 @@ import { IdleReasonSchema } from './alerts';
 import { DeviceModeSchema, IdSchema, WorkTypeSchema } from './common';
 import { LiveStatusSchema } from './live';
 import { TamperKindSchema } from './restriction';
+import { SalaryChangedEventSchema, SalaryPublishedEventSchema } from './salary';
 import { WorkdayAlertKindSchema, WorkdayNoticeKindSchema } from './workday';
 
 /**
@@ -133,6 +134,9 @@ export const EmployeeSocketEvents = {
   'workday:notice': WorkdayNoticeEventSchema,
   // Phase 14: a task or project they can see changed (sub-admins, and the task's assignee).
   'task:changed': TaskChangedEventSchema,
+  // Phase 17: one of their salary slips or statements was published (the month only).
+  'salary:published': SalaryPublishedEventSchema,
+  'salary:changed': SalaryChangedEventSchema,
 } as const;
 
 export type OwnerSocketEventMap = {

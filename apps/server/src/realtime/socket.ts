@@ -286,6 +286,12 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
     ctx.bus.on('session:changed', (e) =>
       io.to(userRoom(e.userId)).emit('session:changed', { at: e.at }),
     ),
+    ctx.bus.on('salary:published', (e) =>
+      io.to(userRoom(e.userId)).emit('salary:published', { month: e.month }),
+    ),
+    ctx.bus.on('salary:changed', (e) =>
+      io.to(userRoom(e.userId)).emit('salary:changed', { month: e.month }),
+    ),
     // Phase 16: break reminders and working-day notices to the employee's own tabs.
     ctx.bus.on('workday:notice', (e) =>
       io.to(userRoom(e.userId)).emit('workday:notice', {

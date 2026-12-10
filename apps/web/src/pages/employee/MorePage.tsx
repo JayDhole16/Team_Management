@@ -16,6 +16,7 @@ export function EmployeeMorePage() {
       </Card>
       {[
         { to: '/me/hours', label: 'My hours' },
+        { to: '/me/salary', label: 'My salary' },
         { to: '/me/profile', label: 'Profile' },
         { to: '/me/completion', label: 'Completion' },
         { to: '/me/team/alerts', label: 'Team alerts' },

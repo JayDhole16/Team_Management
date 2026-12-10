@@ -9,6 +9,7 @@ import { OwnerLayout } from '../layouts/OwnerLayout';
 import { EmployeeMorePage } from '../pages/employee/MorePage';
 import { MyDayPage } from '../pages/employee/MyDayPage';
 import { MyHoursPage } from '../pages/employee/MyHoursPage';
+import { MySalaryPage } from '../pages/employee/MySalaryPage';
 import { MyTasksPage } from '../pages/employee/MyTasksPage';
 import { ProfilePage } from '../pages/employee/ProfilePage';
 import { TeamAlertsPage } from '../pages/employee/team/TeamAlertsPage';
@@ -30,6 +31,8 @@ import { InvitesPage } from '../pages/owner/InvitesPage';
 import { LivePage } from '../pages/owner/LivePage';
 import { MorePage } from '../pages/owner/MorePage';
 import { OverviewPage } from '../pages/owner/OverviewPage';
+import { SalaryPage } from '../pages/owner/SalaryPage';
+import { SalarySlipPage } from '../pages/owner/SalarySlipPage';
 import { NewProjectPage } from '../pages/owner/projects/NewProjectPage';
 import { ProjectDetailPage } from '../pages/owner/projects/ProjectDetailPage';
 import { ProjectsPage } from '../pages/owner/projects/ProjectsPage';
@@ -73,6 +76,8 @@ export const router = createBrowserRouter([
           { path: 'invites', element: <InvitesPage /> },
           { path: 'departments', element: <DepartmentsPage /> },
           { path: 'holidays', element: <HolidaysPage /> },
+          { path: 'salary', element: <SalaryPage /> },
+          { path: 'salary/slips/:id', element: <SalarySlipPage /> },
           { path: 'access-rules', element: <AccessRulesPage /> },
           { path: 'projects', element: <ProjectsPage /> },
           { path: 'projects/new', element: <NewProjectPage /> },
@@ -96,6 +101,7 @@ export const router = createBrowserRouter([
           { path: 'tasks', element: <MyTasksPage /> },
           { path: 'updates', element: <MyUpdatesPage /> },
           { path: 'hours', element: <MyHoursPage /> },
+          { path: 'salary', element: <MySalaryPage /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'completion', element: <CompletionPage /> },
           { path: 'more', element: <EmployeeMorePage /> },

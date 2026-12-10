@@ -36,12 +36,14 @@ test('owner pages work at phone width with the bottom tab bar', async ({ page, b
     await expectNoSideScroll(page);
   }
 
-  // Updates, Employees, Departments, Holidays, Projects, Completion and Invites are under More.
+  // Updates, Employees, Departments, Holidays, Salary, Projects, Completion and Invites are under
+  // More.
   for (const [link, heading] of [
     ['Updates', /^Updates/],
     ['Employees', /^Employees$/],
     ['Departments', /^Departments$/],
     ['Holidays', /^Holidays$/],
+    ['Salary', /^Salary$/],
     ['Projects', /^Projects$/],
     ['Completion', /^Completion$/],
     ['Invites and codes', /^Invites and codes$/],

@@ -39,7 +39,7 @@ export function testEnv(overrides: Record<string, string> = {}): Env {
 
 export async function resetDb(): Promise<void> {
   await testPrisma().$executeRawUnsafe(
-    'TRUNCATE users, job_roles, devices, access_codes, refresh_tokens, consent_records, audit_log, work_sessions, heartbeats, work_session_gaps, projects, tasks, task_status_events, progress_updates, alerts, push_subscriptions, work_day_ends, profile_photos, restriction_settings, allowlist_entries, blocked_attempts, tamper_events, departments, department_managers, field_points, task_time_entries, work_breaks, break_requests, work_day_marks, holidays, paid_leaves CASCADE',
+    'TRUNCATE users, job_roles, devices, access_codes, refresh_tokens, consent_records, audit_log, work_sessions, heartbeats, work_session_gaps, projects, tasks, task_status_events, progress_updates, alerts, push_subscriptions, work_day_ends, profile_photos, restriction_settings, allowlist_entries, blocked_attempts, tamper_events, departments, department_managers, field_points, task_time_entries, work_breaks, break_requests, work_day_marks, holidays, paid_leaves, salaries, pay_settings, pay_months, pay_slips, pay_slip_lines CASCADE',
   );
 }
 
@@ -55,6 +55,10 @@ export class TestClock {
   }
   advanceMs(ms: number) {
     this.current = new Date(this.current.getTime() + ms);
+  }
+  /** Jump to an exact moment (e.g. 00:00 IST on the 10th for the salary schedule). */
+  set(iso: string) {
+    this.current = new Date(iso);
   }
 }
 

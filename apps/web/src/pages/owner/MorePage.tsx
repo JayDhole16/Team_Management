@@ -21,6 +21,7 @@ export function MorePage() {
         { to: '/owner/field-visits', label: 'Field visits' },
         { to: '/owner/departments', label: 'Departments' },
         { to: '/owner/holidays', label: 'Holidays' },
+        { to: '/owner/salary', label: 'Salary' },
         { to: '/owner/projects', label: 'Projects' },
         { to: '/owner/completion', label: 'Completion' },
         { to: '/owner/invites', label: 'Invites and codes' },

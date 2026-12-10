@@ -17,13 +17,17 @@ const ownTabs: NavItem[] = [
   { to: '/me/profile', label: 'Profile' },
 ];
 
-/** The left menu adds Completion (Phase 14); on a phone it is a link on My tasks. */
+/**
+ * The left menu adds Completion (Phase 14) and My salary (Phase 17); on a phone they are links on
+ * My tasks and My hours.
+ */
 const ownNav: NavItem[] = [
   { to: '/me', label: 'My Day', end: true },
   { to: '/me/tasks', label: 'My tasks' },
   { to: '/me/completion', label: 'Completion' },
   { to: '/me/updates', label: 'Updates' },
   { to: '/me/hours', label: 'My hours' },
+  { to: '/me/salary', label: 'My salary' },
   { to: '/me/profile', label: 'Profile' },
 ];
 

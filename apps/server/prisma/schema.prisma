@@ -168,6 +168,22 @@ enum BreakRequestStatus {
   USED
 }
 
+/// Phase 17.
+enum PaySlipKind {
+  SALARY
+  STATEMENT
+}
+
+enum PaySlipStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum PayLineKind {
+  BONUS
+  DEDUCTION
+}
+
 enum CodeStatus {
   ACTIVE
   CLAIMED
@@ -249,6 +265,12 @@ model User {
   holidaysCreated    Holiday[]
   paidLeaves         PaidLeave[]           @relation("PaidLeaveUser")
   paidLeavesCreated  PaidLeave[]           @relation("PaidLeaveCreatedBy")
+  /// Phase 17 (owner only; never in employee views).
+  salary             Salary?               @relation("SalaryUser")
+  salariesEdited     Salary[]              @relation("SalaryEditedBy")
+  paySettingsEdits   PaySettings[]
+  paySlips           PaySlip[]             @relation("PaySlipUser")
+  payLinesCreated    PaySlipLine[]
 
   @@index([role, status])
   @@map("users")
@@ -935,4 +957,85 @@ model PaidLeave {
   @@unique([userId, day])
   @@index([day])
   @@map("paid_leaves")
+}
+
+/// Phase 17: an employee's monthly salary in whole rupees (owner only). A separate table, so the
+/// amount never rides along with the user row in employee or sub-admin views. Never logged.
+model Salary {
+  userId        String   @id @map("user_id") @db.Uuid
+  monthlyRupees Int      @map("monthly_rupees")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  updatedById   String   @map("updated_by") @db.Uuid
+
+  user      User @relation("SalaryUser", fields: [userId], references: [id])
+  updatedBy User @relation("SalaryEditedBy", fields: [updatedById], references: [id])
+
+  @@map("salaries")
+}
+
+/// Phase 17: company pay settings, one row (id = 1).
+model PaySettings {
+  id          Int      @id @default(1)
+  /// Field workers' travelling allowance per straight-line km, in paise.
+  kmRatePaise Int      @default(0) @map("km_rate_paise")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  updatedById String?  @map("updated_by") @db.Uuid
+
+  updatedBy User? @relation(fields: [updatedById], references: [id])
+
+  @@map("pay_settings")
+}
+
+/// Phase 17: the automatic steps of a month (drafts on the 10th, publishing on the 12th), each
+/// done once.
+model PayMonth {
+  /// YYYY-MM
+  month       String    @id
+  draftedAt   DateTime? @map("drafted_at")
+  publishedAt DateTime? @map("published_at")
+
+  @@map("pay_months")
+}
+
+/// Phase 17: one salary slip (Office, Field) or statement (Freelancer) per employee and month.
+model PaySlip {
+  id               String        @id @default(uuid()) @db.Uuid
+  userId           String        @map("user_id") @db.Uuid
+  /// YYYY-MM (Asia/Kolkata)
+  month            String
+  kind             PaySlipKind
+  status           PaySlipStatus @default(DRAFT)
+  /// What it was calculated from (PaySlipDetailsSchema in @lk/shared).
+  details          Json
+  totalRupees      Int           @map("total_rupees")
+  calculatedAt     DateTime      @map("calculated_at")
+  /// The last publication; firstPublishedAt stays when the owner unlocks it to correct it.
+  publishedAt      DateTime?     @map("published_at")
+  firstPublishedAt DateTime?     @map("first_published_at")
+  reopenedAt       DateTime?     @map("reopened_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+
+  user  User          @relation("PaySlipUser", fields: [userId], references: [id])
+  lines PaySlipLine[]
+
+  @@unique([userId, month])
+  @@index([month])
+  @@map("pay_slips")
+}
+
+/// Phase 17: the owner's bonus and deduction lines on a slip.
+model PaySlipLine {
+  id           String      @id @default(uuid()) @db.Uuid
+  slipId       String      @map("slip_id") @db.Uuid
+  kind         PayLineKind
+  label        String
+  amountRupees Int         @map("amount_rupees")
+  createdById  String      @map("created_by") @db.Uuid
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  slip      PaySlip @relation(fields: [slipId], references: [id], onDelete: Cascade)
+  createdBy User    @relation(fields: [createdById], references: [id])
+
+  @@index([slipId])
+  @@map("pay_slip_lines")
 }

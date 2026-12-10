@@ -17,6 +17,12 @@ import { createPushSubscriptionRepository } from './push-subscription.repository
 import { createHeartbeatRepository } from './heartbeat.repository';
 import { createRefreshTokenRepository } from './refresh-token.repository';
 import { createRestrictionRepository } from './restriction.repository';
+import {
+  createPayMonthRepository,
+  createPaySettingsRepository,
+  createPaySlipRepository,
+  createSalaryRepository,
+} from './salary.repository';
 import { createSessionGapRepository } from './session-gap.repository';
 import { createTamperEventRepository } from './tamper-event.repository';
 import { createTaskRepository } from './task.repository';
@@ -62,6 +68,10 @@ export function createRepos(db: Db) {
     dayMarks: createDayMarkRepository(db),
     holidays: createHolidayRepository(db),
     paidLeaves: createPaidLeaveRepository(db),
+    salaries: createSalaryRepository(db),
+    paySettings: createPaySettingsRepository(db),
+    payMonths: createPayMonthRepository(db),
+    paySlips: createPaySlipRepository(db),
   };
 }
 export type Repos = ReturnType<typeof createRepos>;

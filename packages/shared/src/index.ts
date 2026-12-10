@@ -19,6 +19,7 @@ export * from './schemas/realtime';
 export * from './schemas/register';
 export * from './schemas/reports';
 export * from './schemas/restriction';
+export * from './schemas/salary';
 export * from './schemas/sessions';
 export * from './schemas/tasks';
 export * from './schemas/updates';

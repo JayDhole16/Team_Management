@@ -10,6 +10,7 @@ import {
 } from '@lk/shared';
 import type { ToastSpec } from '../components/Toasts';
 import { DEVICE_MODE_LABEL } from '../lib/labels';
+import { formatMonth } from '../lib/time';
 
 /** Query keys refreshed by live events (first key element; TanStack matches by prefix). */
 export const LIVE_KEY = ['live'] as const;
@@ -164,6 +165,8 @@ export function reconnectKeys(role: 'OWNER' | 'EMPLOYEE'): string[] {
         // Phase 15: a freelancer's "Working on" and a field worker's points today.
         'working-on',
         'my-field-day',
+        // Phase 17: a slip may have been published meanwhile.
+        'my-salary',
         'completion',
         'team-access',
         'team-live',
@@ -269,5 +272,21 @@ export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
     // Phase 14: a task they do, send or run changed (an edit by the owner reaches My tasks).
     case 'task:changed':
       return none('my-tasks', 'working-on', 'tasks', 'projects', 'project', 'completion');
+    // Phase 17: the owner unlocked one of their slips to correct it.
+    case 'salary:changed':
+      return none('my-salary');
+    // Phase 17: one of their slips was published (no amount in the event).
+    case 'salary:published':
+      return {
+        invalidate: ['my-salary'],
+        toast: {
+          title: 'Salary slip ready',
+          body: `Your slip for ${formatMonth(e.payload.month)} is ready.`,
+          tone: 'info',
+          link: { to: '/me/salary', label: 'Open My salary' },
+          sticky: false,
+        },
+        beep: false,
+      };
   }
 }

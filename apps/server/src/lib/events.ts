@@ -71,6 +71,10 @@ export interface AppEvents {
   /** The employee's open session started or ended (web, agent, auto-close, replayed heartbeats).
    *  Their own browser tabs refresh the timer at once (`session:changed` to `user:<id>`). */
   'session:changed': { userId: string; at: string };
+  /** Phase 17: one of the employee's slips was published (month only, never an amount). */
+  'salary:published': { userId: string; month: string };
+  /** Phase 17: the owner unlocked one of the employee's slips (month only). */
+  'salary:changed': { userId: string; month: string };
   /** Phase 16: a reminder or notice for the employee (their tabs show a toast; the desktop
    *  agent reads it from its next config or heartbeat answer). */
   'workday:notice': {

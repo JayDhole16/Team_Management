@@ -40,6 +40,7 @@ import { sortTasks } from '../../lib/tasks';
 import { CodePanel } from '../../components/CodePanel';
 import { UserHoursCard } from '../../components/HoursViews';
 import { PaidLeaveCard } from '../../components/PaidLeaveCard';
+import { SalaryCard } from '../../components/SalaryCard';
 import {
   Button,
   Card,
@@ -83,6 +84,8 @@ export function EmployeeDetailPage() {
       {emp.workType !== 'FREELANCER' && (
         <PaidLeaveCard userId={emp.id} canAdd={emp.status === 'ACTIVE'} />
       )}
+      {/* Phase 17: also for a removed employee (their last month is still paid). */}
+      <SalaryCard userId={emp.id} workType={emp.workType} />
       <Tasks userId={emp.id} />
       <Updates userId={emp.id} />
       <IdleEvents userId={emp.id} />
