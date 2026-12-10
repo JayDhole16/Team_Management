@@ -3,6 +3,7 @@ import { createAccessCodeRepository } from './access-code.repository';
 import { createAlertRepository } from './alert.repository';
 import { createAuditRepository } from './audit.repository';
 import { createBlockedAttemptRepository } from './blocked-attempt.repository';
+import { createHolidayRepository, createPaidLeaveRepository } from './calendar.repository';
 import { createConsentRepository } from './consent.repository';
 import { createDayEndRepository } from './day-end.repository';
 import { createDepartmentRepository } from './department.repository';
@@ -22,6 +23,11 @@ import { createTaskRepository } from './task.repository';
 import { createTaskTimeRepository } from './task-time.repository';
 import { createUserRepository } from './user.repository';
 import { createWorkSessionRepository } from './work-session.repository';
+import {
+  createBreakRequestRepository,
+  createDayMarkRepository,
+  createWorkBreakRepository,
+} from './workday.repository';
 
 /** A Prisma client or the client of an open transaction. */
 export type Db = PrismaClient | Prisma.TransactionClient;
@@ -51,6 +57,11 @@ export function createRepos(db: Db) {
     tamperEvents: createTamperEventRepository(db),
     fieldPoints: createFieldPointRepository(db),
     taskTime: createTaskTimeRepository(db),
+    breaks: createWorkBreakRepository(db),
+    breakRequests: createBreakRequestRepository(db),
+    dayMarks: createDayMarkRepository(db),
+    holidays: createHolidayRepository(db),
+    paidLeaves: createPaidLeaveRepository(db),
   };
 }
 export type Repos = ReturnType<typeof createRepos>;

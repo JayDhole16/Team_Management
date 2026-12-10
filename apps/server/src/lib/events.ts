@@ -5,6 +5,7 @@ import type {
   LiveStatus,
   SecurityAlertKind,
   TaskStatus,
+  WorkdayNoticeKind,
   WorkType,
 } from '@lk/shared';
 
@@ -70,6 +71,14 @@ export interface AppEvents {
   /** The employee's open session started or ended (web, agent, auto-close, replayed heartbeats).
    *  Their own browser tabs refresh the timer at once (`session:changed` to `user:<id>`). */
   'session:changed': { userId: string; at: string };
+  /** Phase 16: a reminder or notice for the employee (their tabs show a toast; the desktop
+   *  agent reads it from its next config or heartbeat answer). */
+  'workday:notice': {
+    userId: string;
+    kind: WorkdayNoticeKind;
+    minutes: number | null;
+    at: string;
+  };
   /** Every login of this user ended (password reset, token reuse, deactivation): their open
    *  sockets are closed at once, owner sockets included. */
   'user:signed-out': { userId: string };

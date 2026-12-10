@@ -148,6 +148,9 @@ describe('push subscriptions and alert pushes', () => {
       employeeAckAt: null,
       ownerAckAt: null,
       ackByName: null,
+      workdayKind: null,
+      workdayMinutes: null,
+      breakRequest: null,
     });
     expect(payload).toMatchObject({
       title: 'Restricted mode alert',

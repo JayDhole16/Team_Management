@@ -7,7 +7,9 @@ import {
   IPC,
   LoginInputSchema,
   NoInputSchema,
+  RequestExtraBreakInputSchema,
   SetWorkingOnInputSchema,
+  StopSessionInputSchema,
 } from '../shared/ipc-contract';
 import { isOwnPage } from './window';
 
@@ -44,7 +46,11 @@ export function registerIpc(
   });
   handle(IPC.login, LoginInputSchema, (input) => core.login(input));
   handle(IPC.startSession, NoInputSchema, () => core.startSession());
-  handle(IPC.stopSession, NoInputSchema, () => core.stopSession());
+  handle(IPC.stopSession, StopSessionInputSchema, (input) => core.stopSession(input?.breakKind));
+  handle(IPC.requestExtraBreak, RequestExtraBreakInputSchema, (input) =>
+    core.requestExtraBreak(input.minutes),
+  );
+  handle(IPC.cancelBreakRequest, NoInputSchema, () => core.cancelBreakRequest());
   handle(IPC.endDay, NoInputSchema, () => core.endDay());
   handle(IPC.setWorkingOn, SetWorkingOnInputSchema, (input) => core.setWorkingOn(input.taskId));
   handle(IPC.dismissStartPrompt, NoInputSchema, () => core.dismissStartPrompt());

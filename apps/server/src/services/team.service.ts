@@ -71,7 +71,7 @@ export async function teamLive(ctx: ServiceContext, departmentIds: string[]): Pr
  * and no device id.
  */
 function forTeam(alert: Alert): Alert {
-  return { ...alert, score: null, deviceId: null };
+  return { ...alert, score: null, deviceId: null, breakRequest: null };
 }
 
 /** Alerts of their departments' employees, never their own (see `teamAlertScope`). */

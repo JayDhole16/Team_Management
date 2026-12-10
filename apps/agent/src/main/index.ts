@@ -6,7 +6,7 @@ import { app, dialog, powerMonitor, safeStorage, shell, type BrowserWindow } fro
 import winUnblockScript from '../../../../scripts/win-unblock.ps1?raw';
 import { macJudge, winAppVerdict, winJudge, type AppJudge } from '../enforcement/app-guard';
 import { MacAppSource, type AppSource } from '../enforcement/app-source';
-import { RestrictionController } from '../enforcement/controller';
+import { RestrictionController, type BlockNotices } from '../enforcement/controller';
 import { MacSystemProxy } from '../enforcement/mac-own-proxy';
 import { outerBundle } from '../enforcement/mac-parse';
 import { notSetUp, readMachineSetup, type MachineFs } from '../enforcement/machine';
@@ -30,6 +30,7 @@ import { createAgentApi } from '../sync/api-client';
 import { IdleEventQueue } from '../sync/event-queue';
 import { HeartbeatQueue } from '../sync/queue';
 import { createPrefsStore, createTokenStore } from '../sync/stores';
+import { BREAKS_OVER_TEXT } from '../shared/break-text';
 import { createBlockNotices } from './block-notice';
 import { loadBuildConfig } from './build-config';
 import { createCameraCheck } from './camera-check';
@@ -143,6 +144,7 @@ function createRestriction(
   saveFailed: (what: string) => (err: unknown) => void,
   now: () => Date,
   scheduler: Scheduler,
+  notices: BlockNotices,
 ): { controller: RestrictionController; helper: WinHelper | null } {
   // A test marker anywhere, without the root-ownership check: development only.
   const devMachineFile = app.isPackaged ? null : (process.env.LK_AGENT_MACHINE_FILE ?? null);
@@ -266,7 +268,7 @@ function createRestriction(
       saveFailed('restricted mode log'),
     ),
     cache: jsonFile('restriction.json'),
-    notices: createBlockNotices(),
+    notices,
     createProxy: (port, judge) => createFilterProxy({ port, judge, log }),
     now,
     scheduler,
@@ -305,6 +307,8 @@ async function main(): Promise<void> {
       return () => clearInterval(id);
     },
   };
+  // One notice window for restricted mode and (Phase 16) working-day notices.
+  const notices = createBlockNotices();
   const { controller: restriction, helper } = createRestriction(
     build,
     userData,
@@ -312,6 +316,7 @@ async function main(): Promise<void> {
     saveFailed,
     now,
     scheduler,
+    notices,
   );
   const core = new AgentCore({
     api: createAgentApi({
@@ -333,6 +338,11 @@ async function main(): Promise<void> {
     scheduler,
     log,
     restriction,
+    // Phase 16: break time up, 8 hours done, the owner's answer: a notice and a beep.
+    notify: (popup) => {
+      notices.workday(popup);
+      void os.beep();
+    },
   });
 
   let quitting = false;
@@ -358,6 +368,31 @@ async function main(): Promise<void> {
       detail,
     });
     return response === 0;
+  }
+
+  /**
+   * Phase 16: Break when the day's breaks are used. The minutes for an extra break are typed in
+   * the agent window, so "Ask for an extra break" opens it.
+   */
+  async function breaksOver(): Promise<void> {
+    const { response } = await dialog.showMessageBox({
+      type: 'info',
+      buttons: ['Ask for an extra break', 'End day', 'Cancel'],
+      defaultId: 0,
+      cancelId: 2,
+      title: 'Your breaks for today are over',
+      message: 'Your breaks for today are over',
+      detail: BREAKS_OVER_TEXT,
+    });
+    if (response === 0) showWindow(win);
+    if (response === 1) {
+      const ok = await confirm(
+        'End your day?',
+        'Work stops now. You can start again later today if you need to.',
+        'End day',
+      );
+      if (ok) void core.endDay();
+    }
   }
 
   async function confirmQuit(): Promise<void> {
@@ -402,6 +437,18 @@ async function main(): Promise<void> {
           return;
         case 'stop':
           void core.stopSession();
+          return;
+        case 'breakLunch':
+          void core.stopSession('LUNCH');
+          return;
+        case 'breakTea':
+          void core.stopSession('TEA');
+          return;
+        case 'breakExtra':
+          void core.stopSession('EXTRA');
+          return;
+        case 'breaksOver':
+          void breaksOver();
           return;
         case 'endDay':
           void confirm(

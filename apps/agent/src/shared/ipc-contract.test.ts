@@ -5,7 +5,9 @@ import {
   IPC,
   LoginInputSchema,
   NoInputSchema,
+  RequestExtraBreakInputSchema,
   SetWorkingOnInputSchema,
+  StopSessionInputSchema,
 } from './ipc-contract';
 
 describe('IPC contract', () => {
@@ -54,5 +56,18 @@ describe('IPC contract', () => {
     expect(SetWorkingOnInputSchema.safeParse({ taskId: null }).success).toBe(true);
     expect(SetWorkingOnInputSchema.safeParse({ taskId: 'logo' }).success).toBe(false);
     expect(SetWorkingOnInputSchema.safeParse({ taskId: id, price: 1 }).success).toBe(false);
+  });
+
+  it('stop: a break choice or nothing; extra break: whole minutes from 5 to 60 (Phase 16)', () => {
+    expect(StopSessionInputSchema.safeParse(undefined).success).toBe(true);
+    expect(StopSessionInputSchema.safeParse({ breakKind: 'LUNCH' }).success).toBe(true);
+    expect(StopSessionInputSchema.safeParse({ breakKind: 'EXTRA' }).success).toBe(true);
+    expect(StopSessionInputSchema.safeParse({ breakKind: 'UNSPECIFIED' }).success).toBe(false);
+    expect(StopSessionInputSchema.safeParse({ breakKind: 'TEA', minutes: 90 }).success).toBe(false);
+    expect(RequestExtraBreakInputSchema.safeParse({ minutes: 20 }).success).toBe(true);
+    expect(RequestExtraBreakInputSchema.safeParse({ minutes: 4 }).success).toBe(false);
+    expect(RequestExtraBreakInputSchema.safeParse({ minutes: 61 }).success).toBe(false);
+    expect(RequestExtraBreakInputSchema.safeParse({ minutes: 12.5 }).success).toBe(false);
+    expect(RequestExtraBreakInputSchema.safeParse({ minutes: 20, id: 'x' }).success).toBe(false);
   });
 });

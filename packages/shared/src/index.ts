@@ -22,4 +22,5 @@ export * from './schemas/restriction';
 export * from './schemas/sessions';
 export * from './schemas/tasks';
 export * from './schemas/updates';
+export * from './schemas/workday';
 export type * from './types';

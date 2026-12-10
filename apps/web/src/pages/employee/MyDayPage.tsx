@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DayStatus } from '@lk/shared';
+import type { DayStatus, StopSessionBody } from '@lk/shared';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { fetchTodayHours } from '../../api/reports';
@@ -14,6 +14,15 @@ import {
   useLocationReader,
   useMyConsent,
 } from '../../components/FieldDayCard';
+import {
+  BreakCountdown,
+  BreakPickerModal,
+  BreakRequestLine,
+  MY_WORKDAY_KEY,
+  RulesOffNotice,
+  useMyWorkday,
+  WorkdayNoticesCard,
+} from '../../components/BreakViews';
 import { Stat } from '../../components/HoursViews';
 import { WORKING_ON_KEY, WorkingOnCard } from '../../components/WorkingOnCard';
 import {
@@ -68,24 +77,30 @@ export function MyDayPage() {
   const consent = useMyConsent(isField);
   const consentNeeded = isField && consent.data?.accepted === false;
   const reader = useLocationReader();
+  // Phase 16: Office and Field workers pick a break; freelancers keep the plain stop.
+  const workday = useMyWorkday(!isFreelancer);
+  const rules = workday.data?.rulesOn ? workday.data : null;
 
-  const [confirm, setConfirm] = useState<'end' | 'restart' | null>(null);
+  const [confirm, setConfirm] = useState<'end' | 'restart' | 'break' | null>(null);
   const afterChange = async () => {
     setConfirm(null);
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: MY_TODAY_KEY }),
+      queryClient.invalidateQueries({ queryKey: MY_WORKDAY_KEY }),
       queryClient.invalidateQueries({ queryKey: ['my-hours'] }),
       queryClient.invalidateQueries({ queryKey: MY_FIELD_DAY_KEY }),
       queryClient.invalidateQueries({ queryKey: WORKING_ON_KEY }),
     ]);
   };
   const stop = useMutation({
-    mutationFn: stopSession,
+    mutationFn: (body?: StopSessionBody) => stopSession(body),
     onSuccess: async () => {
       resume.reset();
       end.reset();
       await afterChange();
     },
+    // A choice may have stopped fitting meanwhile: show the server's current picker.
+    onError: () => queryClient.invalidateQueries({ queryKey: MY_WORKDAY_KEY }),
   });
   const resume = useMutation({
     // `atDayStart`: Start day or Start work again (a field worker's location is saved), not Resume.
@@ -137,6 +152,7 @@ export function MyDayPage() {
         <Notice tone="amber">Could not refresh your hours. Retrying automatically.</Notice>
       )}
       {consentNeeded && dayStatus !== 'WORKING' && <FieldConsentCard />}
+      {workday.data && <RulesOffNotice state={workday.data} />}
       <Card className="text-center">
         <div className="mb-2 flex flex-wrap justify-center gap-2">
           <Badge tone={badge.tone}>{badge.label}</Badge>
@@ -172,12 +188,15 @@ export function MyDayPage() {
         >
           {working ? formatClock(totals.sessionSec ?? 0) : '--:--:--'}
         </p>
+        {dayStatus === 'PAUSED' && rules && (
+          <BreakCountdown state={rules} receivedAt={workday.dataUpdatedAt} now={now} />
+        )}
         {dayStatus === 'ENDED' && (
           <p className="text-sm font-medium text-gray-900">
             Today you worked {formatHours(totals.todaySec)}.
           </p>
         )}
-        <ErrorBox error={stop.error ?? resume.error ?? end.error} />
+        <ErrorBox error={(confirm === 'break' ? null : stop.error) ?? resume.error ?? end.error} />
         <div className="mx-auto mt-3 flex max-w-xs flex-col gap-2">
           {dayStatus === 'NOT_STARTED' && !consentNeeded && (
             <Button
@@ -188,16 +207,31 @@ export function MyDayPage() {
               Start day
             </Button>
           )}
-          {dayStatus === 'WORKING' && (
-            <Button
-              variant="secondary"
-              className="w-full"
-              loading={stop.isPending}
-              onClick={() => stop.mutate()}
-            >
-              Stop session (break)
-            </Button>
-          )}
+          {dayStatus === 'WORKING' &&
+            (rules ? (
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={() => {
+                  stop.reset();
+                  setConfirm('break');
+                  void workday.refetch();
+                }}
+              >
+                Take a break
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                className="w-full"
+                loading={stop.isPending}
+                // While the day's rules are still loading, wait: a plain stop would skip the picker.
+                disabled={!isFreelancer && workday.isPending}
+                onClick={() => stop.mutate(undefined)}
+              >
+                Stop session (break)
+              </Button>
+            ))}
           {dayStatus === 'PAUSED' && !consentNeeded && (
             <Button
               className="w-full"
@@ -218,6 +252,7 @@ export function MyDayPage() {
             </Button>
           )}
         </div>
+        {rules && dayStatus === 'WORKING' && <BreakRequestLine state={rules} />}
         {isField && (
           <div className="mt-3">
             <LocatingNotice locating={reader.locating} problem={reader.problem} />
@@ -256,6 +291,17 @@ export function MyDayPage() {
           </div>
         </div>
       </Modal>
+      {rules && (
+        <BreakPickerModal
+          open={confirm === 'break' && dayStatus === 'WORKING'}
+          state={rules}
+          onClose={() => setConfirm(null)}
+          onStop={(body) => stop.mutate(body)}
+          stopping={stop.isPending}
+          stopError={stop.error}
+          onEndDay={() => setConfirm('end')}
+        />
+      )}
       <Modal
         open={confirm === 'restart'}
         title="Start work again?"
@@ -279,6 +325,7 @@ export function MyDayPage() {
       </Modal>
       {isField && <FieldDayCard canCheckIn={dayStatus === 'WORKING' || dayStatus === 'PAUSED'} />}
       {isFreelancer && <WorkingOnCard />}
+      {rules && <WorkdayNoticesCard state={rules} />}
       <dl className="grid grid-cols-2 gap-3">
         <Stat label="Today" value={formatHours(totals.todaySec)} />
         <Stat label="This month" value={formatHours(totals.monthSec)} />

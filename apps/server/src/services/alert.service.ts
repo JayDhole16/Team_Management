@@ -14,7 +14,7 @@ import {
 } from '@lk/shared';
 import type { Prisma, User } from '../generated/prisma/client';
 import { monthsBefore } from '../lib/clock';
-import { badRequest, notFound, rateLimited } from '../lib/errors';
+import { badRequest, conflict, notFound, rateLimited } from '../lib/errors';
 import type { AppEvents } from '../lib/events';
 import type { ServiceContext } from './context';
 import { fieldWorkerNoAgent } from './field.service';
@@ -142,8 +142,12 @@ export function teamAlertScope(
 ): Prisma.AlertWhereInput {
   return {
     // Security alerts have no employee; listed anyway so a future one with an employee
-    // still stays with the owner.
-    kind: { in: ['IDLE', 'TAMPER'] },
+    // still stays with the owner. Phase 16: working-day alerts too, except extra-break
+    // requests (only the owner answers them, decided 2026-12-10).
+    OR: [
+      { kind: { in: ['IDLE', 'TAMPER'] } },
+      { kind: 'WORKDAY', workdayKind: { in: ['BREAK_OVERRUN', 'DAY_SHORT', 'DAY_OVER_9H'] } },
+    ],
     // Never their own alerts: a sub-admin must not close an alert about themselves.
     userId: { not: viewerId },
     user: {
@@ -196,6 +200,11 @@ export async function ackAlert(
   const now = ctx.clock();
   if (teamScope && (await repos.alerts.count({ AND: [teamScope, { id }] })) === 0) {
     throw notFound('Alert');
+  }
+  // Phase 16: a waiting extra-break request is closed by its answer, not by Acknowledge.
+  const pending = await repos.alerts.findById(id);
+  if (pending?.breakRequest?.status === 'PENDING') {
+    throw conflict('Approve or reject this extra break request.', 'BREAK_REQUEST_PENDING');
   }
   const changed = await ctx.data.transaction(async (tx) => {
     const count = await tx.alerts.ack(id, now, byUserId, teamScope);

@@ -4,6 +4,7 @@ import {
   AgentFaceTemplateSchema,
   AgentLoginResponseSchema,
   ApiErrorSchema,
+  BreakRequestViewSchema,
   DayInfoSchema,
   HeartbeatResultSchema,
   IdleEventResultSchema,
@@ -14,6 +15,7 @@ import {
   type AgentFaceTemplate,
   type AgentLoginBody,
   type AgentLoginResponse,
+  type BreakRequestView,
   type DayInfo,
   type Heartbeat,
   type HeartbeatResult,
@@ -21,6 +23,7 @@ import {
   type IdleEventResult,
   type RestrictionReportInput,
   type RestrictionReportResult,
+  type StopSessionBody,
   type WorkingOn,
   type WorkSession,
 } from '@lk/shared';
@@ -52,7 +55,11 @@ export interface AgentApi {
   config(): Promise<AgentConfig>;
   heartbeat(beats: Heartbeat[]): Promise<HeartbeatResult>;
   startSession(): Promise<WorkSession>;
-  stopSession(): Promise<WorkSession | null>;
+  /** Phase 16: with the break picked; no body is a plain stop. */
+  stopSession(body?: StopSessionBody): Promise<WorkSession | null>;
+  /** Phase 16: breaks are over; ask the owner for an extra break. */
+  requestExtraBreak(minutes: number): Promise<BreakRequestView>;
+  cancelBreakRequest(id: string): Promise<BreakRequestView>;
   endDay(): Promise<DayInfo>;
   logout(): Promise<void>;
   /** The employee's own face template, for matching on this computer. */
@@ -86,7 +93,7 @@ export function createAgentApi(options: Options): AgentApi {
   const timeoutMs = options.timeoutMs ?? 20_000;
 
   async function request<S extends z.ZodType>(
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     path: string,
     schema: S,
     body?: unknown,
@@ -143,7 +150,11 @@ export function createAgentApi(options: Options): AgentApi {
     heartbeat: (beats) =>
       request('POST', '/agent/heartbeat', HeartbeatResultSchema, { heartbeats: beats }),
     startSession: () => request('POST', '/sessions/start', WorkSessionSchema),
-    stopSession: () => request('POST', '/sessions/stop', WorkSessionSchema.nullable()),
+    stopSession: (body) => request('POST', '/sessions/stop', WorkSessionSchema.nullable(), body),
+    requestExtraBreak: (minutes) =>
+      request('POST', '/me/break-requests', BreakRequestViewSchema, { minutes }),
+    cancelBreakRequest: (id) =>
+      request('DELETE', `/me/break-requests/${encodeURIComponent(id)}`, BreakRequestViewSchema),
     endDay: () => request('POST', '/sessions/end-day', DayInfoSchema),
     logout: async () => {
       await request('POST', '/agent/logout', z.object({ ok: z.literal(true) }));

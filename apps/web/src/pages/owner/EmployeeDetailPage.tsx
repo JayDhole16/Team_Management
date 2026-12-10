@@ -39,6 +39,7 @@ import { TaskPriceTime, TaskStatusBadge } from '../../components/TaskViews';
 import { sortTasks } from '../../lib/tasks';
 import { CodePanel } from '../../components/CodePanel';
 import { UserHoursCard } from '../../components/HoursViews';
+import { PaidLeaveCard } from '../../components/PaidLeaveCard';
 import {
   Button,
   Card,
@@ -79,6 +80,9 @@ export function EmployeeDetailPage() {
       <Profile emp={emp} roles={roles.data} departments={departments.data} />
       <UserHoursCard userId={emp.id} />
       {emp.workType === 'FIELD' && <FieldVisitsCard userId={emp.id} />}
+      {emp.workType !== 'FREELANCER' && (
+        <PaidLeaveCard userId={emp.id} canAdd={emp.status === 'ACTIVE'} />
+      )}
       <Tasks userId={emp.id} />
       <Updates userId={emp.id} />
       <IdleEvents userId={emp.id} />

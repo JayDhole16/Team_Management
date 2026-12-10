@@ -26,7 +26,18 @@ export function siteNotice(host: string): BlockNotice {
   };
 }
 
-/** How long a notice stays: until the app has closed, or a few seconds for a website. */
+/** Phase 16: a working-day notice, words from the shared package (plain text). */
+export function workdayNotice(popup: { title: string; body: string }): BlockNotice {
+  return { title: popup.title, body: popup.body, closesAt: null, holdMs: WORKDAY_NOTICE_MS };
+}
+
+export const WORKDAY_NOTICE_MS = 30_000;
+
+/**
+ * How long a notice stays: until the app has closed, a few seconds for a website, or longer for
+ * a working-day notice (`holdMs`).
+ */
 export function noticeMs(notice: BlockNotice, nowMs: number): number {
+  if (notice.holdMs !== undefined) return notice.holdMs;
   return notice.closesAt === null ? 8_000 : Math.max(notice.closesAt - nowMs, 0) + 3_000;
 }

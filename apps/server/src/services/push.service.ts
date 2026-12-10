@@ -1,5 +1,8 @@
 import {
+  alertGoesToTeam,
   describeAlert,
+  WORKDAY_ALERT_TITLES,
+  WorkdayAlertKindSchema,
   SECURITY_KIND_LABELS,
   SecurityAlertKindSchema,
   type Alert,
@@ -108,16 +111,21 @@ export const TEAM_ALERTS_URL = '/me/team/alerts';
 export function alertPushPayload(alert: Alert, url = '/owner/alerts'): PushPayload {
   const kind = SecurityAlertKindSchema.safeParse(alert.securityKind);
   const body =
-    alert.kind === 'IDLE' || alert.kind === 'TAMPER'
+    alert.kind === 'IDLE' || alert.kind === 'TAMPER' || alert.kind === 'WORKDAY'
       ? `${describeAlert(alert)} (${alertTime(alert.at)})`
       : `${capitalize(kind.success ? SECURITY_KIND_LABELS[kind.data] : 'something needs a look')} (${alertTime(alert.at)}). Open the dashboard.`;
   const titles = {
     IDLE: 'Idle alert',
     SECURITY: 'Security alert',
     TAMPER: 'Restricted mode alert',
+    WORKDAY: 'Working hours alert',
   };
+  const workday = WorkdayAlertKindSchema.safeParse(alert.workdayKind);
   return {
-    title: titles[alert.kind],
+    title:
+      alert.kind === 'WORKDAY' && workday.success
+        ? WORKDAY_ALERT_TITLES[workday.data]
+        : titles[alert.kind],
     body,
     url,
     tag: alert.id,
@@ -141,7 +149,7 @@ export async function pushAlert(
   const teamPayload = JSON.stringify(alertPushPayload(alert, TEAM_ALERTS_URL));
   // Never to the employee the alert is about (a sub-admin in their own department).
   const managerIds =
-    alert.departmentId && (alert.kind === 'IDLE' || alert.kind === 'TAMPER')
+    alert.departmentId && alertGoesToTeam(alert)
       ? (await repos.departments.managerIdsOf(alert.departmentId)).filter(
           (id) => id !== alert.employeeId,
         )

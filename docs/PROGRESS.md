@@ -19,7 +19,7 @@ Update this at the end of every phase (the `/phase` command does it).
 | 13 | Departments, sub-admins, remove employee | done | 2026-12-10 | Departments page (add, rename, archive, move and add job roles), sub-admin access per department (Team live, alerts, hours; scoped on the server, 404 outside, 403 without access), Remove employee and Removed employees with Bring back. See "Phase 13" below. |
 | 14 | Projects and tasks for sub-admins, Completion tab | done | 2026-12-10 | The owner gives a project to a sub-admin (`projects.manager_id`); sub-admins get Team projects and Team tasks (AI breakdown, direct tasks, send and reassign only to their departments' employees and themselves, checked on the server); new Completion page for the owner (everything), sub-admins (their scope) and employees (their own tasks) with month, department, employee, project and status filters. See "Phase 14" below. |
 | 15 | Work types: field workers and freelancers | done | 2026-12-10 | The owner sets each employee's work type: Office (as before), Field (website on the phone, hours from Start day without the agent, no idle checks or blocking, location only at Start day, "Check in here" and End day; owner-only Field visits page with straight-line km per day) or Freelancer (desktop agent, never restricted, "Working on" gives hours per task, owner-only task prices). Consent v6. See "Phase 15" below. |
-| 16 | Breaks, holidays, paid leave, working-hours alerts | todo | | |
+| 16 | Breaks, holidays, paid leave, working-hours alerts | done | 2026-12-10 | Office and Field workers pick Lunch (30 min, once) or Tea (15 min, twice) within 1 hour a day (web and agent); when none fits, "Your breaks for today are over": End day or ask the owner for an extra break (minutes typed; owner approves or rejects). Reminder when the break time is up, BREAK_OVERRUN 5 min later, "8 hours done", DAY_SHORT, DAY_OVER_9H (WORKDAY alerts with beep, toast, push). Owner Holidays page and Paid leave per employee; no rules on Sundays, holidays, paid leave or for freelancers. See "Phase 16" below. |
 | 17 | Salary slips and freelancer statements | todo | | |
 | 11 | Packaging and deployment | todo | | |
 | 12 | Hardening and handover | todo | | |
@@ -985,6 +985,112 @@ Client change request of 2026-12-09; the user's answers of 2026-12-10 are under 
 - The plan had out-of-scope Completion filters answer 404; after the review they match nothing instead (they only ever narrowed the scope, and a 404 broke stale links).
 - "Tasks they created" (BUILD_PLAN) became "their direct tasks"; tasks they wrote in a project follow the project (the user's answer after the security review).
 
+## Phase 16 — Breaks, holidays, paid leave, working-hours alerts (done 2026-12-10)
+Client change request of 2026-12-09; the user's answers of 2026-12-10 (including the change at plan approval: two choices and an approval flow for extra breaks) are under Decisions.
+
+**Built**
+- Data: migration `20261210151119_workday_rules`:
+  - `work_breaks` (kind LUNCH, TEA, EXTRA or UNSPECIFIED; planned length; reminder and overrun marks; one open break per user).
+  - `break_requests` (minutes, status PENDING, APPROVED, REJECTED, CANCELLED, EXPIRED or USED; one open request per user; linked to its alert and to the break that used it).
+  - `work_day_marks` (8 hours, over 9 hours, short day: once a day).
+  - `holidays` and `paid_leaves`.
+  - `AlertKind` WORKDAY with `workday_kind` and `workday_minutes`.
+- Shared: `schemas/workday.ts`:
+  - Rule constants, the stop body `{ breakKind? }`, request bodies and views.
+  - `WorkdayStateSchema` (also in the agent config and heartbeat answers).
+  - Notice and alert texts (`workdayNoticeText`, `workdayAlertText`).
+  - Holiday and paid-leave schemas, with dates from 2020 to 2100.
+  - `alertGoesToTeam`, and the realtime events `workday:alert` and `workday:notice`.
+- Server:
+  - Pure rules in `services/workday-rules.ts`:
+    - choices that fit (real lengths count), the planned end, due checks, the day's first start, the short day;
+    - every duration goes through `WORKDAY_TEST_SCALE` (development only; refused in production, with a warning at start).
+  - `services/workday.service.ts`: the day state, break planning under the session lock, requests (create, cancel, approve, reject; all audited), the 30 s job and the 00:05 sweep.
+  - `services/calendar.service.ts`: holidays and paid leave (audited). A range skips Sundays, holidays and days already there. Freelancers and removed employees get no paid leave.
+  - Stop takes the break kind. Start and End day close the break. End day and Remove employee expire open requests. Counted time comes from `services/hours.ts` (`countedOnDay`, one IST day).
+  - Alert routing: owner always. Sub-admins of the department get every kind but BREAK_REQUEST (socket, push, Team alerts). Never the employee it is about. A waiting request cannot be acknowledged and is skipped by "Acknowledge all".
+- Web:
+  - My Day:
+    - **Take a break** picker with the time left.
+    - "Your breaks for today are over" with **Ask for an extra break** (5-60 minutes), **End day** and Cancel.
+    - The waiting line with **Cancel request**; **Start approved break**.
+    - On a break, the countdown, then "Over by N min".
+    - The rules-off note, and a **Today's reminders** card.
+  - Toasts: a sticky one with a beep for "break time is up"; the owner's answer.
+  - Alerts: WORKDAY cards in plain words. **Approve N min** and **Reject** for a request (owner only), then the outcome. A "Working hours" kind in the filter.
+  - New owner **Holidays** page (menu, More on a phone, year picker, add, rename, remove).
+  - **Paid leave** card on an Office or Field worker's employee page.
+- Agent:
+  - The tray shows the choices, "Take a break…" (when the breaks are over: a dialog for an extra break, End day with a confirm, or Cancel), **Start approved break (N min)**, the waiting line, and "Lunch break · back by 13:30".
+  - The window has the same picker, the minutes field, **Cancel request**, and the break countdown.
+  - Notices (break time up, 8 hours, past 9 hours, the owner's answer) pop up once each in the notice window with a beep. The keys are kept per day in prefs; notices older than 15 min when first seen do not pop up.
+  - IPC: `stopSession({ breakKind? })`, `requestExtraBreak({ minutes })` and `cancelBreakRequest()`, all checked with Zod. The device token may call `POST`/`DELETE /me/break-requests` only.
+
+**Tests**
+- `pnpm typecheck && pnpm lint && pnpm test`: all pass. Unit 1349: shared 163, face 14, server 597, web 207, agent 368.
+- Playwright, full run after the review fixes: 58 passed, 2 failed, 1 skipped (the desktop-only face check).
+  - The two failures were both on the phone project: `guards.spec` (signed-out redirect) and `realtime.spec` (idle alert). That run took 1.2 h instead of about 8 min (the laptop was busy or asleep), and only its summary was kept.
+  - Run again on their own, guards and realtime pass on desktop and phone, as do updates and workday. Both had also passed in the full run before the fixes (58 passed, 2 failed in updates.spec, fixed since).
+- Unit and integration:
+  - `workday-rules.test.ts`
+  - `routes/workday.test.ts`:
+    - choices and real lengths;
+    - the old agent's plain Stop;
+    - the request flow, cancel, End day and midnight expiry, and yesterday's request after midnight;
+    - reminders and overrun once;
+    - 8 h and 9 h once;
+    - DAY_SHORT at End day and in the sweep;
+    - work past midnight;
+    - rules off on Sunday, holiday, paid leave and for freelancers;
+    - routing to the owner and sub-admins, never the employee;
+    - the agent config and heartbeat.
+  - `routes/holidays.test.ts` (403 for employees and sub-admins on every route), `config/env.test.ts` (scale refused in production), the device-route table in `plugins/auth.test.ts`.
+  - Shared `schemas/workday.test.ts`.
+  - Web: `lib/workday.test.ts`, `PaidLeaveCard.test.ts` and the effects.
+  - Agent: `workday-notices`, `break-text`, the tray model, the IPC contract, `agent-core` (stop with a choice, refused stop, request and cancel, notices once, sign-out) and the notice text.
+- Playwright (desktop and 390 px): new `e2e/workday.spec.ts`:
+  - Lunch, Tea and Tea; "Your breaks for today are over".
+  - Minutes outside 5-60 are refused. The 20 min request is approved by the owner on Alerts. The employee gets the toast and starts the approved break.
+  - Holidays add, rename and remove. A paid-leave range shows the holiday and the Sunday it skipped.
+
+  `phone.spec.ts` opens Holidays from More. Specs that pressed "Stop session (break)" now use a helper (`takeBreakOnWeb`, `takeBreakInAgent`) that picks a break, or the plain Stop on a Sunday. `updates.spec.ts` checks the Updates badge only (an earlier test's short day now gives Alerts a badge too).
+
+**Reviews (security-reviewer and code-reviewer, 2026-12-10), fixed**
+- **Plain Stop had no limit.** A Stop with no break kind (an older agent, or a hand-made request) was a break with no reminder and no overrun alert. It is now planned as the longest choice that fits.
+- **The 30 s job reloaded a month of heartbeats per employee.** It now skips days that ended or never started, reads heartbeats only when a check may fire, and loads one IST day (`countedOnDay` → `loadRange`).
+- **Past 9 hours the morning after.** A session that crossed midnight raised "past 9 hours" the next morning. The day's first start now counts only sessions started that day.
+- **End day after midnight.** It raised a false short day for the new day and hid the real one; it no longer does. The 00:05 sweep skips someone still working in that day's session.
+- **End day returned a 500.** If the short-day check failed after End day had committed, the request failed. It now runs in the background.
+- **Mark and alert in two steps.** The once-only mark and the alert now commit together.
+- **Yesterday's request.** It could be approved after midnight. It now expires with 409.
+- **Missing audits and checks:**
+  - Cancel and expiry are now audited.
+  - Approve and reject take no body.
+  - Holiday and leave dates are limited to 2020-2100.
+  - Paid leave is refused for removed employees (409 `EMPLOYEE_NOT_ACTIVE`).
+  - The year pickers stay in range and use the server clock.
+- **Other fixes:**
+  - The agent's "breaks over" End day asks first.
+  - Breaks the job closes at midnight refresh the employee's pages.
+  - The test scale logs a warning at start.
+
+**Reviews, left as they are**
+- An approved extra break can be started at any time that day (until End day or midnight), as decided.
+- Up to 10 requests a day; a cancel-and-ask-again loop can beep the owner up to 10 times. No extra cooldown.
+- Adding paid leave or a holiday for today while a break or request is open: the rules turn off for the rest of the day, and an open request stays until End day or midnight.
+- The midnight sweep covers only yesterday; after more than a day of server downtime, earlier unended days get no DAY_SHORT.
+- A break running over midnight is cut at midnight. A Tea started at 23:55 gets no reminder, and its minutes after midnight count toward neither day.
+- Open questions for the user are under Manual checks (holiday over existing paid leave; agent quit or sign-out not counted as a break; the 9 h clock after End day and Start work again).
+
+**Deviations from the plan**
+- Two choices only (Lunch, Tea); "Whole hour" was dropped (user, at plan approval).
+- BREAK_LIMIT is replaced by **BREAK_REQUEST**. An extra break is no longer free with an alert: the employee asks, the owner approves or rejects, and only an approved break can be taken. This adds the `break_requests` table and its routes.
+- The "hour used" question is now "Your breaks for today are over" with Ask for an extra break / End day / Cancel.
+- The plain Stop (UNSPECIFIED) is planned as the longest choice that fits (after the security review), not "no reminder".
+- `holiday.service.ts` became `calendar.service.ts` (holidays and paid leave together, `routes/holidays.ts`). Paid leave lives there, not in `routes/employees.ts`.
+- BUILD_PLAN's Phase 16 text still describes Whole hour and BREAK_LIMIT; PROGRESS and SCREENS describe what was built.
+- No e2e waits for the reminder or the overrun (real time). The server tests cover them with the test clock, and `WORKDAY_TEST_SCALE` is the manual recipe below.
+
 ## Phase 15 — Work types: field workers and freelancers (done 2026-12-10)
 Client change request of 2026-12-09; the user's answers of 2026-12-10 and the defaults are under Decisions.
 
@@ -1173,6 +1279,19 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
   - Field workers: phone only, no agent, hours from Start day, location at Start day, check-ins and End day; travelling allowance = straight-line km x rate.
   - Freelancers: fixed price per task, hours per task shown, desktop agent without blocking, monthly statement.
 - 2026-12-09: all consents are taken (client approved consent v2026-12-v5); the Own laptops switch starts On.
+- Phase 16 (2026-12-10), the user's answers:
+  - When less of the hour is left than any choice needs, the hour counts as used (the breaks are over).
+  - No day rules on Sundays.
+  - Department sub-admins get the working-hours alerts (overrun, day short, past 9 h).
+  - Defaults kept: a reminder when the break time is up, the owner alert 5 minutes later, and "day ended short" also at 00:05 IST for days never ended.
+  - At plan approval:
+    - only Lunch 30 min (once) and Tea 15 min (up to twice);
+    - when they are used, Break says the breaks are over and offers End day or an extra break that the **owner only** must approve (the employee types the minutes, the owner sees them and approves or rejects);
+    - the employee starts an approved break with "Start approved break", once, until End day or midnight;
+    - an unanswered request waits until End day or midnight, then expires, and the employee may cancel it.
+  - My calls:
+    - work past midnight belongs to the day it started: no 9 h alert the next morning and no short day for the new day;
+    - a request from yesterday cannot be approved after midnight.
 - After Phase 15 (2026-12-10), the user's answers: km skips points less accurate than 750 m and trips faster than 150 km/h, no daily cap; a day splits at midnight (after midnight is the next day); clearing a price on reassign left to me (kept, with a notice in the dialog); fix the refresh-token reuse on reload now (30 s grace).
 - Phase 15 (2026-12-10), the user's answers: (1) field workers keep the one-time face scan at registration (photo and duplicate-face check); (2) consent v6 is one text for everyone: the field-worker location paragraph, freelancers not restricted, sub-admins in "Who sees this data"; the agent asks everyone again, field workers accept on the website before their next Start day; (3) "Working on" is optional (time without a task counts as normal), picking a Pending task starts it, it clears at a break, End day, Complete or Blocked; (4) a task's price is shown only to the owner and the freelancer, never to sub-admins; hours per task show wherever the task is visible. Defaults chosen: no device type for a Field invite (PERSONAL stored, unused); no work-type change while the employee is working (409 `EMPLOYEE_WORKING`); switching to Field signs out their desktop agents; a START point only at Start day and "Start work again" (not at Resume); "Check in here" while working or on a break; location that is denied, unavailable or times out never blocks the day (stored as DENIED, UNAVAILABLE or TIMEOUT; NOT_SENT when the request had none); field sessions keep the 12 h cap; the field worker sees times and place names only; "Open in map" uses Google Maps links built in the browser; prices are whole rupees 0 to 1 crore on an owner-only route, any status, audited without the amount. After the reviews: a priced task sent to someone else loses its price; at most 10 Start/End points a day; an employee sees only their own time on a task.
 - Phase 14 (2026-12-10), the user's answers: (1) a sub-admin may send, reassign, edit and delete (unsent only) every open task they can see, only to their departments' employees or themselves; completed tasks stay locked; (2) a project given to a sub-admin is visible whole (every task, any department); (3) the Completion month = tasks completed in that month plus tasks not completed yet that were created by its end; default this month, with "All time". Defaults chosen: a project a sub-admin creates is theirs, only the owner changes it; percent done = completed / all tasks, unsent count as not done, rounded down; time to done = completed minus the last send (a reassign restarts it); a task's department is its assignee's, or its job role's while unsent; filters only narrow the viewer's scope; an employee's Completion shows only their own tasks; revoking access keeps `manager_id` (403 until access returns; the owner's project page says so), Remove clears it; edits, deletes and new projects have no live event (pages refresh every 30 s); on a sub-admin's task cards the project link shows only for projects they run. After the reviews (2026-12-10), the user's answers: tasks a sub-admin wrote in a project follow the project (taken back with it); Completion project cards count only the tasks in the view, labelled so.
@@ -1186,6 +1305,20 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 
 ## Manual checks pending
 (Things a human must verify on real devices.)
+- [ ] Phase 16 [SETUP]: run `pnpm db:migrate` (adds breaks, break requests, day marks, holidays, paid leave), then restart `pnpm dev`.
+- [ ] Phase 16 [SETUP]: add this year's company holidays on Holidays (menu, or More on a phone).
+- [ ] Phase 16 [TEST] quick test without waiting hours: put `WORKDAY_TEST_SCALE=60` in `.env` and restart `pnpm dev`. Every rule then runs 60 times faster: Lunch 30 s, Tea 15 s, overrun alert 5 s after the break time, "8 hours done" after 8 min, past 9 h after 9 min. Remove the line, or set it to 1, when done; the server refuses any other value in production.
+  - On the web as a test office worker (not on a Sunday): Start day, then Take a break: Lunch, Resume, Tea, Resume, Tea, Resume. The next Take a break says "Your breaks for today are over".
+  - Ask for an extra break of 10 minutes. As the owner (with sound on): toast and beep; on Alerts, Approve 10 min. The employee gets "Extra break approved" and Start approved break works once.
+  - Stay on a Tea break past its time: the employee gets "Your break time is up" with a beep; 5 s (scaled) later the owner and the Development sub-admin get "Break ran over".
+  - Keep working 8 min: "Your 8 hours are done". 9 min after Start day without End day: "Your day has passed 9 hours" for the employee and an alert for the owner.
+  - End day early on another test employee: "Day ended short".
+  - Do the same breaks in the desktop agent on your Windows test account (never your daily one). Check the tray items, the "Take a break…" dialog, and the notice window with a beep for the reminder and the owner's answer.
+  - On a holiday or a paid-leave day you add for today, My Day says so and Break is the plain Stop.
+- [ ] Phase 16 [DECISION]: a holiday added on a day that already has paid leave keeps the leave row. Should Phase 17 count such a day once (as the holiday), or should adding the holiday remove the leave?
+- [ ] Phase 16 [DECISION]: quitting the agent or signing out ends the session without a break row, so that pause does not use the 1 hour. Should it count as break time?
+- [ ] Phase 16 [DECISION]: "past 9 hours" counts from the day's first Start day even after End day and Start work again, so it fires as soon as they restart late in the day. Should End day reset it?
+- [x] Phase 16 [DECISION] defaults (answered 2026-12-10): reminder when the break time is up, owner alert 5 min later, short day also at 00:05.
 - [ ] Phase 0: open http://localhost:5173 after `pnpm dev`. The page shows Server: OK and Database: OK. Then run `docker compose stop db`; within 10 s it should show Database: Down with the Docker hint. Run `docker compose start db` afterwards.
 - [ ] Phase 0: open `.env` yourself and note OWNER_PASSWORD (generated; used by the Phase 1 seed). Never share `.env`.
 - [ ] Phase 0: create the private GitHub/GitLab repo and `git push -u origin main`.

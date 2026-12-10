@@ -22,6 +22,7 @@ import { NotFoundPage } from '../pages/NotFoundPage';
 import { AccessRulesPage } from '../pages/owner/AccessRulesPage';
 import { AlertsPage } from '../pages/owner/AlertsPage';
 import { DepartmentsPage } from '../pages/owner/DepartmentsPage';
+import { HolidaysPage } from '../pages/owner/HolidaysPage';
 import { EmployeeDetailPage } from '../pages/owner/EmployeeDetailPage';
 import { EmployeesPage } from '../pages/owner/EmployeesPage';
 import { FieldVisitsPage } from '../pages/owner/FieldVisitsPage';
@@ -71,6 +72,7 @@ export const router = createBrowserRouter([
           { path: 'field-visits', element: <FieldVisitsPage /> },
           { path: 'invites', element: <InvitesPage /> },
           { path: 'departments', element: <DepartmentsPage /> },
+          { path: 'holidays', element: <HolidaysPage /> },
           { path: 'access-rules', element: <AccessRulesPage /> },
           { path: 'projects', element: <ProjectsPage /> },
           { path: 'projects/new', element: <NewProjectPage /> },

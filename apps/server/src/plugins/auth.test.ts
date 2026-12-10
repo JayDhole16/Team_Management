@@ -179,6 +179,13 @@ describe('RBAC on every route', () => {
     // The agent picks "Working on"; check-ins are the website's only.
     expect(device('PUT', '/api/v1/me/working-on')).toBe(true);
     expect(device('POST', '/api/v1/field/check-in')).toBe(false);
+    // Phase 16: the agent asks for an extra break; only the owner answers, never with a device.
+    expect(device('POST', '/api/v1/me/break-requests')).toBe(true);
+    expect(device('DELETE', '/api/v1/me/break-requests/:id')).toBe(true);
+    expect(device('GET', '/api/v1/me/workday')).toBe(false);
+    expect(device('POST', '/api/v1/break-requests/:id/approve')).toBe(false);
+    expect(roles('POST', '/api/v1/break-requests/:id/approve')).toEqual(['OWNER']);
+    expect(roles('POST', '/api/v1/break-requests/:id/reject')).toEqual(['OWNER']);
   });
 
   it('an employee token gets 403 on EVERY owner-only and team route', async () => {

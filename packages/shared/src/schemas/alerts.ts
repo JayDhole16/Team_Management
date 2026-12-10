@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import { IdSchema } from './common';
 import { TAMPER_KIND_LABELS, TamperKindSchema } from './restriction';
+import { AlertBreakRequestSchema, WorkdayAlertKindSchema, workdayAlertText } from './workday';
 
 /**
- * Owner alerts (PRD O-8): failed idle checks, security alerts and restricted-mode (tamper)
- * alerts from company MacBooks, open until acknowledged.
+ * Owner alerts (PRD O-8): failed idle checks, security alerts, restricted-mode (tamper) alerts
+ * and (Phase 16) working-day alerts, open until acknowledged.
  */
 
-export const AlertKindSchema = z.enum(['IDLE', 'SECURITY', 'TAMPER']);
+export const AlertKindSchema = z.enum(['IDLE', 'SECURITY', 'TAMPER', 'WORKDAY']);
 export type AlertKind = z.infer<typeof AlertKindSchema>;
 
 /** Why an idle check failed (ARCHITECTURE section 5). */
@@ -121,6 +122,12 @@ export const AlertSchema = z.object({
   tamperKind: z.string().nullable(),
   /** TAMPER: the employee's computer. */
   deviceId: IdSchema.nullable(),
+  /** WORKDAY (Phase 16): BREAK_REQUEST, BREAK_OVERRUN, DAY_SHORT or DAY_OVER_9H. */
+  workdayKind: z.string().nullable(),
+  /** WORKDAY: minutes asked for, a break's planned length, or the minutes worked. */
+  workdayMinutes: z.number().int().nullable(),
+  /** BREAK_REQUEST (owner only): the request and its answer. */
+  breakRequest: AlertBreakRequestSchema.nullable(),
   /** SECURITY: written by the server. TAMPER: a short detail from the agent (plain text). */
   message: z.string().nullable(),
   at: z.iso.datetime(),
@@ -166,6 +173,15 @@ export type OpenAlertCount = z.infer<typeof OpenAlertCountSchema>;
 export const AckAllResultSchema = z.object({ acknowledged: z.number().int().min(0) });
 export type AckAllResult = z.infer<typeof AckAllResultSchema>;
 
+/**
+ * Whether the employee's department sub-admins get this alert too (Phase 13: idle and restricted
+ * mode; Phase 16: working-day alerts except extra-break requests, which only the owner answers).
+ */
+export function alertGoesToTeam(alert: { kind: AlertKind; workdayKind?: string | null }): boolean {
+  if (alert.kind === 'IDLE' || alert.kind === 'TAMPER') return true;
+  return alert.kind === 'WORKDAY' && alert.workdayKind !== 'BREAK_REQUEST';
+}
+
 /** Why an alert was stored without a beep, in plain words (null when the owner was alerted). */
 export function quietReason(alert: Pick<Alert, 'notified' | 'at' | 'receivedAt'>): string | null {
   if (alert.notified) return null;
@@ -182,7 +198,16 @@ export function describeAlert(alert: {
   idleReason: IdleReason | null;
   message: string | null;
   tamperKind?: string | null;
+  workdayKind?: string | null;
+  workdayMinutes?: number | null;
 }): string {
+  if (alert.kind === 'WORKDAY') {
+    const parsed = WorkdayAlertKindSchema.safeParse(alert.workdayKind);
+    const what = parsed.success
+      ? workdayAlertText(parsed.data, alert.workdayMinutes ?? null)
+      : 'working hours alert';
+    return `${alert.employeeName ?? 'An employee'}: ${what}`;
+  }
   if (alert.kind === 'TAMPER') {
     const parsed = TamperKindSchema.safeParse(alert.tamperKind);
     const what = parsed.success ? TAMPER_KIND_LABELS[parsed.data] : 'restricted mode problem';

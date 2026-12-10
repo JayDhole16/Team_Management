@@ -8,6 +8,7 @@ import { signOutEverywhere } from './auth.service';
 import type { ServiceContext } from './context';
 import { toEmployee } from './mappers';
 import { closeOpenSession } from './session.service';
+import { closeOpenBreak, expireOpenRequests } from './workday.service';
 
 async function findEmployee(repos: Repos, id: string): Promise<EmployeeRow> {
   const user = await repos.users.findEmployeeRow(id);
@@ -133,6 +134,9 @@ export async function deactivateEmployee(
     const photoDeleted = await repos.profilePhotos.remove(id);
     await signOutEverywhere(repos, id, now);
     const closedSession = await closeOpenSession(repos, id, now, 'DEACTIVATED');
+    // Phase 16: a running break ends and an open extra-break request expires.
+    await closeOpenBreak(repos, id, now);
+    const breakRequestsExpired = await expireOpenRequests(repos, { userId: id }, now);
     await repos.accessCodes.revokeOpenForUser(id);
     const subAdminAccessRemoved = await repos.departments.removeGrants(id);
     // Phase 14: the projects they ran go back to the owner.
@@ -147,6 +151,7 @@ export async function deactivateEmployee(
         faceTemplateDeleted: before.faceTemplate !== null,
         profilePhotoDeleted: photoDeleted,
         workSessionClosed: closedSession !== null,
+        breakRequestsExpired,
         subAdminAccessRemoved,
         projectsUnmanaged,
         pushSubscriptionsRemoved,

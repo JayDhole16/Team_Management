@@ -218,3 +218,49 @@ export async function createDirectTaskViaApi(
     return ((await res.json()) as { data: { id: string } }).data.id;
   });
 }
+
+/**
+ * Phase 16: take a break on My Day. Office and Field workers pick one (the first that still
+ * fits: Lunch, then Tea); on days without break rules (Sundays, holidays, freelancers) Break is a
+ * plain stop.
+ */
+export async function takeBreakOnWeb(page: Page) {
+  const pick = page.getByRole('button', { name: 'Take a break' });
+  const plain = page.getByRole('button', { name: 'Stop session (break)' });
+  await expect(pick.or(plain)).toBeVisible();
+  if (await pick.isVisible()) {
+    await pick.click();
+    await page
+      .getByRole('dialog', { name: 'Take a break' })
+      .getByRole('button', { name: /break · \d+ min$/ })
+      .first()
+      .click();
+  } else {
+    await plain.click();
+  }
+}
+
+/** The same in the desktop agent's window. */
+export async function takeBreakInAgent(agent: Page) {
+  const pick = agent.getByRole('button', { name: 'Take a break' });
+  const plain = agent.getByRole('button', { name: 'Stop session (break)' });
+  await expect(pick.or(plain)).toBeVisible();
+  if (await pick.isVisible()) {
+    await pick.click();
+    await agent
+      .getByRole('button', { name: /break \(\d+ min\)$/ })
+      .first()
+      .click();
+  } else {
+    await plain.click();
+  }
+}
+
+/** True when today in India is a Sunday (no break rules: the picker is not shown). */
+export function istSundayToday(): boolean {
+  const day = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+  }).format(new Date());
+  return day === 'Sun';
+}

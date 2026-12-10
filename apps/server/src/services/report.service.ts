@@ -3,7 +3,15 @@ import type { User } from '../generated/prisma/client';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import type { ServiceContext } from './context';
 import { deriveDayStatus } from './day-status';
-import { istMonthRange, istMonthString, monthTotals, todayTotals, type HoursInput } from './hours';
+import {
+  dailyTotals,
+  istDayRange,
+  istMonthRange,
+  istMonthString,
+  monthTotals,
+  todayTotals,
+  type HoursInput,
+} from './hours';
 import { toWorkSession } from './mappers';
 
 /**
@@ -31,8 +39,17 @@ async function resolveTarget(
 }
 
 async function loadMonth(ctx: ServiceContext, userId: string, month: string, now: Date) {
+  return loadRange(ctx, userId, istMonthRange(month), now);
+}
+
+/** The sessions overlapping `range`, with all their heartbeats and gaps. */
+async function loadRange(
+  ctx: ServiceContext,
+  userId: string,
+  range: { start: Date; end: Date },
+  now: Date,
+) {
   const repos = ctx.data.repos;
-  const range = istMonthRange(month);
   const sessions = await repos.sessions.listOverlapping(userId, range.start, range.end);
   const ids = sessions.map((s) => s.id);
   const [heartbeats, gaps] = await Promise.all([
@@ -47,6 +64,17 @@ async function loadMonth(ctx: ServiceContext, userId: string, month: string, now
     idleCapSec: ctx.env.SESSION_AUTOCLOSE_AFTER_SEC,
   };
   return { sessions, input };
+}
+
+/**
+ * Phase 16: counted work time on one IST day (the same numbers as the month report, from
+ * services/hours.ts), with the sessions that touched the day. Reads only that day's sessions and
+ * their heartbeats (the working-day job calls it every 30 s).
+ */
+export async function countedOnDay(ctx: ServiceContext, userId: string, day: string, now: Date) {
+  const { sessions, input } = await loadRange(ctx, userId, istDayRange(day), now);
+  const total = dailyTotals(day.slice(0, 7), input).find((d) => d.date === day);
+  return { countedMs: (total?.workedSec ?? 0) * 1000, sessions };
 }
 
 /** O-5 / E-5: month total, per-day breakdown and sessions. */

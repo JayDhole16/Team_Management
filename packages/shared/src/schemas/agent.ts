@@ -7,6 +7,7 @@ import {
   RestrictionStateSchema,
 } from './restriction';
 import { DayInfoSchema, WorkSessionSchema } from './sessions';
+import { WorkdayStateSchema } from './workday';
 
 /**
  * Desktop agent (ARCHITECTURE section 13). The agent signs in once and gets a long-lived
@@ -130,6 +131,8 @@ export const AgentConfigSchema = z.object({
   session: WorkSessionSchema.nullable(),
   /** Start day / End day state of today. */
   day: DayInfoSchema,
+  /** Phase 16: breaks and notices of today (null from an older server). */
+  workday: WorkdayStateSchema.nullable().default(null),
   serverTime: z.iso.datetime(),
 });
 export type AgentConfig = z.infer<typeof AgentConfigSchema>;

@@ -105,6 +105,8 @@ enum AlertKind {
   /// Restricted mode on a company MacBook (Phase 10): settings changed, setup removed,
   /// device mismatch. The raw events are in tamper_events.
   TAMPER
+  /// Phase 16: working-day rules (BREAK_REQUEST, BREAK_OVERRUN, DAY_SHORT, DAY_OVER_9H).
+  WORKDAY
 }
 
 /// Restricted mode for all company MacBooks (Phase 10). LEARN only records what would be blocked.
@@ -128,6 +130,28 @@ enum IdleReason {
   NO_FACE
   FACE_MISMATCH
   CAMERA_UNAVAILABLE
+}
+
+/// Phase 16: the break the employee chose at Stop.
+enum BreakKind {
+  LUNCH
+  TEA
+  /// An extra break the owner approved (break_requests).
+  EXTRA
+  /// A plain Stop without a choice (an older agent) while a choice still fitted.
+  UNSPECIFIED
+}
+
+/// Phase 16: an extra break asked of the owner. PENDING and APPROVED are "open" (one per user).
+enum BreakRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  /// Not answered, or approved but not used, by End day or midnight (Asia/Kolkata).
+  EXPIRED
+  /// Approved and taken (break_id).
+  USED
 }
 
 enum CodeStatus {
@@ -203,6 +227,14 @@ model User {
   /// Phase 15.
   fieldPoints        FieldPoint[]
   taskTimeEntries    TaskTimeEntry[]
+  /// Phase 16.
+  workBreaks         WorkBreak[]
+  breakRequests      BreakRequest[]        @relation("BreakRequestUser")
+  breakDecisions     BreakRequest[]        @relation("BreakRequestDecidedBy")
+  workDayMarks       WorkDayMark[]
+  holidaysCreated    Holiday[]
+  paidLeaves         PaidLeave[]           @relation("PaidLeaveUser")
+  paidLeavesCreated  PaidLeave[]           @relation("PaidLeaveCreatedBy")
 
   @@index([role, status])
   @@map("users")
@@ -579,36 +611,42 @@ model ProgressUpdate {
 /// Owner alerts (PRD O-8): idle events and security alerts. Stay open until the owner
 /// acknowledges them. Idle events (ARCHITECTURE "idle_events") are the IDLE rows.
 model Alert {
-  id            String      @id @default(uuid()) @db.Uuid
-  kind          AlertKind
+  id             String      @id @default(uuid()) @db.Uuid
+  kind           AlertKind
   /// IDLE: the employee. Null for most security alerts.
-  userId        String?     @map("user_id") @db.Uuid
-  idleReason    IdleReason? @map("idle_reason")
+  userId         String?     @map("user_id") @db.Uuid
+  idleReason     IdleReason? @map("idle_reason")
   /// Face match distance (FACE_MISMATCH), when the agent sends it.
-  score         Float?
+  score          Float?
   /// SECURITY: e.g. CLAIM_IP_BLOCKED.
-  securityKind  String?     @map("security_kind")
+  securityKind   String?     @map("security_kind")
   /// TAMPER: e.g. PROXY_CHANGED (checked with Zod).
-  tamperKind    String?     @map("tamper_kind")
+  tamperKind     String?     @map("tamper_kind")
   /// TAMPER: the employee's computer.
-  deviceId      String?     @map("device_id") @db.Uuid
+  deviceId       String?     @map("device_id") @db.Uuid
+  /// WORKDAY (Phase 16): BREAK_REQUEST, BREAK_OVERRUN, DAY_SHORT or DAY_OVER_9H (checked with Zod).
+  workdayKind    String?     @map("workday_kind")
+  /// WORKDAY: minutes asked for (BREAK_REQUEST), the break's planned length (BREAK_OVERRUN) or
+  /// the minutes worked (DAY_SHORT, DAY_OVER_9H).
+  workdayMinutes Int?        @map("workday_minutes")
   /// SECURITY: text written by the server, never user input. TAMPER: the agent's short detail
   /// (plain text, length-capped).
-  message       String?
+  message        String?
   /// When it happened (client time for idle events, clamped).
-  at            DateTime
-  receivedAt    DateTime    @map("received_at")
+  at             DateTime
+  receivedAt     DateTime    @map("received_at")
   /// False for an idle event that arrived late (agent offline queue) or outside a work
   /// session: stored and listed, but no beep, toast or push (decided 2026-10-20).
-  notified      Boolean     @default(true)
+  notified       Boolean     @default(true)
   /// The employee dismissed the agent's modal (Phase 9).
-  employeeAckAt DateTime?   @map("employee_ack_at")
-  ownerAckAt    DateTime?   @map("owner_ack_at")
-  ownerAckById  String?     @map("owner_ack_by") @db.Uuid
+  employeeAckAt  DateTime?   @map("employee_ack_at")
+  ownerAckAt     DateTime?   @map("owner_ack_at")
+  ownerAckById   String?     @map("owner_ack_by") @db.Uuid
 
-  user       User?   @relation("AlertEmployee", fields: [userId], references: [id])
-  ownerAckBy User?   @relation("AlertAckedBy", fields: [ownerAckById], references: [id])
-  device     Device? @relation(fields: [deviceId], references: [id])
+  user         User?         @relation("AlertEmployee", fields: [userId], references: [id])
+  ownerAckBy   User?         @relation("AlertAckedBy", fields: [ownerAckById], references: [id])
+  device       Device?       @relation(fields: [deviceId], references: [id])
+  breakRequest BreakRequest?
 
   @@index([ownerAckAt, at])
   @@index([userId, at])
@@ -764,4 +802,116 @@ model TaskTimeEntry {
   @@index([taskId])
   @@index([sessionId])
   @@map("task_time_entries")
+}
+
+/// Phase 16: a break (Stop) of an Office or Field worker on a day with break rules. Ends at the
+/// next start, at End day, or at midnight (Asia/Kolkata). Its real length counts toward the hour.
+model WorkBreak {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  /// Calendar date in Asia/Kolkata.
+  day              DateTime  @db.Date
+  kind             BreakKind
+  /// Lunch 30, Tea 15, Extra as approved; null for UNSPECIFIED (no reminder).
+  plannedMin       Int?      @map("planned_min")
+  startedAt        DateTime  @map("started_at")
+  endedAt          DateTime? @map("ended_at")
+  /// "Your break time is up" sent to the employee.
+  remindedAt       DateTime? @map("reminded_at")
+  /// BREAK_OVERRUN alert raised (5 minutes after the planned end).
+  overrunAlertedAt DateTime? @map("overrun_alerted_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user    User          @relation(fields: [userId], references: [id])
+  request BreakRequest?
+
+  /// At most one open break per user, enforced by the database.
+  @@unique([userId], map: "work_breaks_one_open_per_user", where: raw("ended_at IS NULL"))
+  @@index([userId, day])
+  @@index([endedAt, startedAt])
+  @@map("work_breaks")
+}
+
+/// Phase 16: an extra break asked of the owner after the day's breaks are used. The employee
+/// says how many minutes; only the owner approves or rejects; the employee starts it.
+model BreakRequest {
+  id          String             @id @default(uuid()) @db.Uuid
+  userId      String             @map("user_id") @db.Uuid
+  /// Calendar date in Asia/Kolkata.
+  day         DateTime           @db.Date
+  minutes     Int
+  status      BreakRequestStatus @default(PENDING)
+  requestedAt DateTime           @map("requested_at")
+  decidedAt   DateTime?          @map("decided_at")
+  decidedById String?            @map("decided_by") @db.Uuid
+  /// When it stopped being open (rejected, cancelled, expired or used).
+  closedAt    DateTime?          @map("closed_at")
+  /// The owner's WORKDAY / BREAK_REQUEST alert.
+  alertId     String?            @unique @map("alert_id") @db.Uuid
+  /// The break it was used for.
+  breakId     String?            @unique @map("break_id") @db.Uuid
+  createdAt   DateTime           @default(now()) @map("created_at")
+
+  user      User       @relation("BreakRequestUser", fields: [userId], references: [id])
+  decidedBy User?      @relation("BreakRequestDecidedBy", fields: [decidedById], references: [id])
+  alert     Alert?     @relation(fields: [alertId], references: [id], onDelete: SetNull)
+  workBreak WorkBreak? @relation(fields: [breakId], references: [id], onDelete: SetNull)
+
+  /// At most one open (waiting or approved, not used) request per user.
+  @@unique([userId], map: "break_requests_one_open_per_user", where: raw("status IN ('PENDING', 'APPROVED')"))
+  @@index([userId, day])
+  @@index([status, day])
+  @@map("break_requests")
+}
+
+/// Phase 16: once-a-day notices and alerts already sent for one employee and IST day.
+model WorkDayMark {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  /// Calendar date in Asia/Kolkata.
+  day            DateTime  @db.Date
+  /// "Your 8 hours are done" sent.
+  eightHoursAt   DateTime? @map("eight_hours_at")
+  /// DAY_OVER_9H sent (employee notice and alert).
+  overNineAt     DateTime? @map("over_nine_at")
+  /// DAY_SHORT raised.
+  shortAlertedAt DateTime? @map("short_alerted_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, day])
+  @@index([day])
+  @@map("work_day_marks")
+}
+
+/// Phase 16: company holidays (owner page). No day rules on these days; Phase 17 leaves them out
+/// of the working days.
+model Holiday {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// Calendar date in Asia/Kolkata.
+  day         DateTime @unique @db.Date
+  name        String
+  createdById String   @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  createdBy User @relation(fields: [createdById], references: [id])
+
+  @@map("holidays")
+}
+
+/// Phase 16: paid leave per employee and day (owner only). No day rules on these days.
+model PaidLeave {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  /// Calendar date in Asia/Kolkata.
+  day         DateTime @db.Date
+  createdById String   @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user      User @relation("PaidLeaveUser", fields: [userId], references: [id])
+  createdBy User @relation("PaidLeaveCreatedBy", fields: [createdById], references: [id])
+
+  @@unique([userId, day])
+  @@index([day])
+  @@map("paid_leaves")
 }

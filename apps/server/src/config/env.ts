@@ -67,6 +67,12 @@ const EnvSchema = LlmEnvSchema.extend({
   SESSION_AUTOCLOSE_AFTER_SEC: z.coerce.number().int().min(60).max(3600).default(180),
   /** A session that never got an agent heartbeat is closed this many hours after it started. */
   SESSION_NO_HEARTBEAT_MAX_HOURS: z.coerce.number().int().min(1).max(24).default(12),
+  /**
+   * Phase 16, development and tests only: the working-day rule times (break lengths, the 5 min
+   * grace, 8 h and 9 h) are divided by this, so a tester need not wait 9 hours. Must be 1 in
+   * production.
+   */
+  WORKDAY_TEST_SCALE: z.coerce.number().int().min(1).max(3600).default(1),
   /** Desktop agent heartbeat period (PRD A-2: 30 s). Well below the auto-close time. */
   HEARTBEAT_INTERVAL_SEC: z.coerce.number().int().min(10).max(60).default(30),
   /** An agent's sign-in ends after this many days without contact (sliding). */
@@ -98,7 +104,13 @@ function parseWith<S extends z.ZodType>(schema: S, source: Record<string, string
 }
 
 export function parseEnv(source: Record<string, string | undefined>): Env {
-  return parseWith(EnvSchema, source);
+  const env = parseWith(EnvSchema, source);
+  if (env.NODE_ENV === 'production' && env.WORKDAY_TEST_SCALE !== 1) {
+    throw new Error(
+      'Invalid environment configuration (check .env): WORKDAY_TEST_SCALE must be 1 in production',
+    );
+  }
+  return env;
 }
 
 /** Path of the single .env at the repo root. */

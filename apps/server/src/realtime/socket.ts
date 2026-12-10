@@ -1,6 +1,8 @@
 import {
+  alertGoesToTeam,
   SOCKET_UNAUTHORIZED,
   TamperKindSchema,
+  WorkdayAlertKindSchema,
   type EmployeeSocketEventMap,
   type OwnerSocketEventMap,
 } from '@lk/shared';
@@ -179,9 +181,10 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
       }),
     ),
     ctx.bus.on('alert:created', ({ alert }) => {
-      // Idle and restricted-mode alerts also go to the department's sub-admins, except to
-      // the employee the alert is about (a sub-admin in their own department).
-      const team = ownerAndTeam(alert.departmentId);
+      // Idle, restricted-mode and (Phase 16) working-day alerts also go to the department's
+      // sub-admins, except to the employee the alert is about (a sub-admin in their own
+      // department). Extra-break requests go to the owner only.
+      const team = ownerAndTeam(alertGoesToTeam(alert) ? alert.departmentId : null);
       const to = alert.employeeId ? team.except(userRoom(alert.employeeId)) : team;
       if (!alert.notified) {
         // Late or outside a session: refresh the lists, no beep or toast.
@@ -205,6 +208,18 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
             userId: alert.employeeId,
             name: alert.employeeName ?? 'An employee',
             tamperKind: kind.data,
+            at: alert.at,
+          });
+        }
+      } else if (alert.kind === 'WORKDAY' && alert.employeeId) {
+        const kind = WorkdayAlertKindSchema.safeParse(alert.workdayKind);
+        if (kind.success) {
+          to.emit('workday:alert', {
+            alertId: alert.id,
+            userId: alert.employeeId,
+            name: alert.employeeName ?? 'An employee',
+            workdayKind: kind.data,
+            minutes: alert.workdayMinutes,
             at: alert.at,
           });
         }
@@ -270,6 +285,14 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
     // Their own tabs refresh the timer (the web tab or the desktop agent changed the session).
     ctx.bus.on('session:changed', (e) =>
       io.to(userRoom(e.userId)).emit('session:changed', { at: e.at }),
+    ),
+    // Phase 16: break reminders and working-day notices to the employee's own tabs.
+    ctx.bus.on('workday:notice', (e) =>
+      io.to(userRoom(e.userId)).emit('workday:notice', {
+        kind: e.kind,
+        minutes: e.minutes,
+        at: e.at,
+      }),
     ),
     // Sign-out everywhere (also sent on deactivation): owner sockets are not in a user room, so
     // match on the socket's user.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { employeeEffects, ownerEffects, reconnectKeys } from './effects';
+import { employeeEffects, ownerEffects, reconnectKeys, TEAM_ALERTS_PATH } from './effects';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const AT = '2026-10-20T10:00:00.000Z';
@@ -115,7 +115,7 @@ describe('employee realtime effects', () => {
 
   it('a session started or stopped elsewhere (desktop agent) refreshes the timer quietly', () => {
     expect(employeeEffects({ event: 'session:changed', payload: { at: AT } })).toEqual({
-      invalidate: ['my-today', 'my-hours', 'working-on', 'my-field-day'],
+      invalidate: ['my-today', 'my-hours', 'working-on', 'my-field-day', 'my-workday'],
       toast: null,
       beep: false,
     });
@@ -218,5 +218,80 @@ describe('after a reconnect', () => {
         'team-alerts',
       ]),
     );
+  });
+});
+
+describe('working-day events (Phase 16)', () => {
+  const overrun = {
+    alertId: ID,
+    userId: ID,
+    name: 'Rahul',
+    workdayKind: 'BREAK_OVERRUN' as const,
+    minutes: 30,
+    at: AT,
+  };
+
+  it('the owner hears a beep and keeps a toast for an overrun or an extra-break request', () => {
+    const fx = ownerEffects({ event: 'workday:alert', payload: overrun });
+    expect(fx.beep).toBe(true);
+    expect(fx.toast).toMatchObject({
+      title: 'Break ran over',
+      sticky: true,
+      link: { to: '/owner/alerts' },
+    });
+    expect(fx.toast?.body).toMatch(/^Rahul: break ran over/);
+    expect(fx.invalidate).toEqual(expect.arrayContaining(['alerts', 'alerts-open']));
+
+    const ask = ownerEffects({
+      event: 'workday:alert',
+      payload: { ...overrun, workdayKind: 'BREAK_REQUEST', minutes: 20 },
+    });
+    expect(ask.toast).toMatchObject({
+      title: 'Extra break request',
+      body: 'Rahul: asks for an extra break (20 min)',
+    });
+  });
+
+  it('a sub-admin gets the team version, linking to Team alerts', () => {
+    const fx = employeeEffects({
+      event: 'workday:alert',
+      payload: { ...overrun, workdayKind: 'DAY_SHORT', minutes: 400 },
+    });
+    expect(fx.beep).toBe(true);
+    expect(fx.toast).toMatchObject({ title: 'Day ended short', link: { to: TEAM_ALERTS_PATH } });
+    expect(fx.toast?.body).toContain('6h 40m');
+    expect(fx.invalidate).toEqual(['team-alerts', 'team-alerts-open']);
+  });
+
+  it('the employee is told when the break time is up, with a beep and a toast that stays', () => {
+    const fx = employeeEffects({
+      event: 'workday:notice',
+      payload: { kind: 'BREAK_TIME_UP', minutes: 15, at: AT },
+    });
+    expect(fx.beep).toBe(true);
+    expect(fx.toast).toMatchObject({ title: 'Your break time is up', sticky: true });
+    expect(fx.invalidate).toEqual(['my-workday']);
+  });
+
+  it('8 hours done is a quiet toast; the owner’s answer stays until closed', () => {
+    const eight = employeeEffects({
+      event: 'workday:notice',
+      payload: { kind: 'EIGHT_HOURS', minutes: null, at: AT },
+    });
+    expect(eight.beep).toBe(false);
+    expect(eight.toast).toMatchObject({ title: 'Your 8 hours are done', sticky: false });
+    const approved = employeeEffects({
+      event: 'workday:notice',
+      payload: { kind: 'BREAK_APPROVED', minutes: 20, at: AT },
+    });
+    expect(approved.toast).toMatchObject({ title: 'Extra break approved', sticky: true });
+    expect(approved.toast?.body).toContain('20 min');
+  });
+
+  it('a break started or ended elsewhere refreshes the break picker', () => {
+    expect(employeeEffects({ event: 'session:changed', payload: { at: AT } }).invalidate).toContain(
+      'my-workday',
+    );
+    expect(reconnectKeys('EMPLOYEE')).toContain('my-workday');
   });
 });

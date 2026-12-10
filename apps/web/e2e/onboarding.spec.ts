@@ -7,6 +7,7 @@ import {
   loginAs,
   newPerson,
   setCameraScene,
+  takeBreakOnWeb,
   uniqueEmail,
 } from './fixtures';
 
@@ -133,7 +134,7 @@ test('owner invites, employee registers, and the work timer runs', async ({
   expect(stored).not.toContain('eyJ'); // JWT prefix
 
   // Stop (break) and Resume.
-  await emp.getByRole('button', { name: 'Stop session (break)' }).click();
+  await takeBreakOnWeb(emp);
   await expect(emp.getByText('On break', { exact: true })).toBeVisible();
   await expect(timer).toHaveText('--:--:--');
   await emp.getByRole('button', { name: 'Resume' }).click();

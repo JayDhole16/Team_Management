@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { WorkdayStateSchema } from './workday';
 
 export const SessionEndReasonSchema = z.enum([
   'MANUAL_STOP',
@@ -80,5 +81,7 @@ export const HeartbeatResultSchema = z.object({
   session: WorkSessionSchema.nullable(),
   /** Changes when the agent's settings change; the agent then fetches GET /agent/config. */
   configRev: z.string(),
+  /** Phase 16: breaks and notices of today (null from an older server). */
+  workday: WorkdayStateSchema.nullable().default(null),
 });
 export type HeartbeatResult = z.infer<typeof HeartbeatResultSchema>;

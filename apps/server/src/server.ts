@@ -4,6 +4,7 @@ import { loggerOptions } from './config/logger';
 import { startExpireCodesJob } from './jobs/expire-codes';
 import { startLiveStatusJob } from './jobs/live-status';
 import { startSessionJobs } from './jobs/sessions';
+import { startWorkdayJob } from './jobs/workday';
 import { createDataAccess } from './repositories';
 import { createHealthRepository } from './repositories/health.repository';
 import { createPrismaClient } from './repositories/prisma';
@@ -35,12 +36,14 @@ bus.on('update:sent', (e) =>
 const stopExpireJob = startExpireCodesJob(app.serviceContext, app.log);
 const stopSessionJobs = startSessionJobs(app.serviceContext, app.log);
 const stopLiveStatusJob = startLiveStatusJob(app);
+const stopWorkdayJob = startWorkdayJob(app.serviceContext, app.log);
 
 async function shutdown(signal: string) {
   app.log.info(`${signal} received, shutting down`);
   stopExpireJob();
   stopSessionJobs();
   stopLiveStatusJob();
+  stopWorkdayJob();
   await app.close();
   // Let alert and push writes that are still running finish before the database goes.
   await app.serviceContext.background.drain();

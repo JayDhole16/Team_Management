@@ -31,6 +31,15 @@ describe('parseEnv', () => {
     });
   });
 
+  it('refuses a working-day test scale in production (Phase 16)', () => {
+    expect(parseEnv(base).WORKDAY_TEST_SCALE).toBe(1);
+    expect(parseEnv({ ...base, WORKDAY_TEST_SCALE: '60' }).WORKDAY_TEST_SCALE).toBe(60);
+    expect(() => parseEnv({ ...base, NODE_ENV: 'production', WORKDAY_TEST_SCALE: '60' })).toThrow(
+      /WORKDAY_TEST_SCALE must be 1 in production/,
+    );
+    expect(parseEnv({ ...base, NODE_ENV: 'production' }).WORKDAY_TEST_SCALE).toBe(1);
+  });
+
   it('checks the desktop agent settings', () => {
     expect(parseEnv({ ...base, AGENT_MIN_VERSION: '1.4.0' }).AGENT_MIN_VERSION).toBe('1.4.0');
     expect(() => parseEnv({ ...base, AGENT_MIN_VERSION: 'latest' })).toThrow(/AGENT_MIN_VERSION/);

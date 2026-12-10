@@ -20,6 +20,7 @@ import { fieldWorkerNoAgent } from './field.service';
 import { loadToday } from './report.service';
 import { restrictionPolicyFor } from './restriction.service';
 import { closeOpenSession } from './session.service';
+import { workdayState } from './workday.service';
 
 /** `last_seen_at` is written at most this often per device (every request authenticates). */
 const TOUCH_EVERY_MS = 60_000;
@@ -68,6 +69,7 @@ async function buildConfig(ctx: ServiceContext, user: User, device: Device): Pro
     configRev: agentConfigRev(user, ctx.env, restriction),
     session: openSession,
     day,
+    workday: await workdayState(ctx, user, now),
     serverTime: now.toISOString(),
   };
 }

@@ -4,6 +4,7 @@ import {
   type DayInfo,
   type EndDayBody,
   type SessionStartBody,
+  type StopSessionBody,
   type WorkSession,
 } from '@lk/shared';
 import { apiPost } from './client';
@@ -15,9 +16,12 @@ import { apiPost } from './client';
 export const startSession = (body?: SessionStartBody): Promise<WorkSession> =>
   apiPost('/sessions/start', WorkSessionSchema, body);
 
-/** Returns null when nothing was open. */
-export const stopSession = (): Promise<WorkSession | null> =>
-  apiPost('/sessions/stop', WorkSessionSchema.nullable());
+/**
+ * Returns null when nothing was open. Phase 16: Office and Field workers send the break they
+ * picked (LUNCH, TEA, or EXTRA for a break the owner approved); freelancers send nothing.
+ */
+export const stopSession = (body?: StopSessionBody): Promise<WorkSession | null> =>
+  apiPost('/sessions/stop', WorkSessionSchema.nullable(), body);
 
 /** "End day": stops work and marks today finished. Returns the day with today's total. */
 export const endDay = (body?: EndDayBody): Promise<DayInfo> =>

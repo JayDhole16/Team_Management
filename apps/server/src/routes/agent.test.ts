@@ -221,6 +221,8 @@ describe('desktop agent: device tokens', () => {
     // Fastify adds a HEAD route for every GET.
     const deviceRoutes = h.app.routeAuthTable.filter((r) => r.device && r.method !== 'HEAD');
     expect(deviceRoutes.map((r) => `${r.method} ${r.url}`).sort()).toEqual([
+      // Phase 16: the agent asks for (and cancels) an extra break.
+      'DELETE /api/v1/me/break-requests/:id',
       'GET /api/v1/agent/config',
       'GET /api/v1/agent/face-template',
       // Phase 15: freelancers' "Working on" from the agent.
@@ -231,6 +233,7 @@ describe('desktop agent: device tokens', () => {
       'POST /api/v1/agent/idle-events/:id/ack',
       'POST /api/v1/agent/logout',
       'POST /api/v1/agent/restriction-report',
+      'POST /api/v1/me/break-requests',
       'POST /api/v1/sessions/end-day',
       'POST /api/v1/sessions/start',
       'POST /api/v1/sessions/stop',

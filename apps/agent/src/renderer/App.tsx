@@ -1,5 +1,19 @@
-import { CONSENT_TEXT, CONSENT_VERSION, type IdleReason } from '@lk/shared';
+import {
+  CONSENT_TEXT,
+  CONSENT_VERSION,
+  EXTRA_BREAK_MAX_MINUTES,
+  EXTRA_BREAK_MIN_MINUTES,
+  type IdleReason,
+} from '@lk/shared';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  BREAKS_OVER_TEXT,
+  breakLeftLine,
+  breakLine,
+  breakOffer,
+  choiceLabel,
+  formatIstTime,
+} from '../shared/break-text';
 import type { AgentViewState } from '../shared/ipc-contract';
 import { QUIT_WITH_FILTER, quitStopsWebsites, restrictionLine } from '../shared/restriction-text';
 import { formatClock, formatDuration, sessionSeconds, viewDayStatus } from '../shared/timer';
@@ -186,16 +200,6 @@ function LoginScreen({ state }: { state: AgentViewState }) {
   );
 }
 
-/** "18:42" in India time. */
-function formatIstTime(iso: string): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Kolkata',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(new Date(iso));
-}
-
 function HomeScreen({ state }: { state: AgentViewState }) {
   const now = useNow();
   const [confirm, setConfirm] = useState<'end' | 'restart' | null>(null);
@@ -261,18 +265,15 @@ function HomeScreen({ state }: { state: AgentViewState }) {
           </>
         )}
         {status === 'WORKING' && (
-          <Button
-            tone="secondary"
-            disabled={disabled}
-            onClick={() => run(() => window.agent.stopSession())}
-          >
-            Stop session (break)
-          </Button>
+          <BreakControls state={state} disabled={disabled} onEndDay={() => setConfirm('end')} />
         )}
         {status === 'PAUSED' && (
-          <Button disabled={disabled} onClick={() => run(() => window.agent.startSession())}>
-            Resume work
-          </Button>
+          <>
+            <BreakCountdown state={state} now={now} />
+            <Button disabled={disabled} onClick={() => run(() => window.agent.startSession())}>
+              Resume work
+            </Button>
+          </>
         )}
         {(status === 'WORKING' || status === 'PAUSED') &&
           (confirm === 'end' ? (
@@ -357,6 +358,188 @@ function HomeScreen({ state }: { state: AgentViewState }) {
           : ''}
         .{quitStopsWebsites(state.restricted) && ` Keep the agent open: ${QUIT_WITH_FILTER}`}
       </p>
+    </div>
+  );
+}
+
+/**
+ * Phase 16: Break for Office and Field workers on days with rules: Lunch 30 min (once) and Tea
+ * 15 min (up to twice) while they fit in the hour. When none fits, the breaks are over: ask the
+ * owner for an extra break (minutes typed here), or end the day. Otherwise a plain stop.
+ */
+function BreakControls({
+  state,
+  disabled,
+  onEndDay,
+}: {
+  state: AgentViewState;
+  disabled: boolean;
+  onEndDay: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [minutes, setMinutes] = useState('15');
+  const offer = breakOffer(state.workday);
+  const close = () => {
+    setOpen(false);
+    setAsking(false);
+  };
+  const stop = (breakKind?: 'LUNCH' | 'TEA' | 'EXTRA') => {
+    close();
+    call(() => window.agent.stopSession(breakKind ? { breakKind } : undefined));
+  };
+
+  if (offer.kind === 'plain') {
+    return (
+      <Button tone="secondary" disabled={disabled} onClick={() => stop()}>
+        Stop session (break)
+      </Button>
+    );
+  }
+  if (offer.kind === 'approved') {
+    return (
+      <div className="space-y-2">
+        <p className="text-sm text-green-800">
+          The owner approved an extra break of {offer.minutes} min.
+        </p>
+        <Button tone="secondary" disabled={disabled} onClick={() => stop('EXTRA')}>
+          Start approved break
+        </Button>
+      </div>
+    );
+  }
+  if (offer.kind === 'waiting') {
+    return (
+      <div className="space-y-2 text-left">
+        <p className="text-sm text-gray-700">
+          Your request for an extra break of {offer.minutes} min is waiting for the owner. Keep
+          working until they answer.
+        </p>
+        <Button
+          tone="secondary"
+          disabled={disabled}
+          onClick={() => call(() => window.agent.cancelBreakRequest())}
+        >
+          Cancel request
+        </Button>
+      </div>
+    );
+  }
+  if (!open) {
+    return (
+      <Button tone="secondary" disabled={disabled} onClick={() => setOpen(true)}>
+        Take a break
+      </Button>
+    );
+  }
+  if (offer.kind === 'choices') {
+    return (
+      <div className="space-y-2 rounded-md bg-gray-50 p-3 text-left">
+        <p className="text-sm font-medium">Take a break</p>
+        <p className="text-sm text-gray-700">
+          {state.workday ? breakLeftLine(state.workday.breakLeftSec) : ''}. Your time stops while
+          you are on a break.
+        </p>
+        {offer.choices.map((choice) => (
+          <Button
+            key={choice}
+            tone={choice === 'LUNCH' ? 'primary' : 'secondary'}
+            disabled={disabled}
+            onClick={() => stop(choice)}
+          >
+            {choiceLabel(choice)}
+          </Button>
+        ))}
+        <Button tone="secondary" onClick={close}>
+          Cancel
+        </Button>
+      </div>
+    );
+  }
+  const parsed = /^\d+$/.test(minutes.trim()) ? Number(minutes.trim()) : NaN;
+  const valid = parsed >= EXTRA_BREAK_MIN_MINUTES && parsed <= EXTRA_BREAK_MAX_MINUTES;
+  return (
+    <div className="space-y-2 rounded-md bg-gray-50 p-3 text-left">
+      <p className="text-sm font-medium">Your breaks for today are over</p>
+      {!asking ? (
+        <>
+          <p className="text-sm text-gray-700">{BREAKS_OVER_TEXT}</p>
+          <Button disabled={disabled} onClick={() => setAsking(true)}>
+            Ask for an extra break
+          </Button>
+          <Button
+            tone="secondary"
+            disabled={disabled}
+            onClick={() => {
+              close();
+              onEndDay();
+            }}
+          >
+            End day
+          </Button>
+          <Button tone="secondary" onClick={close}>
+            Cancel
+          </Button>
+        </>
+      ) : (
+        <form
+          className="space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!valid) return;
+            close();
+            call(() => window.agent.requestExtraBreak({ minutes: parsed }));
+          }}
+        >
+          <label className="block text-sm font-medium" htmlFor="extra-minutes">
+            How many minutes?
+          </label>
+          <input
+            id="extra-minutes"
+            inputMode="numeric"
+            autoComplete="off"
+            className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+            value={minutes}
+            onChange={(e) => setMinutes(e.target.value)}
+          />
+          <p className={`text-xs ${valid ? 'text-gray-600' : 'text-red-700'}`}>
+            From {EXTRA_BREAK_MIN_MINUTES} to {EXTRA_BREAK_MAX_MINUTES} minutes. The owner sees this
+            and approves or rejects it.
+          </p>
+          <Button type="submit" disabled={disabled || !valid}>
+            Send to the owner
+          </Button>
+          <Button tone="secondary" onClick={() => setAsking(false)}>
+            Back
+          </Button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** Phase 16, on a break: what it is, when it ends, and the time left or how far over it is. */
+function BreakCountdown({ state, now }: { state: AgentViewState; now: number }) {
+  const current = state.workday?.currentBreak;
+  if (!current) return null;
+  const end = current.plannedEndAt ? Date.parse(current.plannedEndAt) : null;
+  const serverNow = now + state.serverOffsetMs;
+  const leftSec = end === null ? null : Math.ceil((end - serverNow) / 1000);
+  return (
+    <div className="space-y-1">
+      <p className="text-sm font-medium">{breakLine(current)}</p>
+      {leftSec !== null &&
+        (leftSec > 0 ? (
+          <p className="font-mono text-sm text-gray-700 tabular-nums">
+            {formatClock(leftSec)} left
+          </p>
+        ) : (
+          <p className="text-sm font-medium text-amber-800">
+            {leftSec <= -60
+              ? `Over by ${Math.floor(-leftSec / 60)} min. Please resume work.`
+              : 'Your break time is up. Please resume work.'}
+          </p>
+        ))}
     </div>
   );
 }

@@ -189,6 +189,9 @@ describe('Socket.IO realtime', () => {
         employeeAckAt: null,
         ownerAckAt: null,
         ackByName: null,
+        workdayKind: null,
+        workdayMinutes: null,
+        breakRequest: null,
       },
     });
     expect(await tamper).toEqual({

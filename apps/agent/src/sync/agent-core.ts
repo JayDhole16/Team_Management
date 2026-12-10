@@ -9,6 +9,7 @@ import {
   type FaceTemplate,
   type HeartbeatResult,
   type RestrictionReportInput,
+  type WorkdayState,
   type WorkingOn,
   type WorkSession,
 } from '@lk/shared';
@@ -28,6 +29,7 @@ import type { IdleEventQueue } from './event-queue';
 import { heartbeatState } from './heartbeat-state';
 import type { HeartbeatQueue } from './queue';
 import type { PrefsStore, TokenStore } from './stores';
+import { pickNewNotices, sameShown, type NoticePopup } from './workday-notices';
 
 export interface DeviceFacts {
   os: AgentOs;
@@ -97,6 +99,11 @@ export interface CoreDeps {
   log?: (message: string, meta?: Record<string, unknown>) => void;
   /** Restricted mode; left out in tests that are not about it. */
   restriction?: RestrictionHook;
+  /**
+   * Phase 16: show a working-day notice (break time up, 8 hours done, the owner's answer) in the
+   * notice window, with a beep. Plain text. Left out in tests that are not about it.
+   */
+  notify?: (popup: NoticePopup) => void;
 }
 
 /** The face template as kept on this computer, with the server's revision of it. */
@@ -170,6 +177,7 @@ export class AgentCore {
       restricted: deps.restriction?.view() ?? NOT_RESTRICTED,
       workType: null,
       workingOn: null,
+      workday: null,
     };
     this.template = this.loadTemplate();
     deps.restriction?.onChange((restricted) => this.set({ restricted }));
@@ -250,14 +258,27 @@ export class AgentCore {
     );
   }
 
-  stopSession(): Promise<void> {
+  /**
+   * Phase 16: `breakKind` is the break picked (Lunch, Tea, or the extra break the owner
+   * approved); none is a plain stop (freelancers, days without break rules). The server refuses a
+   * choice that no longer fits; the message says what to do.
+   */
+  stopSession(breakKind?: 'LUNCH' | 'TEA' | 'EXTRA'): Promise<void> {
     return this.serial(() =>
       this.busyWhile(async () => {
         // Pressing Stop answers "Are you there?" too.
         this.answerIdlePrompt();
         // Heartbeats from before the break go first, so they land in the right session.
         await this.flush();
-        await this.deps.api.stopSession();
+        try {
+          await this.deps.api.stopSession(breakKind ? { breakKind } : undefined);
+        } catch (err) {
+          // The choices may have changed meanwhile: show the server's current ones.
+          if (err instanceof AgentApiError && err.kind === 'rejected') {
+            await this.refreshConfigQuietly();
+          }
+          throw err;
+        }
         this.set({
           session: null,
           startPrompt: false,
@@ -267,6 +288,37 @@ export class AgentCore {
         });
         this.applyConfig(await this.deps.api.config());
         await this.flushEventsQuietly();
+      }),
+    );
+  }
+
+  /** Phase 16: breaks are over; ask the owner for an extra break of `minutes`. */
+  requestExtraBreak(minutes: number): Promise<void> {
+    return this.serial(() =>
+      this.busyWhile(async () => {
+        try {
+          await this.deps.api.requestExtraBreak(minutes);
+        } finally {
+          await this.refreshConfigQuietly();
+        }
+        this.set({
+          message: 'Your request was sent to the owner. Keep working until they answer.',
+        });
+      }),
+    );
+  }
+
+  /** Phase 16: takes back the open extra-break request (waiting or approved). */
+  cancelBreakRequest(): Promise<void> {
+    return this.serial(() =>
+      this.busyWhile(async () => {
+        const request = this.state.workday?.request;
+        if (!request) return;
+        try {
+          await this.deps.api.cancelBreakRequest(request.id);
+        } finally {
+          await this.refreshConfigQuietly();
+        }
       }),
     );
   }
@@ -503,6 +555,8 @@ export class AgentCore {
         session: result.session ? toViewSession(result.session) : null,
         connection: 'online',
       });
+      // Phase 16: the break picker and notices ride on every heartbeat answer.
+      this.takeWorkday(result.workday);
       // New settings, or the session ended elsewhere (Stop or End day on the web): fetch the
       // config, which also says whether the day was ended.
       const endedElsewhere = wasWorking && !result.session;
@@ -833,7 +887,27 @@ export class AgentCore {
       serverOffsetMs: Date.parse(config.serverTime) - this.deps.now().getTime(),
       connection: 'online',
     });
+    this.takeWorkday(config.workday);
     if (this.cancelTimer && config.heartbeatIntervalSec !== this.timerSec) this.armTimer();
+  }
+
+  /** Phase 16: the day from the server; pops up each notice not shown yet (once). */
+  private takeWorkday(workday: WorkdayState | null): void {
+    this.set({ workday });
+    if (!workday) return;
+    const before = this.deps.prefs.get().shownNotices;
+    const { popups, shown } = pickNewNotices(workday, before);
+    if (!sameShown(before, shown)) this.deps.prefs.update({ shownNotices: shown });
+    for (const popup of popups) this.deps.notify?.(popup);
+  }
+
+  /** After an action the server refused or changed: fetch the day again; offline is fine. */
+  private async refreshConfigQuietly(): Promise<void> {
+    try {
+      this.applyConfig(await this.deps.api.config());
+    } catch (err) {
+      this.handleError(err, false);
+    }
   }
 
   /**
@@ -934,6 +1008,7 @@ export class AgentCore {
       face: 'unknown',
       workType: null,
       workingOn: null,
+      workday: null,
     });
   }
 

@@ -1,3 +1,4 @@
+import { breakLine, breakOffer, choiceLabel } from '../shared/break-text';
 import type { AgentViewState } from '../shared/ipc-contract';
 import { RESTRICTION_LINE, restrictionLine } from '../shared/restriction-text';
 import { formatDuration, sessionSeconds, viewDayStatus } from '../shared/timer';
@@ -5,6 +6,12 @@ import { formatDuration, sessionSeconds, viewDayStatus } from '../shared/timer';
 export type TrayAction =
   | 'start'
   | 'stop'
+  /** Phase 16: the break picker (Office and Field workers on days with rules). */
+  | 'breakLunch'
+  | 'breakTea'
+  | 'breakExtra'
+  /** No choice fits: a dialog offers an extra break (asked in the window) or End day. */
+  | 'breaksOver'
   | 'endDay'
   | 'restart'
   | 'show'
@@ -122,8 +129,36 @@ export function buildTrayModel(
       enabled: canAct,
     });
     if (status === 'NOT_STARTED') items.push(act('start', 'Start day'));
-    if (status === 'WORKING') items.push(act('stop', 'Stop session (break)'));
-    if (status === 'PAUSED') items.push(act('start', 'Resume work'));
+    if (status === 'WORKING') {
+      const offer = breakOffer(state.workday);
+      switch (offer.kind) {
+        case 'plain':
+          items.push(act('stop', 'Stop session (break)'));
+          break;
+        case 'choices':
+          for (const choice of offer.choices) {
+            items.push(act(choice === 'LUNCH' ? 'breakLunch' : 'breakTea', choiceLabel(choice)));
+          }
+          break;
+        case 'approved':
+          items.push(act('breakExtra', `Start approved break (${offer.minutes} min)`));
+          break;
+        case 'waiting':
+          items.push({
+            kind: 'label',
+            label: `Extra break (${offer.minutes} min): waiting for the owner`,
+          });
+          break;
+        case 'over':
+          items.push(act('breaksOver', 'Take a break…'));
+          break;
+      }
+    }
+    if (status === 'PAUSED') {
+      const current = state.workday?.currentBreak;
+      if (current) items.push({ kind: 'label', label: breakLine(current) });
+      items.push(act('start', 'Resume work'));
+    }
     if (status === 'WORKING' || status === 'PAUSED') items.push(act('endDay', 'End day'));
     if (status === 'ENDED') items.push(act('restart', 'Start work again'));
     title = {

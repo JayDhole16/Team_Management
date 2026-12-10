@@ -52,6 +52,16 @@ export function createWorkSessionRepository(db: Db) {
         orderBy: { startedAt: 'asc' },
       }),
 
+    /** Phase 16: users with a session overlapping [start, end) (the working-day checks). */
+    async userIdsOverlapping(start: Date, end: Date): Promise<string[]> {
+      const rows = await db.workSession.findMany({
+        where: { startedAt: { lt: end }, OR: [{ endedAt: null }, { endedAt: { gt: start } }] },
+        select: { userId: true },
+        distinct: ['userId'],
+      });
+      return rows.map((r) => r.userId);
+    },
+
     listOpenForUsers: (userIds: string[]) =>
       db.workSession.findMany({ where: { userId: { in: userIds }, endedAt: null } }),
 

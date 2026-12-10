@@ -78,6 +78,11 @@ const PrefsSchema = z.object({
   cameraTestedAt: z.string().max(40).nullable().default(null),
   /** The last idle check (or answered prompt), so a restart keeps the schedule. */
   lastIdleCheckAt: z.string().max(40).nullable().default(null),
+  /** Phase 16: working-day notices already shown today (each pops up once). */
+  shownNotices: z
+    .object({ date: z.string().max(10), keys: z.array(z.string().max(120)).max(50) })
+    .nullable()
+    .default(null),
 });
 export type Prefs = z.infer<typeof PrefsSchema>;
 
@@ -97,6 +102,7 @@ export function createPrefsStore(path: string, io: FileIo): PrefsStore {
       consentVersion: null,
       cameraTestedAt: null,
       lastIdleCheckAt: null,
+      shownNotices: null,
     };
     io.write(path, JSON.stringify(prefs));
   }
@@ -115,6 +121,7 @@ export function memoryPrefsStore(initial: Partial<Prefs> = {}): PrefsStore {
     consentVersion: null,
     cameraTestedAt: null,
     lastIdleCheckAt: null,
+    shownNotices: null,
     ...initial,
   };
   return {

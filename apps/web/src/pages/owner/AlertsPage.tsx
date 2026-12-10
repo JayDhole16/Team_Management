@@ -21,7 +21,10 @@ import {
 } from '../../components/ui';
 import { ALERTS_KEY } from '../../realtime/effects';
 
-/** O-8: idle, security and restricted mode alerts; they stay open until acknowledged. */
+/**
+ * O-8: idle, security, restricted mode and (Phase 16) working-hours alerts; they stay open until
+ * acknowledged. An extra-break request is answered with Approve or Reject instead.
+ */
 export function AlertsPage() {
   const [params, setParams] = useSearchParams();
   const filter: AlertFilter = {

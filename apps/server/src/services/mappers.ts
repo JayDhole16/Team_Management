@@ -210,6 +210,17 @@ export function toAlert(alert: AlertRow): Alert {
     securityKind: alert.securityKind,
     tamperKind: alert.tamperKind,
     deviceId: alert.deviceId,
+    workdayKind: alert.workdayKind,
+    workdayMinutes: alert.workdayMinutes,
+    breakRequest: alert.breakRequest
+      ? {
+          id: alert.breakRequest.id,
+          minutes: alert.breakRequest.minutes,
+          status: alert.breakRequest.status,
+          decidedAt: alert.breakRequest.decidedAt?.toISOString() ?? null,
+          decidedByName: alert.breakRequest.decidedBy?.name ?? null,
+        }
+      : null,
     message: alert.message,
     at: alert.at.toISOString(),
     receivedAt: alert.receivedAt.toISOString(),

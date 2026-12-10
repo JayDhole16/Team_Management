@@ -4,6 +4,9 @@ import {
   quietReason,
   TAMPER_KIND_LABELS,
   TamperKindSchema,
+  WORKDAY_ALERT_TITLES,
+  WorkdayAlertKindSchema,
+  workdayAlertText,
   type Alert,
   type AlertKind,
 } from '@lk/shared';
@@ -12,6 +15,7 @@ import { useCallback, useState } from 'react';
 import { ackAlert, fetchOpenAlertCount } from '../api/alerts';
 import { fetchLive } from '../api/live';
 import { ackTeamAlert } from '../api/team';
+import { approveBreakRequest, rejectBreakRequest } from '../api/workday';
 import { formatDateTime } from '../lib/time';
 import { useAlertSound } from '../realtime/AlertSoundProvider';
 import {
@@ -58,7 +62,9 @@ export function useInvalidateAlerts(scope: AlertScope = 'owner') {
 
 /** What happened, in plain words (server text only, rendered as text). */
 function alertHeadline(alert: Alert): string {
-  if (alert.kind === 'IDLE' || alert.kind === 'TAMPER') return alert.employeeName ?? 'An employee';
+  if (alert.kind === 'IDLE' || alert.kind === 'TAMPER' || alert.kind === 'WORKDAY') {
+    return alert.employeeName ?? 'An employee';
+  }
   return 'Security alert';
 }
 
@@ -69,6 +75,7 @@ export const ALERT_KIND_BADGE: Record<AlertKind, string> = {
   IDLE: 'Idle',
   SECURITY: 'Security',
   TAMPER: 'Restricted mode',
+  WORKDAY: 'Working hours',
 };
 
 function alertDetail(alert: Alert): string {
@@ -85,7 +92,81 @@ function alertDetail(alert: Alert): string {
     const note = alert.message ? ` (${alert.message})` : '';
     return capitalize(what) + note;
   }
+  if (alert.kind === 'WORKDAY') {
+    const kind = WorkdayAlertKindSchema.safeParse(alert.workdayKind);
+    if (kind.success) {
+      // e.g. "Break ran over: still on a 30 min break 5 min after it should have ended".
+      const text = workdayAlertText(kind.data, alert.workdayMinutes);
+      return `${WORKDAY_ALERT_TITLES[kind.data]}: ${text}`;
+    }
+  }
   return describeAlert(alert);
+}
+
+const REQUEST_OUTCOME: Partial<Record<string, string>> = {
+  APPROVED: 'Approved',
+  USED: 'Approved (taken)',
+  REJECTED: 'Rejected',
+  CANCELLED: 'Cancelled by the employee',
+  EXPIRED: 'Not answered before the day ended',
+};
+
+/**
+ * Phase 16: an extra-break request. The owner (never a sub-admin) sees the minutes asked for
+ * and approves or rejects it; afterwards the card says what happened.
+ */
+function BreakRequestActions({ alert, scope }: { alert: Alert; scope: AlertScope }) {
+  const invalidate = useInvalidateAlerts(scope);
+  const request = alert.breakRequest;
+  const decide = useMutation({
+    mutationFn: (approve: boolean) =>
+      request
+        ? approve
+          ? approveBreakRequest(request.id)
+          : rejectBreakRequest(request.id)
+        : Promise.reject(new Error('No request')),
+    onSettled: invalidate,
+  });
+  if (!request) return null;
+  if (request.status !== 'PENDING') {
+    const outcome = REQUEST_OUTCOME[request.status] ?? request.status;
+    return (
+      <p className="text-sm text-gray-700" data-testid="break-request-outcome">
+        {outcome}
+        {request.decidedByName &&
+        (request.status === 'APPROVED' ||
+          request.status === 'USED' ||
+          request.status === 'REJECTED')
+          ? ` by ${request.decidedByName}`
+          : ''}
+        {request.decidedAt ? ` at ${formatDateTime(request.decidedAt)}` : ''}
+      </p>
+    );
+  }
+  if (scope !== 'owner') return null;
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-medium text-gray-900">Extra break asked: {request.minutes} min</p>
+      <ErrorBox error={decide.error} />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          loading={decide.isPending && decide.variables}
+          disabled={decide.isPending}
+          onClick={() => decide.mutate(true)}
+        >
+          Approve {request.minutes} min
+        </Button>
+        <Button
+          variant="danger"
+          loading={decide.isPending && !decide.variables}
+          disabled={decide.isPending}
+          onClick={() => decide.mutate(false)}
+        >
+          Reject
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function AlertCard({ alert, scope = 'owner' }: { alert: Alert; scope?: AlertScope }) {
@@ -95,6 +176,8 @@ export function AlertCard({ alert, scope = 'owner' }: { alert: Alert; scope?: Al
     onSuccess: invalidate,
   });
   const open = alert.ownerAckAt === null;
+  // A waiting extra-break request is answered with Approve or Reject, not acknowledged.
+  const waitingRequest = alert.breakRequest?.status === 'PENDING';
   return (
     <Card className={`space-y-2 ${open ? 'border-l-4 border-l-amber-500' : ''}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -121,8 +204,9 @@ export function AlertCard({ alert, scope = 'owner' }: { alert: Alert; scope?: Al
           <Badge tone="grey">Acknowledged</Badge>
         )}
       </div>
+      {alert.breakRequest && <BreakRequestActions alert={alert} scope={scope} />}
       <ErrorBox error={ack.error} />
-      {open && (
+      {open && !waitingRequest && (
         <Button variant="secondary" loading={ack.isPending} onClick={() => ack.mutate()}>
           Acknowledge
         </Button>
@@ -178,8 +262,8 @@ export function SoundPanel({ team = false }: { team?: boolean }) {
         <>
           <p className="text-sm text-gray-700">
             {team
-              ? 'On. This page beeps when an idle or restricted mode alert of your team comes in, while it is open (and the phone is unlocked).'
-              : 'On. This page beeps when an idle, security or restricted mode alert comes in, while it is open (and the phone is unlocked).'}
+              ? 'On. This page beeps when an idle, restricted mode or working-hours alert of your team comes in, while it is open (and the phone is unlocked).'
+              : 'On. This page beeps when an idle, security, restricted mode or working-hours alert (or an extra-break request) comes in, while it is open (and the phone is unlocked).'}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={sound.test}>

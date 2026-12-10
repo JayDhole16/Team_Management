@@ -23,6 +23,7 @@ import { registerDepartmentRoutes } from './routes/departments';
 import { registerEmployeeRoutes } from './routes/employees';
 import { registerFieldRoutes } from './routes/field';
 import { registerHealthRoutes } from './routes/health';
+import { registerHolidayRoutes } from './routes/holidays';
 import { registerJobRoleRoutes } from './routes/job-roles';
 import { registerLiveRoutes } from './routes/live';
 import { registerMeRoutes } from './routes/me';
@@ -35,6 +36,7 @@ import { registerSessionRoutes } from './routes/sessions';
 import { registerTaskRoutes } from './routes/tasks';
 import { registerTeamRoutes } from './routes/team';
 import { registerUpdateRoutes } from './routes/updates';
+import { registerWorkdayRoutes } from './routes/workday';
 import { recordSecurityAlert } from './services/alert.service';
 import { createLimiters, type Limiters, type ServiceContext } from './services/context';
 import { createLiveTracker, type LiveTracker } from './services/live.service';
@@ -166,6 +168,8 @@ export function buildApp(deps: AppDeps, options: { logger?: FastifyServerOptions
   registerLiveRoutes(app, ctx);
   registerPushRoutes(app, ctx);
   registerRestrictionRoutes(app, ctx);
+  registerWorkdayRoutes(app, ctx);
+  registerHolidayRoutes(app, ctx);
 
   return app;
 }

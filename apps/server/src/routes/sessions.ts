@@ -1,4 +1,9 @@
-import { EndDayBodySchema, HeartbeatBatchBodySchema, SessionStartBodySchema } from '@lk/shared';
+import {
+  EndDayBodySchema,
+  HeartbeatBatchBodySchema,
+  SessionStartBodySchema,
+  StopSessionBodySchema,
+} from '@lk/shared';
 import type { FastifyInstance } from 'fastify';
 import { currentUser } from '../plugins/auth';
 import type { ServiceContext } from '../services/context';
@@ -24,8 +29,10 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: ServiceContext)
     };
   });
 
+  // Phase 16: the web and a new agent send the chosen break; an older agent sends no body.
   app.post('/api/v1/sessions/stop', employee, async (request) => {
-    return { data: await stopSession(ctx, currentUser(request).id) };
+    const body = StopSessionBodySchema.parse(request.body ?? {});
+    return { data: await stopSession(ctx, currentUser(request), body) };
   });
 
   // "End day": stop work and mark today finished (the employee can start again later).

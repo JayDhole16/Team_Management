@@ -10,6 +10,9 @@ export const IPC = {
   login: 'agent:login',
   startSession: 'agent:start-session',
   stopSession: 'agent:stop-session',
+  /** Phase 16: ask the owner for an extra break, or take the request back. */
+  requestExtraBreak: 'agent:request-extra-break',
+  cancelBreakRequest: 'agent:cancel-break-request',
   endDay: 'agent:end-day',
   setWorkingOn: 'agent:set-working-on',
   dismissStartPrompt: 'agent:dismiss-start-prompt',

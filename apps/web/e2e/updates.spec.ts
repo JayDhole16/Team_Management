@@ -84,7 +84,14 @@ test('employee previews and sends an update; the owner reads it in plain words a
 
   // --- Owner: plain text first, original hidden, blocker highlighted ---
   await loginAs(page, E2E_OWNER.email, E2E_OWNER.password, '/owner');
-  await expect(page.getByTestId('nav-badge').filter({ visible: true })).toBeVisible();
+  // The unread badge on Updates (desktop menu) or More (phone tab bar). Alerts may have its own
+  // badge too (Phase 16: an earlier test's short day raises a "Day ended short" alert).
+  await expect(
+    page
+      .getByRole('link', { name: /^(Updates|More) \d+ new$/ })
+      .filter({ visible: true })
+      .getByTestId('nav-badge'),
+  ).toBeVisible();
   await page.goto(`/owner/updates?employeeId=${employeeId}`);
   const before = await unreadInHeading(page);
   expect(before).toBeGreaterThanOrEqual(1);

@@ -16,6 +16,8 @@ import {
   E2E_WEB_PORT,
   loginAs,
   setOwnModeViaApi,
+  takeBreakInAgent,
+  takeBreakOnWeb,
 } from './fixtures';
 
 // BUILD_PLAN Phase 8: "stop/resume in the tray matches the web dashboard". Runs the real
@@ -94,7 +96,7 @@ test.describe('desktop agent', () => {
     }).toPass({ timeout: 40_000 });
 
     // Agent -> web: live, without reloading the page (socket `session:changed`).
-    await agent.getByRole('button', { name: 'Stop session (break)' }).click();
+    await takeBreakInAgent(agent);
     await expect(agent.getByText('On break', { exact: true })).toBeVisible();
     await expect(page.getByText('On break', { exact: true })).toBeVisible();
     await agent.getByRole('button', { name: 'Resume work' }).click();
@@ -102,7 +104,7 @@ test.describe('desktop agent', () => {
     await expect(page.getByText('Working', { exact: true })).toBeVisible();
 
     // Web -> agent: at the agent's next sync.
-    await page.getByRole('button', { name: 'Stop session (break)' }).click();
+    await takeBreakOnWeb(page);
     await expect(page.getByText('On break', { exact: true })).toBeVisible();
     await expect(agent.getByText('On break', { exact: true })).toBeVisible({ timeout: 45_000 });
     await page.getByRole('button', { name: 'Resume' }).click();
@@ -342,7 +344,7 @@ test.describe('desktop agent', () => {
         .toMatchObject({ kind: 'DOMAIN', blocked: false });
 
       // A break pauses it.
-      await agent.getByRole('button', { name: 'Stop session (break)' }).click();
+      await takeBreakInAgent(agent);
       await expect(line).toContainText('Restricted mode: paused (no work session) on this laptop.');
       expect(windowsProxySettings()).toEqual(proxyBefore);
       await agent.getByRole('button', { name: 'Sign out' }).click();

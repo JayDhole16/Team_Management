@@ -10,6 +10,8 @@ import {
   type Heartbeat,
   type IdleEventBody,
   type RestrictionReportInput,
+  type StopSessionBody,
+  type WorkdayState,
   type WorkingOn,
   type WorkSession,
   type WorkType,
@@ -22,6 +24,7 @@ import { AgentApiError, type AgentApi } from './api-client';
 import { IdleEventQueue, type QueuedIdleEvent } from './event-queue';
 import { HeartbeatQueue, memoryQueueStore } from './queue';
 import { memoryPrefsStore, memoryTokenStore, type TokenStore } from './stores';
+import type { NoticePopup } from './workday-notices';
 
 const CONSENT = CONSENT_VERSION;
 const T0 = Date.parse('2026-10-20T04:00:00.000Z');
@@ -72,6 +75,13 @@ class FakeServer implements AgentApi {
     },
   ];
   pickedTaskId: string | null = null;
+  /** Phase 16: the day's break state sent in the config and heartbeat answers. */
+  workday: WorkdayState | null = null;
+  stopBodies: (StopSessionBody | undefined)[] = [];
+  breakRequests: number[] = [];
+  cancelled: string[] = [];
+  /** The next stop is refused (e.g. the choice no longer fits). */
+  refuseNextStop: string | null = null;
 
   day(): DayInfo {
     const status = this.session
@@ -108,6 +118,7 @@ class FakeServer implements AgentApi {
       configRev: this.configRev,
       session: this.session,
       day: this.day(),
+      workday: this.workday,
       // The server clock is 5 s ahead of the laptop.
       serverTime: new Date(this.clock().getTime() + 5000).toISOString(),
     };
@@ -142,6 +153,7 @@ class FakeServer implements AgentApi {
       ignored: this.session ? 0 : beats.length,
       session: this.session,
       configRev: this.configRev,
+      workday: this.workday,
     };
   }
   /** The next start fails as if the Wi-Fi dropped for a moment. */
@@ -165,12 +177,39 @@ class FakeServer implements AgentApi {
     };
     return this.session;
   }
-  async stopSession() {
+  async stopSession(body?: StopSessionBody) {
     this.gate('stop');
+    if (this.refuseNextStop) {
+      const message = this.refuseNextStop;
+      this.refuseNextStop = null;
+      throw new AgentApiError('rejected', message, 409, 'BREAK_NEEDS_APPROVAL');
+    }
+    this.stopBodies.push(body);
     const s = this.session;
     this.session = null;
     this.pickedTaskId = null;
     return s;
+  }
+  async requestExtraBreak(minutes: number) {
+    this.gate('requestExtraBreak');
+    this.breakRequests.push(minutes);
+    const request = {
+      id: '66666666-6666-4666-8666-666666666666',
+      minutes,
+      status: 'PENDING' as const,
+      requestedAt: this.clock().toISOString(),
+      decidedAt: null,
+    };
+    if (this.workday) this.workday = { ...this.workday, request };
+    return request;
+  }
+  async cancelBreakRequest(id: string) {
+    this.gate('cancelBreakRequest');
+    this.cancelled.push(id);
+    const request = this.workday?.request;
+    if (!request) throw new AgentApiError('rejected', 'closed', 409);
+    if (this.workday) this.workday = { ...this.workday, request: null };
+    return { ...request, status: 'CANCELLED' as const };
   }
   async endDay() {
     this.gate('endDay');
@@ -338,9 +377,12 @@ describe('AgentCore', () => {
     nowMs += sec * 1000;
   };
 
+  let popups: NoticePopup[];
+
   function makeCore(restriction?: RestrictionHook) {
     return new AgentCore({
       ...(restriction ? { restriction } : {}),
+      notify: (popup) => popups.push(popup),
       api: server,
       tokens,
       prefs,
@@ -382,6 +424,7 @@ describe('AgentCore', () => {
     savedEvents = [];
     events = new IdleEventQueue({ load: () => [], save: (items) => (savedEvents = items) }, now);
     faceStore = memoryTokenStore();
+    popups = [];
   });
 
   it('first run: consent, then sign-in (nothing starts), then Start day and a heartbeat', async () => {
@@ -1246,6 +1289,122 @@ describe('AgentCore', () => {
       r.pending = REPORT;
       await core.sendRestrictionReportNow(3_000);
       expect(server.reports).toEqual([]);
+    });
+  });
+
+  describe('working day (Phase 16)', () => {
+    /** The server's day: Lunch and Tea fit, no request, no notices. */
+    function workday(patch: Partial<WorkdayState> = {}): WorkdayState {
+      return {
+        date: '2026-10-20',
+        rulesOn: true,
+        offReason: null,
+        holidayName: null,
+        breakUsedSec: 0,
+        breakLeftSec: 3600,
+        lunchTaken: false,
+        teasTaken: 0,
+        choices: ['LUNCH', 'TEA'],
+        breaksOver: false,
+        currentBreak: null,
+        request: null,
+        notices: [],
+        serverTime: now().toISOString(),
+        ...patch,
+      };
+    }
+
+    it('keeps the day from the config and stops with the break picked', async () => {
+      server.workday = workday();
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore();
+      await signIn(core);
+      expect(core.getState().workday?.choices).toEqual(['LUNCH', 'TEA']);
+
+      await core.stopSession('LUNCH');
+      expect(server.stopBodies).toEqual([{ breakKind: 'LUNCH' }]);
+      expect(core.getState().session).toBeNull();
+      // A plain stop (freelancers, days without rules) sends no body.
+      await core.startSession();
+      await core.stopSession();
+      expect(server.stopBodies[1]).toBeUndefined();
+    });
+
+    it('a refused stop shows the server message and fetches the current choices', async () => {
+      server.workday = workday();
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore();
+      await signIn(core);
+      server.workday = workday({ choices: [], breaksOver: true, breakLeftSec: 0 });
+      server.refuseNextStop = 'Your breaks for today are over.';
+      await core.stopSession('TEA');
+      expect(core.getState()).toMatchObject({
+        message: 'Your breaks for today are over.',
+        session: { startedAt: expect.any(String) },
+        workday: { breaksOver: true },
+      });
+    });
+
+    it('asks the owner for an extra break and can take the request back', async () => {
+      server.workday = workday({ choices: [], breaksOver: true, breakLeftSec: 0 });
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore();
+      await signIn(core);
+      await core.requestExtraBreak(20);
+      expect(server.breakRequests).toEqual([20]);
+      expect(core.getState().workday?.request).toMatchObject({ minutes: 20, status: 'PENDING' });
+      expect(core.getState().message).toMatch(/sent to the owner/);
+
+      await core.cancelBreakRequest();
+      expect(server.cancelled).toEqual(['66666666-6666-4666-8666-666666666666']);
+      expect(core.getState().workday?.request).toBeNull();
+    });
+
+    it('pops up each new notice once (heartbeat answers too), and never old ones', async () => {
+      server.workday = workday({
+        // Two hours old when the agent first hears of it: listed on the website, no pop-up.
+        notices: [
+          {
+            key: 'eight-hours:2026-10-20',
+            kind: 'EIGHT_HOURS',
+            at: new Date(T0 - 2 * 3600_000).toISOString(),
+            minutes: null,
+          },
+        ],
+      });
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore();
+      await signIn(core);
+      expect(popups).toEqual([]);
+
+      const approved = {
+        key: 'break-request:r1',
+        kind: 'BREAK_APPROVED' as const,
+        at: now().toISOString(),
+        minutes: 20,
+      };
+      server.workday = workday({ notices: [...server.workday.notices, approved] });
+      await tick(core);
+      expect(popups).toHaveLength(1);
+      expect(popups[0]).toMatchObject({ title: 'Extra break approved' });
+      expect(popups[0]?.body).toContain('20 min');
+
+      // The next answers carry the same notice: shown once, also after a restart.
+      await tick(core);
+      expect(popups).toHaveLength(1);
+      const again = makeCore();
+      await again.start(CONSENT);
+      expect(popups).toHaveLength(1);
+      expect(prefs.get().shownNotices?.keys).toContain('break-request:r1');
+    });
+
+    it('signing out forgets the day', async () => {
+      server.workday = workday();
+      prefs.update({ consentVersion: CONSENT });
+      const core = makeCore();
+      await signIn(core);
+      await core.signOut();
+      expect(core.getState().workday).toBeNull();
     });
   });
 });

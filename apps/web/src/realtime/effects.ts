@@ -1,6 +1,10 @@
 import {
   IDLE_REASON_LABELS,
   TAMPER_KIND_LABELS,
+  WORKDAY_ALERT_TITLES,
+  workdayAlertText,
+  workdayNoticeText,
+  type WorkdayNoticeKind,
   type EmployeeSocketEventMap,
   type OwnerSocketEventMap,
 } from '@lk/shared';
@@ -24,6 +28,29 @@ const none = (...invalidate: string[]): RealtimeEffects => ({
   toast: null,
   beep: false,
 });
+
+/** Phase 16: "Rahul: break ran over: …", the same words as the alert card. */
+function workdayToast(
+  p: OwnerSocketEventMap['workday:alert'],
+  link: { to: string; label: string },
+): ToastSpec {
+  return {
+    title: WORKDAY_ALERT_TITLES[p.workdayKind],
+    body: `${p.name}: ${workdayAlertText(p.workdayKind, p.minutes)}`,
+    tone: 'alert',
+    link,
+    sticky: true,
+  };
+}
+
+/** Notices the employee must act on stay until closed; "8 hours done" goes by itself. */
+const NOTICE_STICKY: Record<WorkdayNoticeKind, boolean> = {
+  BREAK_TIME_UP: true,
+  EIGHT_HOURS: false,
+  DAY_OVER_9H: true,
+  BREAK_APPROVED: true,
+  BREAK_REJECTED: true,
+};
 
 type OwnerEvent = {
   [K in keyof OwnerSocketEventMap]: { event: K; payload: OwnerSocketEventMap[K] };
@@ -71,6 +98,12 @@ export function ownerEffects(e: OwnerEvent): RealtimeEffects {
           link: { to: '/owner/access-rules', label: 'Open Access rules' },
           sticky: true,
         },
+        beep: true,
+      };
+    case 'workday:alert':
+      return {
+        invalidate: ['alerts', 'alerts-open'],
+        toast: workdayToast(e.payload, { to: '/owner/alerts', label: 'Open alerts' }),
         beep: true,
       };
     case 'employee:registered':
@@ -126,6 +159,8 @@ export function reconnectKeys(role: 'OWNER' | 'EMPLOYEE'): string[] {
         'my-tasks',
         'my-today',
         'my-hours',
+        // Phase 16: break time, the extra-break request and today's notices.
+        'my-workday',
         // Phase 15: a freelancer's "Working on" and a field worker's points today.
         'working-on',
         'my-field-day',
@@ -161,7 +196,30 @@ export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
     case 'session:changed':
       // Started or stopped in another tab or the desktop agent: refresh the timer at once, and
       // (Phase 15) "Working on", which a break or End day clears, and a field worker's points.
-      return none('my-today', 'my-hours', 'working-on', 'my-field-day');
+      // Phase 16: and the break picker (a break started or ended, a request was sent).
+      return none('my-today', 'my-hours', 'working-on', 'my-field-day', 'my-workday');
+    case 'workday:notice': {
+      const text = workdayNoticeText(e.payload);
+      const urgent = e.payload.kind === 'BREAK_TIME_UP';
+      return {
+        invalidate: ['my-workday'],
+        toast: {
+          title: text.title,
+          body: text.body,
+          tone: urgent ? 'alert' : 'info',
+          link: { to: '/me', label: 'Open My Day' },
+          sticky: NOTICE_STICKY[e.payload.kind],
+        },
+        beep: urgent,
+      };
+    }
+    // A sub-admin's team (all but extra-break requests, which only the owner answers).
+    case 'workday:alert':
+      return {
+        invalidate: ['team-alerts', 'team-alerts-open'],
+        toast: workdayToast(e.payload, { to: TEAM_ALERTS_PATH, label: 'Open team alerts' }),
+        beep: true,
+      };
     // Phase 13: sub-admins only.
     case 'team:access-changed':
       // The owner granted or removed departments (or, Phase 14, gave or took back a project):

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appNotice, noticeMs, siteNotice } from './notice-text';
+import { appNotice, noticeMs, siteNotice, WORKDAY_NOTICE_MS, workdayNotice } from './notice-text';
 
 describe('restricted mode notices', () => {
   it('an app gets a countdown to when it closes', () => {
@@ -23,5 +23,14 @@ describe('restricted mode notices', () => {
     expect(n.body).toContain('youtube.com is not allowed');
     expect(n.closesAt).toBeNull();
     expect(noticeMs(n, 0)).toBe(8_000);
+  });
+});
+
+describe('working-day notices (Phase 16)', () => {
+  it('stay longer than a website notice and have no countdown', () => {
+    const n = workdayNotice({ title: 'Your break time is up', body: 'Please resume work.' });
+    expect(n).toMatchObject({ title: 'Your break time is up', closesAt: null });
+    expect(noticeMs(n, 0)).toBe(WORKDAY_NOTICE_MS);
+    expect(noticeMs(siteNotice('x.com'), 0)).toBe(8_000);
   });
 });

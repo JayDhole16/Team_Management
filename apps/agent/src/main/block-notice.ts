@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain, screen } from 'electron';
 import type { BlockNotices } from '../enforcement/controller';
 import { IPC, NoInputSchema, type BlockNotice } from '../shared/ipc-contract';
-import { appNotice, noticeMs, siteNotice } from './notice-text';
+import { appNotice, noticeMs, siteNotice, workdayNotice } from './notice-text';
 import { isNoticePage, rendererUrl } from './window';
 
 /**
@@ -10,7 +10,15 @@ import { isNoticePage, rendererUrl } from './window';
  * focus (like the camera check window). One at a time: a new notice replaces the old one, except
  * that a website notice never hides an app's "save your work" countdown.
  */
-export function createBlockNotices(): BlockNotices {
+export interface AgentNotices extends BlockNotices {
+  /**
+   * Phase 16: a working-day notice (break time up, 8 hours done, the owner's answer). It stays
+   * longer than a website notice, but never hides an app's "save your work" countdown.
+   */
+  workday(popup: { title: string; body: string }): void;
+}
+
+export function createBlockNotices(): AgentNotices {
   let current: { notice: BlockNotice; win: BrowserWindow; timer: NodeJS.Timeout } | null = null;
 
   ipcMain.handle(IPC.noticeGet, (event, payload: unknown): BlockNotice | null => {
@@ -46,7 +54,7 @@ export function createBlockNotices(): BlockNotices {
       skipTaskbar: true,
       alwaysOnTop: true,
       focusable: false,
-      title: 'Leaders Key: restricted mode',
+      title: 'Leaders Key notice',
       webPreferences: {
         preload: join(__dirname, '../preload/index.cjs'),
         contextIsolation: true,
@@ -80,6 +88,10 @@ export function createBlockNotices(): BlockNotices {
     siteBlocked: (host) => {
       if (current && current.notice.closesAt !== null && !current.win.isDestroyed()) return;
       show(siteNotice(host));
+    },
+    workday: (popup) => {
+      if (current && current.notice.closesAt !== null && !current.win.isDestroyed()) return;
+      show(workdayNotice(popup));
     },
   };
 }

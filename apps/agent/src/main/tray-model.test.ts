@@ -25,6 +25,7 @@ const base: AgentViewState = {
   restricted: { state: 'NOT_APPLICABLE', filterOn: false, scope: null },
   workType: 'OFFICE',
   workingOn: null,
+  workday: null,
 };
 
 const labels = (items: TrayItem[]) =>
@@ -225,5 +226,82 @@ describe('tray menu: freelancers (Phase 15)', () => {
     expect(
       buildTrayModel(base, NOW, { devMenu: false }).items.some((i) => i.kind === 'workingOn'),
     ).toBe(false);
+  });
+});
+
+describe('tray menu: breaks (Phase 16)', () => {
+  const workday: NonNullable<AgentViewState['workday']> = {
+    date: '2026-10-20',
+    rulesOn: true,
+    offReason: null,
+    holidayName: null,
+    breakUsedSec: 0,
+    breakLeftSec: 3600,
+    lunchTaken: false,
+    teasTaken: 0,
+    choices: ['LUNCH', 'TEA'],
+    breaksOver: false,
+    currentBreak: null,
+    request: null,
+    notices: [],
+    serverTime: '2026-10-20T06:15:00.000Z',
+  };
+  const request = (status: 'PENDING' | 'APPROVED') => ({
+    id: '66666666-6666-4666-8666-666666666666',
+    minutes: 20,
+    status,
+    requestedAt: '2026-10-20T06:00:00.000Z',
+    decidedAt: null,
+  });
+  const menu = (patch: Partial<AgentViewState>) =>
+    buildTrayModel({ ...base, ...patch }, NOW, { devMenu: false }).items;
+
+  it('offers the choices that fit instead of a plain Stop', () => {
+    const items = menu({ workday });
+    expect(labels(items)).toContain('[Lunch break (30 min)]');
+    expect(labels(items)).toContain('[Tea break (15 min)]');
+    expect(action(items, 'stop')).toBeUndefined();
+    const teaOnly = menu({ workday: { ...workday, choices: ['TEA'], lunchTaken: true } });
+    expect(action(teaOnly, 'breakLunch')).toBeUndefined();
+    expect(action(teaOnly, 'breakTea')).toBeDefined();
+  });
+
+  it('breaks over: one item that asks what to do; an approved break can be started', () => {
+    const over = { ...workday, choices: [], breaksOver: true, breakLeftSec: 0 };
+    expect(action(menu({ workday: over }), 'breaksOver')).toMatchObject({
+      label: 'Take a break…',
+      enabled: true,
+    });
+    expect(
+      action(menu({ workday: { ...over, request: request('APPROVED') } }), 'breakExtra'),
+    ).toMatchObject({ label: 'Start approved break (20 min)' });
+    const waiting = menu({ workday: { ...over, request: request('PENDING') } });
+    expect(labels(waiting)).toContain('Extra break (20 min): waiting for the owner');
+    expect(action(waiting, 'breaksOver')).toBeUndefined();
+  });
+
+  it('days without rules (and older servers) keep the plain Stop', () => {
+    expect(action(menu({ workday: null }), 'stop')).toBeDefined();
+    expect(
+      action(menu({ workday: { ...workday, rulesOn: false, offReason: 'HOLIDAY' } }), 'stop'),
+    ).toBeDefined();
+  });
+
+  it('on a break: the break and when it ends, in India time', () => {
+    const items = menu({
+      session: null,
+      day: { status: 'WORKING', endedAt: null, todaySec: 0 },
+      workday: {
+        ...workday,
+        choices: [],
+        currentBreak: {
+          kind: 'LUNCH',
+          startedAt: '2026-10-20T07:30:00.000Z',
+          plannedEndAt: '2026-10-20T08:00:00.000Z',
+        },
+      },
+    });
+    expect(labels(items)).toContain('Lunch break · back by 13:30');
+    expect(action(items, 'start')).toMatchObject({ label: 'Resume work' });
   });
 });

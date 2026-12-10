@@ -1,9 +1,12 @@
 import {
+  BreakRequestBodySchema,
   IdSchema,
+  StopSessionBodySchema,
   type DayInfo,
   type IdleReason,
   type RestrictionScope,
   type RestrictionState,
+  type WorkdayState,
   type WorkingOn,
   type WorkType,
 } from '@lk/shared';
@@ -32,6 +35,17 @@ export type LoginInput = z.infer<typeof LoginInputSchema>;
 /** A freelancer's "Working on" pick (Phase 15): one of their tasks, or null for none. */
 export const SetWorkingOnInputSchema = z.object({ taskId: IdSchema.nullable() }).strict();
 export type SetWorkingOnInput = z.infer<typeof SetWorkingOnInputSchema>;
+
+/**
+ * Phase 16: Stop with the break picked (Lunch, Tea, or the extra break the owner approved).
+ * No payload: a plain stop (freelancers, and days without break rules).
+ */
+export const StopSessionInputSchema = StopSessionBodySchema.optional();
+export type StopSessionInput = z.infer<typeof StopSessionInputSchema>;
+
+/** Phase 16: the minutes the employee asks the owner for (5 to 60). */
+export const RequestExtraBreakInputSchema = BreakRequestBodySchema;
+export type RequestExtraBreakInput = z.infer<typeof RequestExtraBreakInputSchema>;
 
 /** Channels that take no payload. */
 export const NoInputSchema = z.undefined();
@@ -81,6 +95,11 @@ export interface AgentViewState {
   workType: WorkType | null;
   /** Freelancers only: the task their time goes to and the ones they may pick; else null. */
   workingOn: WorkingOn | null;
+  /**
+   * Phase 16: today's break time, choices, extra-break request and notices (from the config
+   * and heartbeat answers); null before sign-in or from a server older than Phase 16.
+   */
+  workday: WorkdayState | null;
 }
 
 /** What the window and tray show about restricted mode. */
@@ -130,6 +149,8 @@ export interface BlockNotice {
   body: string;
   /** For an app: when it closes (epoch ms), so the window can count down. */
   closesAt: number | null;
+  /** Phase 16: how long a working-day notice stays (ms); others use the default. */
+  holdMs?: number;
 }
 
 /** The API the preload script exposes on `window.agentNotice` (notice window only). */
@@ -150,7 +171,10 @@ export interface AgentBridge {
   acceptConsent(input: AcceptConsentInput): Promise<void>;
   login(input: LoginInput): Promise<void>;
   startSession(): Promise<void>;
-  stopSession(): Promise<void>;
+  stopSession(input?: StopSessionInput): Promise<void>;
+  requestExtraBreak(input: RequestExtraBreakInput): Promise<void>;
+  /** Takes back the open extra-break request. */
+  cancelBreakRequest(): Promise<void>;
   endDay(): Promise<void>;
   /** Freelancers: the task the time goes to now. */
   setWorkingOn(input: SetWorkingOnInput): Promise<void>;

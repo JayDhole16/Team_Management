@@ -7,6 +7,7 @@ import type {
   SessionCurrent,
   SessionEndReason,
   SessionStartBody,
+  StopSessionBody,
   WorkSession,
 } from '@lk/shared';
 import type { Device, User } from '../generated/prisma/client';
@@ -28,6 +29,14 @@ import { HEARTBEAT_MAX_AGE_MS, planHeartbeatMerge } from './heartbeat-merge';
 import { toWorkSession } from './mappers';
 import { loadToday } from './report.service';
 import { restrictionPolicyFor } from './restriction.service';
+import {
+  checkShortDayAtEnd,
+  closeOpenBreak,
+  expireOpenRequests,
+  planBreak,
+  startBreak,
+  workdayState,
+} from './workday.service';
 
 /** Heartbeats are kept 90 days (ARCHITECTURE section 4). */
 export const HEARTBEAT_RETENTION_MS = 90 * 24 * 60 * 60_000;
@@ -75,6 +84,8 @@ async function startSessionTx(
       const open = await repos.sessions.findOpen(userId);
       if (open) return { session: toWorkSession(open), created: false };
       if (field && !(await hasLocationConsent(repos, userId))) throw consentRequired();
+      // Phase 16: Resume or Start work again ends the running break.
+      await closeOpenBreak(repos, userId, now);
       const dayBefore = field ? await dayStatusIn(repos, userId, now) : null;
       const session = await repos.sessions.create({
         userId,
@@ -120,16 +131,28 @@ export async function closeOpenSession(
   return toWorkSession({ ...open, endedAt: end, endReason: reason });
 }
 
-/** "Stop session" (break). Idempotent: returns null when nothing was open. */
+/**
+ * "Stop session" (break). Idempotent: returns null when nothing was open.
+ *
+ * Phase 16: on a day with break rules the Stop starts the chosen break (Lunch, Tea, or the extra
+ * break the owner approved); without a choice (an older desktop agent) a plain break while a
+ * choice still fits. 409 when the choice is not available (see `planBreak`); nothing changes then.
+ */
 export async function stopSession(
   ctx: ServiceContext,
-  userId: string,
-  reason: SessionEndReason = 'MANUAL_STOP',
+  user: User,
+  body: StopSessionBody = {},
 ): Promise<WorkSession | null> {
   const now = ctx.clock();
-  const closed = await ctx.data.transaction((repos) =>
-    closeOpenSession(repos, userId, now, reason),
-  );
+  const userId = user.id;
+  const closed = await ctx.data.transaction(async (repos) => {
+    await repos.sessions.lockUser(userId);
+    if (!(await repos.sessions.findOpen(userId))) return null;
+    const plan = await planBreak(repos, user, body.breakKind, now, ctx.env.WORKDAY_TEST_SCALE);
+    const session = await closeOpenSession(repos, userId, now, 'MANUAL_STOP');
+    if (session && plan) await startBreak(repos, userId, plan, new Date(session.endedAt ?? now));
+    return session;
+  });
   ctx.bus.emit('presence:changed', { userId });
   if (closed) ctx.bus.emit('session:changed', { userId, at: now.toISOString() });
   return closed;
@@ -151,6 +174,7 @@ export async function endDay(
   const now = ctx.clock();
   // The day state is read under the lock, so a double click (or the web and the agent at once)
   // ends the day, and stores a field worker's END point, only once.
+  let requestsExpired = 0;
   const ended = await ctx.data.transaction(async (repos) => {
     await repos.sessions.lockUser(userId);
     const field = (await lockedWorkType(repos, user)) === 'FIELD';
@@ -163,6 +187,9 @@ export async function endDay(
     if (status === 'ENDED') return false;
     const closed = await closeOpenSession(repos, userId, now, 'END_OF_DAY');
     await repos.dayEnds.record(userId, istDateString(now), now);
+    // Phase 16: the break ends, and a waiting or approved extra break expires.
+    await closeOpenBreak(repos, userId, now);
+    requestsExpired = await expireOpenRequests(repos, { userId }, now);
     if (field) {
       // Without their location consent no coordinates are kept (the point says NOT_SENT).
       const consented = await hasLocationConsent(repos, userId);
@@ -177,6 +204,10 @@ export async function endDay(
     return true;
   });
   if (!ended) return (await loadToday(ctx, userId, now)).day;
+  // Phase 16: under 8 counted hours tells the owner (once a day).
+  if (requestsExpired > 0) ctx.bus.emit('alert:acked', { at: now.toISOString() });
+  // In the background: the day is already ended, so a failure here must not turn it into a 500.
+  ctx.background.spawn('short day check', () => checkShortDayAtEnd(ctx, user, now));
   ctx.bus.emit('presence:changed', { userId });
   // Their tabs and agents refresh the day state even when only the mark changed (on a break).
   ctx.bus.emit('session:changed', { userId, at: now.toISOString() });
@@ -232,7 +263,8 @@ export async function recordHeartbeats(
         ignored: plan.ignored,
         session: open ? toWorkSession(open) : null,
         configRev: agentConfigRev(user, ctx.env, restriction),
-      },
+        workday: null,
+      } satisfies HeartbeatResult,
     };
   });
   ctx.bus.emit('presence:changed', { userId });
@@ -241,7 +273,8 @@ export async function recordHeartbeats(
   if ((result.session?.id ?? null) !== openBefore || countingStarted) {
     ctx.bus.emit('session:changed', { userId, at: now.toISOString() });
   }
-  return result;
+  // Phase 16: break reminders and notices reach the agent with its heartbeat answers.
+  return { ...result, workday: await workdayState(ctx, user, now) };
 }
 
 /**

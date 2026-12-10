@@ -5,6 +5,16 @@ import type { Db } from './index';
 export const alertInclude = {
   user: { select: { name: true, jobRole: { select: { departmentId: true } } } },
   ownerAckBy: { select: { name: true } },
+  /** Phase 16: a BREAK_REQUEST alert's request and who answered it. */
+  breakRequest: {
+    select: {
+      id: true,
+      minutes: true,
+      status: true,
+      decidedAt: true,
+      decidedBy: { select: { name: true } },
+    },
+  },
 } satisfies Prisma.AlertInclude;
 
 export type AlertRow = Prisma.AlertGetPayload<{ include: typeof alertInclude }>;
@@ -99,6 +109,15 @@ export function createAlertRepository(db: Db) {
       return count;
     },
 
+    /** Phase 16: closes a break request's alert when it is answered, cancelled or expired. */
+    async ackQuietly(id: string, at: Date, byUserId: string | null): Promise<number> {
+      const { count } = await db.alert.updateMany({
+        where: { id, ownerAckAt: null },
+        data: { ownerAckAt: at, ownerAckById: byUserId },
+      });
+      return count;
+    },
+
     /** The employee dismissed "Are you there?": their own IDLE alert, first time kept. */
     async employeeAck(id: string, userId: string, at: Date): Promise<number> {
       const { count } = await db.alert.updateMany({
@@ -115,7 +134,14 @@ export function createAlertRepository(db: Db) {
       scope: Prisma.AlertWhereInput = {},
     ): Promise<number> {
       const { count } = await db.alert.updateMany({
-        where: { AND: [scope, { ownerAckAt: null, receivedAt: { lte: upTo } }] },
+        where: {
+          AND: [
+            scope,
+            { ownerAckAt: null, receivedAt: { lte: upTo } },
+            // A waiting extra-break request needs Approve or Reject (Phase 16).
+            { NOT: { breakRequest: { is: { status: 'PENDING' } } } },
+          ],
+        },
         data: { ownerAckAt: at, ownerAckById: byUserId },
       });
       return count;

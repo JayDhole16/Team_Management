@@ -3,6 +3,7 @@ import { IdleReasonSchema } from './alerts';
 import { DeviceModeSchema, IdSchema, WorkTypeSchema } from './common';
 import { LiveStatusSchema } from './live';
 import { TamperKindSchema } from './restriction';
+import { WorkdayAlertKindSchema, WorkdayNoticeKindSchema } from './workday';
 
 /**
  * Socket.IO events (ARCHITECTURE section 8). Ids and names only: never task or update text,
@@ -40,6 +41,23 @@ export const TamperAlertEventSchema = z.object({
   userId: IdSchema,
   name: z.string().max(200),
   tamperKind: TamperKindSchema,
+  at: z.iso.datetime(),
+});
+
+/** Phase 16: a working-day alert (owner; all but BREAK_REQUEST also the department's sub-admins). */
+export const WorkdayAlertEventSchema = z.object({
+  alertId: IdSchema,
+  userId: IdSchema,
+  name: z.string().max(200),
+  workdayKind: WorkdayAlertKindSchema,
+  minutes: z.number().int().nullable(),
+  at: z.iso.datetime(),
+});
+
+/** Phase 16, to the employee: a reminder or notice about their working day. */
+export const WorkdayNoticeEventSchema = z.object({
+  kind: WorkdayNoticeKindSchema,
+  minutes: z.number().int().nullable(),
   at: z.iso.datetime(),
 });
 
@@ -90,6 +108,7 @@ export const OwnerSocketEvents = {
   'idle:alert': IdleAlertEventSchema,
   'security:alert': SecurityAlertEventSchema,
   'tamper:alert': TamperAlertEventSchema,
+  'workday:alert': WorkdayAlertEventSchema,
   'employee:registered': EmployeeRegisteredEventSchema,
   'update:new': UpdateNewEventSchema,
   'task:status-changed': TaskStatusChangedEventSchema,
@@ -107,8 +126,11 @@ export const EmployeeSocketEvents = {
   'status:changed': StatusChangedEventSchema,
   'idle:alert': IdleAlertEventSchema,
   'tamper:alert': TamperAlertEventSchema,
+  'workday:alert': WorkdayAlertEventSchema,
   'alert:acked': AlertAckedEventSchema,
   'alert:stored': AlertStoredEventSchema,
+  // Phase 16: reminders and notices about their own working day.
+  'workday:notice': WorkdayNoticeEventSchema,
   // Phase 14: a task or project they can see changed (sub-admins, and the task's assignee).
   'task:changed': TaskChangedEventSchema,
 } as const;
