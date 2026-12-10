@@ -8,7 +8,7 @@ import {
 } from '@lk/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { currentUser } from '../plugins/auth';
+import { currentUser, currentWorkViewer } from '../plugins/auth';
 import type { ServiceContext } from '../services/context';
 import {
   assignTask,
@@ -22,43 +22,48 @@ import {
 
 const IdParams = z.object({ id: IdSchema });
 
+/**
+ * The owner manages every task; a sub-admin (Phase 14) the tasks in their scope, sending only
+ * to themselves and employees of their departments (checked in the service). Only the
+ * assignee changes a task's status.
+ */
 export function registerTaskRoutes(app: FastifyInstance, ctx: ServiceContext) {
-  const owner = { config: { auth: ['OWNER'] as const } };
+  const ownerOrSubAdmin = { config: { auth: ['OWNER', 'MANAGER'] as const } };
   const employee = { config: { auth: ['EMPLOYEE'] as const } };
 
-  // Owner board (O-4); `assigneeId` gives one employee's tasks.
-  app.get('/api/v1/tasks', owner, async (request) => {
+  // Task board (O-4); `assigneeId` gives one employee's tasks.
+  app.get('/api/v1/tasks', ownerOrSubAdmin, async (request) => {
     const query = TaskListQuerySchema.parse(request.query);
-    return { data: await listTasks(ctx, query) };
+    return { data: await listTasks(ctx, currentWorkViewer(request), query) };
   });
 
   app.get('/api/v1/tasks/mine', employee, async (request) => {
     return { data: await listMyTasks(ctx, currentUser(request).id) };
   });
 
-  app.post('/api/v1/tasks/direct', owner, async (request, reply) => {
+  app.post('/api/v1/tasks/direct', ownerOrSubAdmin, async (request, reply) => {
     const body = DirectTaskBodySchema.parse(request.body);
     return reply
       .code(201)
-      .send({ data: await createDirectTask(ctx, currentUser(request).id, body) });
+      .send({ data: await createDirectTask(ctx, currentWorkViewer(request), body) });
   });
 
-  app.patch('/api/v1/tasks/:id', owner, async (request) => {
+  app.patch('/api/v1/tasks/:id', ownerOrSubAdmin, async (request) => {
     const { id } = IdParams.parse(request.params);
     const body = TaskPatchBodySchema.parse(request.body);
-    return { data: await updateTask(ctx, currentUser(request).id, id, body) };
+    return { data: await updateTask(ctx, currentWorkViewer(request), id, body) };
   });
 
-  app.delete('/api/v1/tasks/:id', owner, async (request) => {
+  app.delete('/api/v1/tasks/:id', ownerOrSubAdmin, async (request) => {
     const { id } = IdParams.parse(request.params);
-    await deleteTask(ctx, id);
+    await deleteTask(ctx, currentWorkViewer(request), id);
     return { data: { ok: true } };
   });
 
-  app.post('/api/v1/tasks/:id/assign', owner, async (request) => {
+  app.post('/api/v1/tasks/:id/assign', ownerOrSubAdmin, async (request) => {
     const { id } = IdParams.parse(request.params);
     const body = AssignBodySchema.parse(request.body);
-    return { data: await assignTask(ctx, currentUser(request).id, id, body) };
+    return { data: await assignTask(ctx, currentWorkViewer(request), id, body) };
   });
 
   app.post('/api/v1/tasks/:id/status', employee, async (request) => {

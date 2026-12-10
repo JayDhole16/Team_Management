@@ -85,8 +85,9 @@ export async function updateEmployee(
  * "Remove employee" (offboarding; called Deactivate before Phase 13): blocks login, ends every
  * login (refresh tokens, desktop agent device tokens; access tokens are rejected because the
  * auth check reads the user status), closes the open work session, revokes open codes for this
- * employee, removes their sub-admin access and deletes the face template. Task and hours
- * history is kept, and "Bring back" (reactivate) restores the account.
+ * employee, removes their sub-admin access (and the projects they ran, Phase 14) and deletes
+ * the face template. Task and hours history is kept, and "Bring back" (reactivate) restores
+ * the account.
  */
 export async function deactivateEmployee(
   ctx: ServiceContext,
@@ -112,6 +113,8 @@ export async function deactivateEmployee(
     const closedSession = await closeOpenSession(repos, id, now, 'DEACTIVATED');
     await repos.accessCodes.revokeOpenForUser(id);
     const subAdminAccessRemoved = await repos.departments.removeGrants(id);
+    // Phase 14: the projects they ran go back to the owner.
+    const projectsUnmanaged = await repos.projects.clearManagerOf(id);
     const pushSubscriptionsRemoved = await repos.pushSubscriptions.deleteAllForUser(id);
     await repos.audit.record({
       actorUserId: ownerId,
@@ -123,6 +126,7 @@ export async function deactivateEmployee(
         profilePhotoDeleted: photoDeleted,
         workSessionClosed: closedSession !== null,
         subAdminAccessRemoved,
+        projectsUnmanaged,
         pushSubscriptionsRemoved,
       },
       at: now,

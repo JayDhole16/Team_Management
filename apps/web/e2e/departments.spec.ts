@@ -3,6 +3,7 @@ import {
   E2E_OWNER,
   E2E_WEB_PORT,
   createEmployeeViaApi,
+  employeeIdViaApi as employeeId,
   expectNoSideScroll,
   loginAs,
 } from './fixtures';
@@ -12,20 +13,6 @@ import {
 // Remove employee hides them, "Bring back" returns them. Runs on desktop and on a phone.
 
 const suffix = () => Math.random().toString(36).slice(2, 7);
-
-/** The id of an employee by email, read with the owner's API token. */
-async function employeeId(request: APIRequestContext, email: string): Promise<string> {
-  const login = await request.post('/api/v1/auth/login', { data: E2E_OWNER });
-  const token = ((await login.json()) as { data: { accessToken: string } }).data.accessToken;
-  const list = await request.get('/api/v1/employees', {
-    headers: { authorization: `Bearer ${token}` },
-  });
-  await request.post('/api/v1/auth/logout');
-  const employees = ((await list.json()) as { data: { id: string; email: string }[] }).data;
-  const id = employees.find((e) => e.email === email)?.id;
-  expect(id, `employee ${email}`).toBeDefined();
-  return id ?? '';
-}
 
 /** Plays an employee's desktop agent through the API: a session, a heartbeat, an idle event. */
 async function idleAlertFrom(api: APIRequestContext, email: string, password: string) {

@@ -18,6 +18,7 @@ import { registerAiRoutes } from './routes/ai';
 import { registerAlertRoutes } from './routes/alerts';
 import { registerAuthRoutes } from './routes/auth';
 import { registerCodeRoutes } from './routes/codes';
+import { registerCompletionRoutes } from './routes/completion';
 import { registerDepartmentRoutes } from './routes/departments';
 import { registerEmployeeRoutes } from './routes/employees';
 import { registerHealthRoutes } from './routes/health';
@@ -156,6 +157,7 @@ export function buildApp(deps: AppDeps, options: { logger?: FastifyServerOptions
   registerAiRoutes(app, ctx);
   registerProjectRoutes(app, ctx);
   registerTaskRoutes(app, ctx);
+  registerCompletionRoutes(app, ctx);
   registerUpdateRoutes(app, ctx);
   registerAgentRoutes(app, ctx);
   registerAlertRoutes(app, ctx);

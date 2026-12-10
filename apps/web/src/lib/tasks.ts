@@ -1,4 +1,5 @@
 import type { Employee, MyTask, TaskPriority } from '@lk/shared';
+import type { Assignee } from './workScope';
 
 const PRIORITY_RANK: Record<TaskPriority, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 };
 
@@ -28,17 +29,21 @@ export function nextTask<T extends Sortable>(tasks: readonly T[]): T | undefined
 }
 
 /**
- * The Assign search: active employees only, optionally one job role, matching the typed text
- * in the name or email (case-insensitive), sorted by name.
+ * The Assign search: active people only (a list with a status drops removed employees),
+ * optionally one job role, matching the typed text in the name or email (case-insensitive),
+ * sorted by name.
  */
-export function filterAssignees(
-  employees: readonly Employee[],
+export function filterAssignees<T extends Assignee & { status?: Employee['status'] }>(
+  people: readonly T[],
   filter: { jobRoleId: string; query: string },
-): Employee[] {
+): T[] {
   const query = filter.query.trim().toLowerCase();
-  return employees
-    .filter((e) => e.status === 'ACTIVE')
+  return people
+    .filter((e) => e.status === undefined || e.status === 'ACTIVE')
     .filter((e) => !filter.jobRoleId || e.jobRoleId === filter.jobRoleId)
-    .filter((e) => !query || e.name.toLowerCase().includes(query) || e.email.includes(query))
+    .filter(
+      (e) =>
+        !query || e.name.toLowerCase().includes(query) || e.email.toLowerCase().includes(query),
+    )
     .sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -147,6 +147,20 @@ async function asOwner<T>(request: APIRequestContext, fn: (token: string) => Pro
   }
 }
 
+/** The id of an employee by email, read with the owner's API token. */
+export async function employeeIdViaApi(request: APIRequestContext, email: string) {
+  const employees = await asOwner(request, async (token) => {
+    const list = await request.get('/api/v1/employees', {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(list.ok(), `employees: ${list.status()}`).toBeTruthy();
+    return ((await list.json()) as { data: { id: string; email: string }[] }).data;
+  });
+  const id = employees.find((e) => e.email === email)?.id;
+  expect(id, `employee ${email}`).toBeDefined();
+  return id ?? '';
+}
+
 /** Sets the owner's "Own laptops" switch (Phase 10b). Tests leave it Off, the default. */
 export async function setOwnModeViaApi(
   request: APIRequestContext,

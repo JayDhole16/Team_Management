@@ -1,10 +1,10 @@
 import type { Task } from '@lk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { listEmployees } from '../../api/employees';
 import { listJobRoles } from '../../api/jobRoles';
 import { assignTask } from '../../api/tasks';
 import { useInvalidateTasks } from '../../components/TaskViews';
+import { useAssignees } from '../../components/useAssignees';
 import {
   Button,
   EmptyState,
@@ -17,31 +17,38 @@ import {
 } from '../../components/ui';
 import { roleLabel } from '../../lib/labels';
 import { filterAssignees } from '../../lib/tasks';
+import type { WorkScope } from '../../lib/workScope';
 
 /**
  * O-2: pick an employee (the role filter starts at the task's role) and send the task with
- * its project summary. Also used to move a sent task to someone else.
+ * its project summary. Also used to move a sent task to someone else. A sub-admin (Phase 14)
+ * picks among their departments' employees and themselves.
  */
-export function AssignTaskModal({ task, onClose }: { task: Task | null; onClose: () => void }) {
+export function AssignTaskModal({
+  task,
+  onClose,
+  scope = 'owner',
+}: {
+  task: Task | null;
+  onClose: () => void;
+  scope?: WorkScope;
+}) {
   return (
     <Modal
       open={task !== null}
       title={task?.assigneeId ? 'Send to someone else' : 'Assign task'}
       onClose={onClose}
     >
-      {task && <AssignForm key={task.id} task={task} onDone={onClose} />}
+      {task && <AssignForm key={task.id} task={task} scope={scope} onDone={onClose} />}
     </Modal>
   );
 }
 
-function AssignForm({ task, onDone }: { task: Task; onDone: () => void }) {
+function AssignForm({ task, scope, onDone }: { task: Task; scope: WorkScope; onDone: () => void }) {
   const [jobRoleId, setJobRoleId] = useState(task.jobRoleId ?? '');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState('');
-  const employees = useQuery({
-    queryKey: ['employees', { status: 'ACTIVE' }],
-    queryFn: () => listEmployees({ status: 'ACTIVE' }),
-  });
+  const employees = useAssignees(scope);
   const roles = useQuery({ queryKey: ['job-roles'], queryFn: listJobRoles });
   const invalidate = useInvalidateTasks();
   const send = useMutation({
@@ -82,7 +89,9 @@ function AssignForm({ task, onDone }: { task: Task; onDone: () => void }) {
       {employees.data && matches.length === 0 && (
         <EmptyState title="No matching employee">
           {jobRoleId
-            ? 'Nobody active has this role. Choose “All roles” to see everyone.'
+            ? scope === 'team'
+              ? 'Nobody in your departments has this role. Choose “All roles” to see everyone you can send to; the owner sends tasks to other departments.'
+              : 'Nobody active has this role. Choose “All roles” to see everyone.'
             : 'Try another name.'}
         </EmptyState>
       )}

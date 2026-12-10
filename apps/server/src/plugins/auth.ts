@@ -5,6 +5,7 @@ import { verifyAccessToken } from '../lib/access-token';
 import { forbidden, unauthorized } from '../lib/errors';
 import { authenticateDevice } from '../services/agent.service';
 import type { ServiceContext } from '../services/context';
+import type { WorkViewer } from '../lib/viewer';
 
 /**
  * `'MANAGER'` (Phase 13): an employee who is a sub-admin of at least one (not archived)
@@ -120,6 +121,16 @@ export function registerAuth(app: FastifyInstance, ctx: ServiceContext) {
 export function currentTeamDepartments(request: FastifyRequest): string[] {
   if (!request.teamDepartmentIds) throw forbidden();
   return request.teamDepartmentIds;
+}
+
+/**
+ * Phase 14, on an `['OWNER', 'MANAGER']` route: the owner, or a sub-admin with the departments
+ * read for this request.
+ */
+export function currentWorkViewer(request: FastifyRequest): WorkViewer {
+  const user = currentUser(request);
+  if (user.role === 'OWNER') return { kind: 'owner', userId: user.id };
+  return { kind: 'manager', userId: user.id, departmentIds: currentTeamDepartments(request) };
 }
 
 /** The signed-in user on a non-public route (the onRequest hook guarantees it). */

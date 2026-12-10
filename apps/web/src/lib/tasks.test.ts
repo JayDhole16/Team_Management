@@ -65,4 +65,18 @@ describe('filterAssignees', () => {
     ]);
     expect(filterAssignees(list, { jobRoleId: 'design', query: 'rahul' })).toEqual([]);
   });
+
+  it('takes a sub-admin’s team list too (no status: everyone in it is active)', () => {
+    const team = [
+      { id: 'r', name: 'Rahul', email: 'rahul@x.com', jobRoleId: 'dev' },
+      { id: 'l', name: 'Lena (me)', email: 'LENA@x.com', jobRoleId: 'dev' },
+    ];
+    expect(filterAssignees(team, { jobRoleId: 'dev', query: '' }).map((e) => e.id)).toEqual([
+      'l',
+      'r',
+    ]);
+    expect(filterAssignees(team, { jobRoleId: '', query: 'lena@' }).map((e) => e.id)).toEqual([
+      'l',
+    ]);
+  });
 });

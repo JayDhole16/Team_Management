@@ -9,6 +9,7 @@ import {
 } from '@lk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { listMyTasks, setTaskStatus } from '../../api/tasks';
 import {
   PlainText,
@@ -51,7 +52,16 @@ export function MyTasksPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">My tasks</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">My tasks</h1>
+        {/* Phase 14: on a phone the Completion page is not in the tab bar. */}
+        <Link
+          to="/me/completion"
+          className="inline-flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900"
+        >
+          Completion
+        </Link>
+      </div>
       <div role="tablist" aria-label="Task status" className="grid grid-cols-2 gap-2 md:flex">
         {TASK_STATUSES.map((status) => (
           <button
@@ -70,7 +80,7 @@ export function MyTasksPage() {
       <ErrorBox error={tasks.error ?? change.error} />
       {tasks.data && inTab(tab).length === 0 && (
         <EmptyState title={`No ${TASK_STATUS[tab].label.toLowerCase()} tasks`}>
-          {tab === 'PENDING' ? 'New tasks from the owner appear here.' : null}
+          {tab === 'PENDING' ? 'New tasks appear here.' : null}
         </EmptyState>
       )}
       <ul role="tabpanel" className="space-y-3">
@@ -127,7 +137,9 @@ function TaskCard({
           <PlainText text={task.project.summaryTechnical} className="mt-1 text-sm text-gray-700" />
         </div>
       ) : (
-        <p className="text-xs text-gray-500">Direct task from the owner</p>
+        <p className="text-xs text-gray-500">
+          Direct task from {task.createdBy.owner ? 'the owner' : task.createdBy.name}
+        </p>
       )}
       <div className="flex flex-wrap gap-2">
         {employeeTaskActions(task.status).map((action) => (

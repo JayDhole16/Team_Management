@@ -110,6 +110,10 @@ export type TaskPatchBody = z.infer<typeof TaskPatchBodySchema>;
 export const AssignBodySchema = z.object({ assigneeId: IdSchema }).strict();
 export type AssignBody = z.infer<typeof AssignBodySchema>;
 
+/** PUT /projects/:id/manager (owner only, Phase 14): give the project to a sub-admin, or take it back. */
+export const ProjectManagerBodySchema = z.object({ managerId: IdSchema.nullable() }).strict();
+export type ProjectManagerBody = z.infer<typeof ProjectManagerBodySchema>;
+
 export const DirectTaskBodySchema = z
   .object({
     assigneeId: IdSchema,
@@ -153,6 +157,10 @@ export const TaskProjectRefSchema = z.object({
 });
 export type TaskProjectRef = z.infer<typeof TaskProjectRefSchema>;
 
+/** Who wrote the task: the owner or (Phase 14) a sub-admin. */
+export const TaskCreatorSchema = z.object({ name: z.string(), owner: z.boolean() });
+export type TaskCreator = z.infer<typeof TaskCreatorSchema>;
+
 /** What the assigned employee sees. */
 export const MyTaskSchema = z.object({
   id: IdSchema,
@@ -167,12 +175,14 @@ export const MyTaskSchema = z.object({
   completedAt: z.iso.datetime().nullable(),
   updatedAt: z.iso.datetime(),
   project: TaskProjectRefSchema.nullable(),
+  createdBy: TaskCreatorSchema,
 });
 export type MyTask = z.infer<typeof MyTaskSchema>;
 
-/** What the owner sees. */
+/** What the owner (and, Phase 14, a sub-admin within their scope) sees. */
 export const TaskSchema = MyTaskSchema.extend({
   projectId: IdSchema.nullable(),
+  /** Null for a sub-admin unless they wrote it (the sender's own words). */
   descriptionOriginal: z.string().nullable(),
   assigneeId: IdSchema.nullable(),
   assigneeName: z.string().nullable(),
@@ -192,11 +202,15 @@ export type TaskStatusCounts = z.infer<typeof TaskStatusCountsSchema>;
 export const ProjectSchema = z.object({
   id: IdSchema,
   title: z.string(),
+  /** Null for a sub-admin unless they wrote it (the writer's own words). */
   briefOriginal: z.string().nullable(),
   summaryTechnical: z.string(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   counts: TaskStatusCountsSchema,
+  /** Phase 14: the sub-admin who runs it; null when it is the owner's alone. */
+  managerId: IdSchema.nullable(),
+  managerName: z.string().nullable(),
 });
 export type Project = z.infer<typeof ProjectSchema>;
 

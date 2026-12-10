@@ -140,6 +140,7 @@ describe('tasks', () => {
         'assignedAt',
         'blockedReason',
         'completedAt',
+        'createdBy',
         'descriptionTechnical',
         'id',
         'jobRoleId',
@@ -156,6 +157,8 @@ describe('tasks', () => {
       'summaryTechnical',
       'title',
     ]);
+    // Who sent it: a name and whether it was the owner (Phase 14), nothing else.
+    expect(rahulTasks[0]?.createdBy).toEqual({ name: expect.any(String), owner: true });
     expect(await mine(priya.accessToken)).toEqual([]);
   });
 

@@ -2,6 +2,7 @@ import type {
   Project,
   ProjectCreateBody,
   ProjectDetail,
+  ProjectManagerBody,
   ProjectPatchBody,
   Task,
   TaskCreateBody,
@@ -10,8 +11,10 @@ import type {
 import type { TaskStatus } from '../generated/prisma/client';
 import { badRequest, notFound } from '../lib/errors';
 import type { Repos } from '../repositories';
+import { projectScopeWhere } from '../repositories/project.repository';
 import type { ServiceContext } from './context';
 import { emptyTaskCounts, toProject, toTask } from './mappers';
+import type { WorkViewer } from './viewer';
 
 /** Every job role id that is set must exist. */
 export async function assertJobRolesExist(
@@ -36,25 +39,36 @@ function countStatuses(
   return counts;
 }
 
-async function findProject(repos: Repos, id: string) {
-  const project = await repos.projects.findById(id);
+/** Outside the viewer's projects it looks exactly like a missing one. */
+async function findProject(repos: Repos, viewer: WorkViewer, id: string) {
+  const project = await repos.projects.findIn(id, projectScopeWhere(viewer));
   if (!project) throw notFound('Project');
   return project;
 }
 
-async function projectDetail(repos: Repos, id: string): Promise<ProjectDetail> {
-  const project = await findProject(repos, id);
+/** The whole project, every task included (a sub-admin's project too, decided 2026-12-10). */
+async function projectDetail(repos: Repos, viewer: WorkViewer, id: string): Promise<ProjectDetail> {
+  const project = await findProject(repos, viewer, id);
   const tasks = await repos.tasks.listByProject(id);
-  return { ...toProject(project, countStatuses(tasks)), tasks: tasks.map(toTask) };
+  return {
+    ...toProject(project, countStatuses(tasks), viewer),
+    tasks: tasks.map((t) => toTask(t, viewer)),
+  };
+}
+
+/** Phase 14: the owner's and the project's sub-admin's pages refresh (`task:changed`). */
+function announceWork(ctx: ServiceContext, taskId: string | null, projectId: string): void {
+  ctx.bus.emit('work:changed', { taskId, projectId, userIds: [], at: ctx.clock().toISOString() });
 }
 
 /**
- * The owner saves a reviewed project (from the AI breakdown, or typed by hand when the AI is
- * offline) with its unsent tasks, in one transaction.
+ * The owner or a sub-admin saves a reviewed project (from the AI breakdown, or typed by hand
+ * when the AI is offline) with its unsent tasks, in one transaction. A sub-admin's project is
+ * theirs to run (Phase 14).
  */
 export async function createProject(
   ctx: ServiceContext,
-  ownerId: string,
+  viewer: WorkViewer,
   body: ProjectCreateBody,
 ): Promise<ProjectDetail> {
   const now = ctx.clock();
@@ -62,64 +76,130 @@ export async function createProject(
     ctx.data.repos,
     body.tasks.map((t) => t.jobRoleId),
   );
-  return ctx.data.transaction(async (repos) => {
+  const detail = await ctx.data.transaction(async (repos) => {
     const project = await repos.projects.create({
       title: body.title,
       briefOriginal: body.briefOriginal || null,
       summaryTechnical: body.summaryTechnical,
-      createdById: ownerId,
+      createdById: viewer.userId,
+      managerId: viewer.kind === 'manager' ? viewer.userId : null,
       createdAt: now,
     });
     for (const [index, task] of body.tasks.entries()) {
       await repos.tasks.create({
         ...task,
         projectId: project.id,
-        createdById: ownerId,
+        createdById: viewer.userId,
         // Explicit and 1 ms apart: the database's now() is the same for the whole
-        // transaction, and the project page lists tasks in the order the owner wrote them.
+        // transaction, and the project page lists tasks in the order they were written.
         createdAt: new Date(now.getTime() + index),
       });
     }
-    return projectDetail(repos, project.id);
+    return projectDetail(repos, viewer, project.id);
   });
+  announceWork(ctx, null, detail.id);
+  return detail;
 }
 
-export async function listProjects(ctx: ServiceContext): Promise<Project[]> {
-  const projects = await ctx.data.repos.projects.list();
+export async function listProjects(ctx: ServiceContext, viewer: WorkViewer): Promise<Project[]> {
+  const projects = await ctx.data.repos.projects.list(projectScopeWhere(viewer));
   const rows = await ctx.data.repos.tasks.statusesForProjects(projects.map((p) => p.id));
   return projects.map((project) =>
-    toProject(project, countStatuses(rows.filter((r) => r.projectId === project.id))),
+    toProject(project, countStatuses(rows.filter((r) => r.projectId === project.id)), viewer),
   );
 }
 
-export function getProject(ctx: ServiceContext, id: string): Promise<ProjectDetail> {
-  return projectDetail(ctx.data.repos, id);
+export function getProject(
+  ctx: ServiceContext,
+  viewer: WorkViewer,
+  id: string,
+): Promise<ProjectDetail> {
+  return projectDetail(ctx.data.repos, viewer, id);
 }
 
 export async function updateProject(
   ctx: ServiceContext,
+  viewer: WorkViewer,
   id: string,
   patch: ProjectPatchBody,
 ): Promise<ProjectDetail> {
-  await findProject(ctx.data.repos, id);
-  await ctx.data.repos.projects.update(id, patch);
-  return projectDetail(ctx.data.repos, id);
+  await findProject(ctx.data.repos, viewer, id);
+  await ctx.data.transaction(async (repos) => {
+    await repos.projects.update(id, patch);
+    // A sub-admin's change is kept on record (which fields, not the text).
+    if (viewer.kind === 'manager') {
+      await repos.audit.record({
+        actorUserId: viewer.userId,
+        action: 'project.edited_by_sub_admin',
+        entity: 'project',
+        entityId: id,
+        meta: { fields: Object.keys(patch) },
+        at: ctx.clock(),
+      });
+    }
+  });
+  announceWork(ctx, null, id);
+  return projectDetail(ctx.data.repos, viewer, id);
 }
 
-/** The owner adds a task by hand to a saved project. It starts unsent. */
+/** The owner or the project's sub-admin adds a task by hand. It starts unsent. */
 export async function addProjectTask(
   ctx: ServiceContext,
-  ownerId: string,
+  viewer: WorkViewer,
   projectId: string,
   body: TaskCreateBody,
 ): Promise<Task> {
-  await findProject(ctx.data.repos, projectId);
+  await findProject(ctx.data.repos, viewer, projectId);
   await assertJobRolesExist(ctx.data.repos, [body.jobRoleId]);
   const task = await ctx.data.repos.tasks.create({
     ...body,
     projectId,
-    createdById: ownerId,
+    createdById: viewer.userId,
     createdAt: ctx.clock(),
   });
-  return toTask(task);
+  announceWork(ctx, task.id, projectId);
+  return toTask(task, viewer);
+}
+
+/**
+ * Phase 14, owner only: give a project to a sub-admin (an active employee with access to at
+ * least one department that is not archived), or take it back (`null`). Audited. Both the old
+ * and the new sub-admin's pages refresh.
+ */
+export async function setProjectManager(
+  ctx: ServiceContext,
+  ownerId: string,
+  id: string,
+  body: ProjectManagerBody,
+): Promise<ProjectDetail> {
+  const owner = { kind: 'owner', userId: ownerId } as const;
+  const now = ctx.clock();
+  const { before, detail } = await ctx.data.transaction(async (repos) => {
+    const project = await findProject(repos, owner, id);
+    if (body.managerId !== null && body.managerId !== project.managerId) {
+      // Locks the employee's row, so a Remove at the same moment cannot interleave.
+      await repos.users.lockRow(body.managerId);
+      const user = await repos.users.findById(body.managerId);
+      const grants = user ? await repos.departments.managedBy(user.id) : [];
+      if (!user || user.role !== 'EMPLOYEE' || user.status !== 'ACTIVE' || grants.length === 0) {
+        throw badRequest('Choose an employee with sub-admin access.', 'INVALID_MANAGER');
+      }
+    }
+    if (body.managerId !== project.managerId) {
+      await repos.projects.update(id, { managerId: body.managerId });
+      await repos.audit.record({
+        actorUserId: ownerId,
+        action: 'project.manager_changed',
+        entity: 'project',
+        entityId: id,
+        meta: { from: project.managerId, to: body.managerId },
+        at: now,
+      });
+    }
+    return { before: project.managerId, detail: await projectDetail(repos, owner, id) };
+  });
+  for (const userId of new Set([before, body.managerId])) {
+    if (userId && before !== body.managerId) ctx.bus.emit('team:access-changed', { userId });
+  }
+  return detail;
 }

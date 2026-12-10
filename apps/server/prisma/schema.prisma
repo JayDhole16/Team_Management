@@ -156,6 +156,8 @@ model User {
   workDayEnds        WorkDayEnd[]
   heartbeats         Heartbeat[]
   projectsCreated    Project[]             @relation("ProjectCreatedBy")
+  /// Phase 14: projects the owner gave to this sub-admin.
+  projectsManaged    Project[]             @relation("ProjectManager")
   tasksAssigned      Task[]                @relation("TaskAssignee")
   tasksCreated       Task[]                @relation("TaskCreatedBy")
   taskEvents         TaskStatusEvent[]
@@ -435,13 +437,18 @@ model Project {
   /// Sent to employees together with each task.
   summaryTechnical String   @map("summary_technical")
   createdById      String   @map("created_by") @db.Uuid
+  /// Phase 14: the sub-admin who runs this project (set by the owner; a sub-admin's own project
+  /// starts with them). Null: the owner's alone. Cleared when that employee is removed.
+  managerId        String?  @map("manager_id") @db.Uuid
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   createdBy User   @relation("ProjectCreatedBy", fields: [createdById], references: [id])
+  manager   User?  @relation("ProjectManager", fields: [managerId], references: [id])
   tasks     Task[]
 
   @@index([createdAt])
+  @@index([managerId])
   @@map("projects")
 }
 
@@ -451,10 +458,11 @@ model Task {
   projectId            String?      @map("project_id") @db.Uuid
   title                String
   descriptionTechnical String       @map("description_technical")
-  /// The owner's plain wording of a direct task. Owner-only.
+  /// The plain wording of a direct task by whoever sent it (owner or, Phase 14, a sub-admin).
+  /// Shown only to the owner and to the sub-admin who wrote it.
   descriptionOriginal  String?      @map("description_original")
   jobRoleId            String?      @map("job_role_id") @db.Uuid
-  /// Null until the owner sends the task.
+  /// Null until the owner (or a sub-admin, Phase 14) sends the task.
   assigneeId           String?      @map("assignee_id") @db.Uuid
   status               TaskStatus   @default(PENDING)
   priority             TaskPriority

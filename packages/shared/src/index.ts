@@ -5,6 +5,7 @@ export * from './schemas/api';
 export * from './schemas/auth';
 export * from './schemas/codes';
 export * from './schemas/common';
+export * from './schemas/completion';
 export * from './schemas/consent';
 export * from './schemas/departments';
 export * from './schemas/employees';

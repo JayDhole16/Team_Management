@@ -20,6 +20,7 @@ import {
 } from '../../../components/ui';
 import { useAiHealth } from '../../../hooks/useAiHealth';
 import { PRIORITY_OPTIONS } from '../../../lib/labels';
+import { workBase, type WorkScope } from '../../../lib/workScope';
 import {
   draftReducer,
   hasErrors,
@@ -36,9 +37,11 @@ import {
 
 /**
  * O-1: the owner describes the project in their own words, the AI suggests a summary and
- * tasks, the owner edits them and saves. Works without the AI: "Write it by hand".
+ * tasks, the owner edits them and saves. Works without the AI: "Write it by hand". A
+ * sub-admin (Phase 14) does the same; the project they save is theirs to run.
  */
-export function NewProjectPage() {
+export function NewProjectPage({ scope = 'owner' }: { scope?: WorkScope }) {
+  const base = workBase(scope);
   const [draft, dispatch] = useReducer(draftReducer, initialDraft);
   const [errors, setErrors] = useState<DraftErrors | null>(null);
   const navigate = useNavigate();
@@ -62,7 +65,7 @@ export function NewProjectPage() {
     onSuccess: async (project) => {
       leavingAfterSave.current = true;
       await invalidate();
-      await navigate(`/owner/projects/${project.id}`);
+      await navigate(`${base}/projects/${project.id}`);
     },
   });
 
@@ -103,7 +106,7 @@ export function NewProjectPage() {
   return (
     <div className="space-y-4">
       <Link
-        to="/owner/projects"
+        to={`${base}/projects`}
         className="inline-flex min-h-11 items-center text-sm text-blue-800"
       >
         ‹ All projects

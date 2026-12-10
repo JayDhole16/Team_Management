@@ -35,7 +35,7 @@ export function useInvalidateTasks() {
   return useCallback(
     () =>
       Promise.all(
-        ['projects', 'project', 'tasks', 'my-tasks'].map((key) =>
+        ['projects', 'project', 'tasks', 'my-tasks', 'completion'].map((key) =>
           queryClient.invalidateQueries({ queryKey: [key] }),
         ),
       ),

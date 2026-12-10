@@ -2,8 +2,10 @@ import type { ProjectDetail, Task } from '@lk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { listDepartments } from '../../../api/departments';
+import { listEmployees } from '../../../api/employees';
 import { listJobRoles } from '../../../api/jobRoles';
-import { getProject, updateProject } from '../../../api/projects';
+import { getProject, setProjectManager, updateProject } from '../../../api/projects';
 import { deleteTask } from '../../../api/tasks';
 import {
   PlainText,
@@ -16,19 +18,28 @@ import {
   Card,
   ErrorBox,
   Field,
+  Notice,
   PageHeader,
+  SelectField,
   Spinner,
   TextAreaField,
 } from '../../../components/ui';
+import { ProgressBar } from '../../../components/WorkViews';
+import { countsText, percentOf } from '../../../lib/completion';
 import { roleLabel } from '../../../lib/labels';
 import { formatDateTime } from '../../../lib/time';
+import { senderText, subAdminChoices, workBase, type WorkScope } from '../../../lib/workScope';
 import { AssignTaskModal } from '../AssignTaskModal';
-import { countsText } from './ProjectsPage';
 import { TaskFormModal, type TaskFormTarget } from './TaskFormModal';
 
-/** Summary, every task with its status, and per task: Assign, Edit, Delete. */
-export function ProjectDetailPage() {
+/**
+ * Summary, every task with its status, and per task: Assign, Edit, Delete. The owner also
+ * chooses the sub-admin who runs it (Phase 14); that sub-admin sees the whole project and
+ * sends tasks to their departments.
+ */
+export function ProjectDetailPage({ scope = 'owner' }: { scope?: WorkScope }) {
   const { id = '' } = useParams();
+  const base = workBase(scope);
   const project = useQuery({
     queryKey: ['project', id],
     queryFn: () => getProject(id),
@@ -41,19 +52,35 @@ export function ProjectDetailPage() {
   const remove = useMutation({ mutationFn: deleteTask, onSuccess: invalidate });
 
   if (project.isPending) return <Spinner label="Loading project…" />;
-  if (!project.data) return <ErrorBox error={project.error} />;
+  // An error wins over the last copy: a sub-admin whose project was taken back gets a 404
+  // and must not keep its buttons.
+  if (project.isError || !project.data) {
+    return (
+      <div className="space-y-4">
+        <Link
+          to={`${base}/projects`}
+          className="inline-flex min-h-11 items-center text-sm text-blue-800"
+        >
+          ‹ All projects
+        </Link>
+        <ErrorBox error={project.error ?? 'This project could not be loaded.'} />
+      </div>
+    );
+  }
   const p = project.data;
 
   return (
     <div className="space-y-4">
       <Link
-        to="/owner/projects"
+        to={`${base}/projects`}
         className="inline-flex min-h-11 items-center text-sm text-blue-800"
       >
         ‹ All projects
       </Link>
       <PageHeader title={p.title} />
+      <ProgressBar {...percentOf(p.counts)} />
       <SummaryCard key={p.updatedAt} project={p} />
+      {scope === 'owner' && <SubAdminCard project={p} />}
 
       <section className="space-y-3" aria-label="Tasks">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -69,6 +96,7 @@ export function ProjectDetailPage() {
         {p.tasks.map((task) => {
           const unsent = task.assigneeId === null;
           const open = task.status !== 'COMPLETED';
+          const sender = senderText(task.createdBy, scope);
           return (
             <Card key={task.id} className="space-y-2">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -83,6 +111,7 @@ export function ProjectDetailPage() {
                 {task.assigneeName && ` · ${task.assigneeName}`}
                 {task.assignedAt && ` · sent ${formatDateTime(task.assignedAt)}`}
               </p>
+              {sender && <p className="text-xs text-gray-600">{sender}</p>}
               <PlainText text={task.descriptionTechnical} className="text-sm text-gray-800" />
               {task.status === 'BLOCKED' && task.blockedReason && (
                 <p className="rounded-lg bg-red-50 p-2 text-sm text-red-800">
@@ -124,13 +153,13 @@ export function ProjectDetailPage() {
       {p.briefOriginal && (
         <details className="rounded-xl border border-gray-200 bg-white p-4">
           <summary className="min-h-11 cursor-pointer content-center font-medium">
-            Your original description
+            Original description
           </summary>
           <PlainText text={p.briefOriginal} className="mt-2 text-sm text-gray-800" />
         </details>
       )}
 
-      <AssignTaskModal task={assigning} onClose={() => setAssigning(null)} />
+      <AssignTaskModal task={assigning} scope={scope} onClose={() => setAssigning(null)} />
       <TaskFormModal target={form} onClose={() => setForm(null)} />
     </div>
   );
@@ -187,6 +216,91 @@ function SummaryCard({ project }: { project: ProjectDetail }) {
         <Button variant="secondary" onClick={() => setEditing(false)}>
           Cancel
         </Button>
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * Owner only (Phase 14): who runs this project. Only employees with sub-admin access are
+ * offered; one who lost the access stays shown until the owner picks someone else.
+ */
+function SubAdminCard({ project }: { project: ProjectDetail }) {
+  const employees = useQuery({
+    queryKey: ['employees', { status: 'ACTIVE' }],
+    queryFn: () => listEmployees({ status: 'ACTIVE' }),
+  });
+  const departments = useQuery({ queryKey: ['departments'], queryFn: listDepartments });
+  const [value, setValue] = useState(project.managerId ?? '');
+  // Follow a change made elsewhere (another tab, a Remove); after a save it is the same value.
+  const [shown, setShown] = useState(project.managerId);
+  if (shown !== project.managerId) {
+    setShown(project.managerId);
+    setValue(project.managerId ?? '');
+  }
+  const invalidate = useInvalidateTasks();
+  const save = useMutation({
+    mutationFn: () => setProjectManager(project.id, value || null),
+    onSuccess: invalidate,
+  });
+  const loaded = employees.data !== undefined && departments.data !== undefined;
+  const subAdmins = subAdminChoices(employees.data ?? [], departments.data ?? []);
+  const current = project.managerId;
+  const lostAccess = current !== null && loaded && !subAdmins.some((e) => e.id === current);
+
+  return (
+    <Card className="space-y-3">
+      <div>
+        <h2 className="font-semibold">Sub-admin</h2>
+        <p className="text-sm text-gray-600">
+          A sub-admin runs this project with you: they see all its tasks and send them to the
+          employees of their departments.
+        </p>
+      </div>
+      {lostAccess && (
+        <Notice>
+          {project.managerName} has no sub-admin access now. Choose someone else, or Nobody.
+        </Notice>
+      )}
+      <ErrorBox error={employees.error ?? departments.error} />
+      <SelectField
+        label="Sub-admin"
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value);
+          save.reset();
+        }}
+      >
+        <option value="">Nobody (only you)</option>
+        {lostAccess && current && (
+          <option value={current}>{project.managerName} (no access now)</option>
+        )}
+        {subAdmins.map((e) => (
+          <option key={e.id} value={e.id}>
+            {e.name}
+          </option>
+        ))}
+      </SelectField>
+      {loaded && subAdmins.length === 0 && (
+        <p className="text-sm text-gray-600">
+          Nobody has sub-admin access yet. Give it on an employee’s page.
+        </p>
+      )}
+      <ErrorBox error={save.error} />
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          variant="secondary"
+          disabled={value === (current ?? '')}
+          loading={save.isPending}
+          onClick={() => save.mutate()}
+        >
+          Save sub-admin
+        </Button>
+        {save.isSuccess && (
+          <span role="status" className="text-sm text-green-800">
+            Saved.
+          </span>
+        )}
       </div>
     </Card>
   );

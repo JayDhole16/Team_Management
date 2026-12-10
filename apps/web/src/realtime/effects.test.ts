@@ -102,8 +102,13 @@ describe('quiet alerts', () => {
 describe('employee realtime effects', () => {
   it('a new task shows a toast and refreshes My tasks', () => {
     const fx = employeeEffects({ event: 'task:assigned', payload: { taskId: ID, at: AT } });
-    expect(fx.toast).toMatchObject({ title: 'New task assigned', link: { to: '/me/tasks' } });
-    expect(fx.invalidate).toEqual(['my-tasks']);
+    expect(fx.toast).toMatchObject({
+      title: 'New task assigned',
+      // The owner or a sub-admin may have sent it (Phase 14).
+      body: 'You have a new task.',
+      link: { to: '/me/tasks' },
+    });
+    expect(fx.invalidate).toEqual(['my-tasks', 'completion']);
     expect(fx.beep).toBe(false);
   });
 
@@ -163,6 +168,36 @@ describe('sub-admin realtime effects (Phase 13)', () => {
       expect.arrayContaining(['team-access', 'team-live', 'team-alerts', 'team-members']),
     );
     expect(fx.toast).toBeNull();
+  });
+});
+
+describe('task changes (Phase 14)', () => {
+  it('refresh the task, project and completion pages of the owner and sub-admins, quietly', () => {
+    const owner = ownerEffects({ event: 'task:changed', payload: { taskId: ID, at: AT } });
+    expect(owner).toEqual({
+      invalidate: ['tasks', 'projects', 'project', 'completion'],
+      toast: null,
+      beep: false,
+    });
+    // An employee may be the one doing the task: an edit reaches My tasks too.
+    const team = employeeEffects({ event: 'task:changed', payload: { taskId: ID, at: AT } });
+    expect(team).toEqual({
+      invalidate: ['my-tasks', 'tasks', 'projects', 'project', 'completion'],
+      toast: null,
+      beep: false,
+    });
+    // A project made or edited has no task id.
+    expect(
+      ownerEffects({ event: 'task:changed', payload: { taskId: null, at: AT } }).invalidate,
+    ).toContain('projects');
+    // The owner's status event is followed by task:changed, so it refreshes nothing itself.
+    expect(
+      ownerEffects({ event: 'task:status-changed', payload: { taskId: ID, at: AT } }).invalidate,
+    ).toEqual([]);
+    // A project given or taken back comes as a team access change.
+    expect(
+      employeeEffects({ event: 'team:access-changed', payload: { at: AT } }).invalidate,
+    ).toEqual(expect.arrayContaining(['projects', 'project', 'tasks', 'completion']));
   });
 });
 

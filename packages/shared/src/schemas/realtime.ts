@@ -64,6 +64,17 @@ export const AlertAckedEventSchema = z.object({ at: z.iso.datetime() });
 /** A quiet alert was stored (late or outside a session): the lists refresh, no beep. */
 export const AlertStoredEventSchema = z.object({ alertId: IdSchema, at: z.iso.datetime() });
 
+/**
+ * Phase 14: a task was sent, reassigned, changed status, written, edited or deleted, or a project
+ * was made or edited (`taskId` null). To the owner and to the people whose pages show it: its
+ * writer, its project's sub-admin, its assignee and their department's sub-admins. Ids only;
+ * each page refetches what it may see.
+ */
+export const TaskChangedEventSchema = z.object({
+  taskId: IdSchema.nullable(),
+  at: z.iso.datetime(),
+});
+
 /** To the employee only. Not the previous assignee (decided in Phase 5). */
 export const TaskAssignedEventSchema = z.object({ taskId: IdSchema, at: z.iso.datetime() });
 
@@ -81,6 +92,7 @@ export const OwnerSocketEvents = {
   'employee:registered': EmployeeRegisteredEventSchema,
   'update:new': UpdateNewEventSchema,
   'task:status-changed': TaskStatusChangedEventSchema,
+  'task:changed': TaskChangedEventSchema,
   'alert:acked': AlertAckedEventSchema,
   'alert:stored': AlertStoredEventSchema,
 } as const;
@@ -96,6 +108,8 @@ export const EmployeeSocketEvents = {
   'tamper:alert': TamperAlertEventSchema,
   'alert:acked': AlertAckedEventSchema,
   'alert:stored': AlertStoredEventSchema,
+  // Phase 14: a task or project they can see changed (sub-admins, and the task's assignee).
+  'task:changed': TaskChangedEventSchema,
 } as const;
 
 export type OwnerSocketEventMap = {

@@ -13,16 +13,13 @@ import {
   type Update,
   type WorkSession,
 } from '@lk/shared';
-import type {
-  AccessCode,
-  Project as ProjectRow,
-  User,
-  WorkSession as WorkSessionRow,
-} from '../generated/prisma/client';
+import type { AccessCode, User, WorkSession as WorkSessionRow } from '../generated/prisma/client';
 import { dbDateToString } from '../lib/clock';
 import type { AlertRow } from '../repositories/alert.repository';
 import type { ProgressUpdateRow } from '../repositories/progress-update.repository';
+import type { ProjectRow } from '../repositories/project.repository';
 import type { TaskRow } from '../repositories/task.repository';
+import { mayReadOriginal, type TaskViewer } from './viewer';
 
 // Explicit field lists: password hashes, code hashes and face templates can never leak
 // into a response by accident.
@@ -123,14 +120,18 @@ export function toMyTask(task: TaskRow): MyTask {
           summaryTechnical: task.project.summaryTechnical,
         }
       : null,
+    createdBy: { name: task.createdBy.name, owner: task.createdBy.role === 'OWNER' },
   };
 }
 
-export function toTask(task: TaskRow): Task {
+/** The owner's (or, Phase 14, a sub-admin's) view. The sender's own words only for them. */
+export function toTask(task: TaskRow, viewer: TaskViewer): Task {
   return {
     ...toMyTask(task),
     projectId: task.projectId,
-    descriptionOriginal: task.descriptionOriginal,
+    descriptionOriginal: mayReadOriginal(viewer, task.createdById)
+      ? task.descriptionOriginal
+      : null,
     assigneeId: task.assigneeId,
     assigneeName: task.assignee?.name ?? null,
     createdAt: task.createdAt.toISOString(),
@@ -141,15 +142,21 @@ export function emptyTaskCounts(): TaskStatusCounts {
   return { UNASSIGNED: 0, PENDING: 0, IN_PROGRESS: 0, BLOCKED: 0, COMPLETED: 0 };
 }
 
-export function toProject(project: ProjectRow, counts: TaskStatusCounts): Project {
+export function toProject(
+  project: ProjectRow,
+  counts: TaskStatusCounts,
+  viewer: TaskViewer,
+): Project {
   return {
     id: project.id,
     title: project.title,
-    briefOriginal: project.briefOriginal,
+    briefOriginal: mayReadOriginal(viewer, project.createdById) ? project.briefOriginal : null,
     summaryTechnical: project.summaryTechnical,
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),
     counts,
+    managerId: project.managerId,
+    managerName: project.manager?.name ?? null,
   };
 }
 

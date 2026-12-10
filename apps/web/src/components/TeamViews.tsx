@@ -56,13 +56,18 @@ export function TeamGuard() {
   return <Outlet context={{ departments: access.data.departments } satisfies TeamOutletContext} />;
 }
 
-/** Live · Alerts · Hours, on every team page (the phone tab bar has a single Team tab). */
+/**
+ * Live · Alerts · Hours · Projects · Tasks, on every team page (the phone tab bar has a single
+ * Team tab). Projects and Tasks arrived in Phase 14.
+ */
 export function TeamSubNav({ openAlerts }: { openAlerts?: number | undefined }) {
   const departments = useTeamDepartments();
   const links = [
     { to: '/me/team', label: 'Live', end: true },
     { to: '/me/team/alerts', label: openAlerts ? `Alerts (${openAlerts})` : 'Alerts', end: false },
     { to: '/me/team/hours', label: 'Hours', end: false },
+    { to: '/me/team/projects', label: 'Projects', end: false },
+    { to: '/me/team/tasks', label: 'Tasks', end: false },
   ];
   return (
     <div className="space-y-2">

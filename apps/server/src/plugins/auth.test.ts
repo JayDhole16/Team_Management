@@ -69,6 +69,7 @@ describe('RBAC on every route', () => {
         'GET /api/v1/projects/:id',
         'PATCH /api/v1/projects/:id',
         'POST /api/v1/projects/:id/tasks',
+        'PUT /api/v1/projects/:id/manager',
         'GET /api/v1/tasks',
         'POST /api/v1/tasks/direct',
         'PATCH /api/v1/tasks/:id',
@@ -124,6 +125,34 @@ describe('RBAC on every route', () => {
         (r) => r.auth !== 'public' && r.auth.includes('MANAGER') && r.auth.includes('EMPLOYEE'),
       ),
     ).toEqual([]);
+  });
+
+  it('projects, tasks and the AI writers are for the owner and sub-admins (Phase 14)', () => {
+    const roles = (method: string, url: string) =>
+      h.app.routeAuthTable
+        .filter((r) => r.method === method && r.url === url)
+        .map((r) => (r.auth === 'public' ? 'public' : [...r.auth].join('+')));
+    for (const [method, url] of [
+      ['GET', '/api/v1/projects'],
+      ['POST', '/api/v1/projects'],
+      ['GET', '/api/v1/projects/:id'],
+      ['PATCH', '/api/v1/projects/:id'],
+      ['POST', '/api/v1/projects/:id/tasks'],
+      ['GET', '/api/v1/tasks'],
+      ['POST', '/api/v1/tasks/direct'],
+      ['PATCH', '/api/v1/tasks/:id'],
+      ['DELETE', '/api/v1/tasks/:id'],
+      ['POST', '/api/v1/tasks/:id/assign'],
+      ['POST', '/api/v1/ai/breakdown'],
+      ['POST', '/api/v1/ai/translate-task'],
+    ] as const) {
+      expect(roles(method, url), `${method} ${url}`).toEqual(['OWNER+MANAGER']);
+    }
+    // Who runs a project, and the employees' update translations, stay the owner's.
+    expect(roles('PUT', '/api/v1/projects/:id/manager')).toEqual(['OWNER']);
+    expect(roles('POST', '/api/v1/ai/translate-update')).toEqual(['OWNER']);
+    // Every signed-in user; the service decides the scope.
+    expect(roles('GET', '/api/v1/completion')).toEqual(['OWNER+EMPLOYEE']);
   });
 
   it('an employee token gets 403 on EVERY owner-only and team route', async () => {

@@ -7,9 +7,20 @@ import { AlertSoundProvider } from '../realtime/AlertSoundProvider';
 import { RealtimeProvider } from '../realtime/RealtimeProvider';
 import { AppShell, type NavItem } from './AppShell';
 
+/** The phone tab bar of an employee who is not a sub-admin (five tabs). */
+const ownTabs: NavItem[] = [
+  { to: '/me', label: 'My Day', end: true },
+  { to: '/me/tasks', label: 'My tasks' },
+  { to: '/me/updates', label: 'Updates' },
+  { to: '/me/hours', label: 'My hours' },
+  { to: '/me/profile', label: 'Profile' },
+];
+
+/** The left menu adds Completion (Phase 14); on a phone it is a link on My tasks. */
 const ownNav: NavItem[] = [
   { to: '/me', label: 'My Day', end: true },
   { to: '/me/tasks', label: 'My tasks' },
+  { to: '/me/completion', label: 'Completion' },
   { to: '/me/updates', label: 'Updates' },
   { to: '/me/hours', label: 'My hours' },
   { to: '/me/profile', label: 'Profile' },
@@ -31,8 +42,9 @@ export function EmployeeLayout() {
 }
 
 /**
- * Phase 13: a sub-admin also gets Team live, Team alerts and Team hours. On a phone the five
- * tabs become My Day, My tasks, Updates, Team and More (My hours and Profile move to More).
+ * Phase 13: a sub-admin also gets Team live, Team alerts and Team hours, and (Phase 14) Team
+ * projects and Team tasks. On a phone the five tabs become My Day, My tasks, Updates, Team and
+ * More (My hours, Profile and Completion move to More).
  */
 function EmployeeShell() {
   const team = useTeamAccess();
@@ -44,13 +56,15 @@ function EmployeeShell() {
   }, [subAdmin]);
 
   if (!subAdmin) {
-    return <AppShell nav={ownNav} tabs={ownNav} logoutWarning={EMPLOYEE_LOGOUT_WARNING} />;
+    return <AppShell nav={ownNav} tabs={ownTabs} logoutWarning={EMPLOYEE_LOGOUT_WARNING} />;
   }
   const nav: NavItem[] = [
     ...ownNav,
     { to: '/me/team', label: 'Team live', end: true },
     { to: '/me/team/alerts', label: 'Team alerts', badge: open },
     { to: '/me/team/hours', label: 'Team hours' },
+    { to: '/me/team/projects', label: 'Team projects' },
+    { to: '/me/team/tasks', label: 'Team tasks' },
   ];
   const tabs: NavItem[] = [
     { to: '/me', label: 'My Day', end: true },

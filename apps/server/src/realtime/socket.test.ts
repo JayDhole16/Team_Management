@@ -256,6 +256,75 @@ describe('Socket.IO realtime', () => {
     expect(otherGot).not.toContain('task:assigned');
   });
 
+  it('Phase 14: task:changed (ids only) reaches the owner, the assignee and their sub-admins, nobody else', async () => {
+    const other = await h.registerEmployee({ email: 'priya@example.com' });
+    const graphicsLead = await h.registerEmployee({ email: 'gita@example.com' });
+    const departments = (
+      await h.app.inject({
+        method: 'GET',
+        url: '/api/v1/departments',
+        headers: bearer(employee.ownerToken),
+      })
+    ).json<{ data: { id: string; name: string }[] }>().data;
+    for (const [user, name] of [
+      [other, 'Development'],
+      [graphicsLead, 'Graphics'],
+    ] as const) {
+      const granted = await h.app.inject({
+        method: 'PUT',
+        url: `/api/v1/employees/${user.userId}/sub-admin`,
+        headers: bearer(employee.ownerToken),
+        payload: { departmentIds: [departments.find((d) => d.name === name)?.id] },
+      });
+      expect(granted.statusCode, granted.body).toBe(200);
+    }
+    const owner = open(employee.ownerToken);
+    const lead = open(other.accessToken);
+    const plain = open(employee.accessToken);
+    const graphics = open(graphicsLead.accessToken);
+    await Promise.all([connected(owner), connected(lead), connected(plain), connected(graphics)]);
+    const graphicsGot = record(graphics);
+
+    const taskId = '22222222-2222-4222-8222-222222222222';
+    const ownerChanged = next<Record<string, unknown>>(owner, 'task:changed');
+    const leadChanged = next<Record<string, unknown>>(lead, 'task:changed');
+    const assigneeChanged = next<Record<string, unknown>>(plain, 'task:changed');
+    h.app.serviceContext.bus.emit('task:status-changed', {
+      taskId,
+      assigneeId: employee.userId,
+      from: 'PENDING',
+      to: 'IN_PROGRESS',
+      at: h.clock.now().toISOString(),
+    });
+    for (const payload of [await ownerChanged, await leadChanged, await assigneeChanged]) {
+      expect(payload).toEqual({ taskId, at: expect.any(String) });
+    }
+    // A send by a sub-admin refreshes the owner's pages too.
+    const ownerAgain = next(owner, 'task:changed');
+    const leadAgain = next(lead, 'task:changed');
+    h.app.serviceContext.bus.emit('task:assigned', {
+      taskId,
+      assigneeId: employee.userId,
+      previousAssigneeId: null,
+      at: h.clock.now().toISOString(),
+    });
+    await Promise.all([ownerAgain, leadAgain]);
+    // A project written or edited (no task): the owner and the people named.
+    const ownerProject = next<Record<string, unknown>>(owner, 'task:changed');
+    const leadProject = next<Record<string, unknown>>(lead, 'task:changed');
+    h.app.serviceContext.bus.emit('work:changed', {
+      taskId: null,
+      projectId: '33333333-3333-4333-8333-333333333333',
+      userIds: [other.userId],
+      at: h.clock.now().toISOString(),
+    });
+    expect(await ownerProject).toEqual({ taskId: null, at: expect.any(String) });
+    expect(await leadProject).toEqual({ taskId: null, at: expect.any(String) });
+    await new Promise((r) => setTimeout(r, 100));
+    // The employee is in Development: the Graphics sub-admin never hears of any of it.
+    expect(graphicsGot).not.toContain('task:changed');
+  });
+
   it('announces a registration without email or phone', async () => {
     const owner = open(employee.ownerToken);
     await connected(owner);

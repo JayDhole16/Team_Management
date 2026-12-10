@@ -68,6 +68,17 @@ export interface AppEvents {
   /** Phase 13: which departments this employee is a sub-admin of changed (owner edit, removal,
    *  a department archived or brought back). Their sockets change rooms and the web refetches. */
   'team:access-changed': { userId: string };
+  /**
+   * Phase 14: the owner or a sub-admin wrote, edited or deleted a task, or made or edited a
+   * project (`taskId` null). Announced as `task:changed` to whoever sees it. `userIds` adds people
+   * the database no longer knows of (the writer of a deleted task). Ids only.
+   */
+  'work:changed': {
+    taskId: string | null;
+    projectId: string | null;
+    userIds: string[];
+    at: string;
+  };
 }
 
 export interface EventBus {

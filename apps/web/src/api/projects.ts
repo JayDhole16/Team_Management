@@ -10,7 +10,7 @@ import {
   type TaskCreateBody,
 } from '@lk/shared';
 import { z } from 'zod';
-import { apiGet, apiPatch, apiPost } from './client';
+import { apiGet, apiPatch, apiPost, apiPut } from './client';
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}`;
 
@@ -27,3 +27,7 @@ export const updateProject = (id: string, body: ProjectPatchBody): Promise<Proje
 
 export const addProjectTask = (id: string, body: TaskCreateBody): Promise<Task> =>
   apiPost(`${path(id)}/tasks`, TaskSchema, body);
+
+/** Phase 14, owner only: give the project to a sub-admin, or take it back (`null`). */
+export const setProjectManager = (id: string, managerId: string | null): Promise<ProjectDetail> =>
+  apiPut(`${path(id)}/manager`, ProjectDetailSchema, { managerId });

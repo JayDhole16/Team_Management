@@ -10,13 +10,15 @@ import type { ServiceContext } from '../services/context';
 
 export function registerAiRoutes(app: FastifyInstance, ctx: ServiceContext) {
   const owner = { config: { auth: ['OWNER'] as const } };
+  // Phase 14: sub-admins write projects and direct tasks too (same per-user limit).
+  const ownerOrSubAdmin = { config: { auth: ['OWNER', 'MANAGER'] as const } };
 
-  app.post('/api/v1/ai/breakdown', owner, async (request) => {
+  app.post('/api/v1/ai/breakdown', ownerOrSubAdmin, async (request) => {
     const body = BreakdownBodySchema.parse(request.body);
     return { data: await breakdownBrief(ctx, currentUser(request).id, body, request.log) };
   });
 
-  app.post('/api/v1/ai/translate-task', owner, async (request) => {
+  app.post('/api/v1/ai/translate-task', ownerOrSubAdmin, async (request) => {
     const body = TranslateTaskBodySchema.parse(request.body);
     return { data: await translateTask(ctx, currentUser(request).id, body, request.log) };
   });

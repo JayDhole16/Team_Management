@@ -16,6 +16,7 @@ import { TeamHoursPage } from '../pages/employee/team/TeamHoursPage';
 import { TeamLivePage } from '../pages/employee/team/TeamLivePage';
 import { TeamMemberPage } from '../pages/employee/team/TeamMemberPage';
 import { UpdatesPage as MyUpdatesPage } from '../pages/employee/UpdatesPage';
+import { CompletionPage } from '../pages/CompletionPage';
 import { HealthPage } from '../pages/HealthPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { AccessRulesPage } from '../pages/owner/AccessRulesPage';
@@ -73,6 +74,7 @@ export const router = createBrowserRouter([
           { path: 'projects/new', element: <NewProjectPage /> },
           { path: 'projects/:id', element: <ProjectDetailPage /> },
           { path: 'tasks', element: <TasksPage /> },
+          { path: 'completion', element: <CompletionPage /> },
           { path: 'updates', element: <UpdatesPage /> },
           { path: 'more', element: <MorePage /> },
         ],
@@ -91,6 +93,7 @@ export const router = createBrowserRouter([
           { path: 'updates', element: <MyUpdatesPage /> },
           { path: 'hours', element: <MyHoursPage /> },
           { path: 'profile', element: <ProfilePage /> },
+          { path: 'completion', element: <CompletionPage /> },
           { path: 'more', element: <EmployeeMorePage /> },
           // Phase 13: sub-admins only (the server checks the departments on every request).
           {
@@ -101,6 +104,11 @@ export const router = createBrowserRouter([
               { path: 'alerts', element: <TeamAlertsPage /> },
               { path: 'hours', element: <TeamHoursPage /> },
               { path: 'members/:id', element: <TeamMemberPage /> },
+              // Phase 14: projects and tasks in their scope (the server checks every request).
+              { path: 'projects', element: <ProjectsPage scope="team" /> },
+              { path: 'projects/new', element: <NewProjectPage scope="team" /> },
+              { path: 'projects/:id', element: <ProjectDetailPage scope="team" /> },
+              { path: 'tasks', element: <TasksPage scope="team" /> },
             ],
           },
         ],

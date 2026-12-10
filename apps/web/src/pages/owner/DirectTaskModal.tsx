@@ -2,10 +2,10 @@ import { LLM_UNAVAILABLE_MESSAGE, type TaskPriority } from '@lk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { isAiFailure, translateTask } from '../../api/ai';
-import { listEmployees } from '../../api/employees';
 import { listJobRoles } from '../../api/jobRoles';
 import { createDirectTask } from '../../api/tasks';
 import { useInvalidateTasks } from '../../components/TaskViews';
+import { useAssignees } from '../../components/useAssignees';
 import {
   Button,
   ErrorBox,
@@ -19,15 +19,25 @@ import {
 import { useAiHealth } from '../../hooks/useAiHealth';
 import { PRIORITY_OPTIONS, roleLabel } from '../../lib/labels';
 import { filterAssignees } from '../../lib/tasks';
+import type { WorkScope } from '../../lib/workScope';
 
 /**
  * O-3: pick an employee, write the task in plain words, let the AI write the technical version
- * (or write it yourself), check it, send.
+ * (or write it yourself), check it, send. A sub-admin (Phase 14) picks among their departments'
+ * employees and themselves.
  */
-export function DirectTaskModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function DirectTaskModal({
+  open,
+  onClose,
+  scope = 'owner',
+}: {
+  open: boolean;
+  onClose: () => void;
+  scope?: WorkScope;
+}) {
   return (
     <Modal open={open} title="Direct task" onClose={onClose}>
-      {open && <DirectTaskForm onDone={onClose} />}
+      {open && <DirectTaskForm scope={scope} onDone={onClose} />}
     </Modal>
   );
 }
@@ -39,17 +49,14 @@ interface Errors {
   description?: string;
 }
 
-function DirectTaskForm({ onDone }: { onDone: () => void }) {
+function DirectTaskForm({ scope, onDone }: { scope: WorkScope; onDone: () => void }) {
   const [assigneeId, setAssigneeId] = useState('');
   const [text, setText] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('MEDIUM');
   /** The technical version is shown once the AI wrote it or the owner chose to write it. */
   const [technical, setTechnical] = useState<null | { title: string; description: string }>(null);
   const [errors, setErrors] = useState<Errors>({});
-  const employees = useQuery({
-    queryKey: ['employees', { status: 'ACTIVE' }],
-    queryFn: () => listEmployees({ status: 'ACTIVE' }),
-  });
+  const employees = useAssignees(scope);
   const roles = useQuery({ queryKey: ['job-roles'], queryFn: listJobRoles });
   const ai = useAiHealth();
   const aiOffline = ai.data !== undefined && ai.data.status !== 'ok';

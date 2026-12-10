@@ -151,6 +151,24 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
   /** The owner plus the sub-admins of this department (none when it is null). */
   const ownerAndTeam = (departmentId: string | null) =>
     io.to(departmentId ? [OWNER_ROOM, departmentRoom(departmentId)] : [OWNER_ROOM]);
+  /**
+   * Phase 14: `task:changed` (ids only) to the owner and the people whose pages show the task or
+   * project: its writer, its project's sub-admin, the employees doing it (also the one it was
+   * taken from) and their departments' sub-admins. Other sub-admins never hear of it.
+   */
+  const taskChanged = (
+    target: { taskId: string | null; projectId: string | null; employeeIds: string[] },
+    at: string,
+    userIds: string[] = [],
+  ) =>
+    ctx.background.spawn('announce task change', async () => {
+      const audience = await ctx.data.repos.tasks.changeAudience(target);
+      io.to([
+        OWNER_ROOM,
+        ...audience.departmentIds.map(departmentRoom),
+        ...[...new Set([...audience.userIds, ...userIds])].map(userRoom),
+      ]).emit('task:changed', { taskId: target.taskId, at });
+    });
   const off = [
     ctx.bus.on('status:changed', (e) =>
       ownerAndTeam(e.departmentId).emit('status:changed', {
@@ -232,12 +250,21 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
     ctx.bus.on('update:sent', (e) =>
       owner.emit('update:new', { updateId: e.updateId, employeeId: e.employeeId, at: e.at }),
     ),
-    ctx.bus.on('task:status-changed', (e) =>
-      owner.emit('task:status-changed', { taskId: e.taskId, at: e.at }),
-    ),
+    ctx.bus.on('task:status-changed', (e) => {
+      owner.emit('task:status-changed', { taskId: e.taskId, at: e.at });
+      taskChanged({ taskId: e.taskId, projectId: null, employeeIds: [e.assigneeId] }, e.at);
+    }),
     // To the new assignee only, and without `previousAssigneeId`.
-    ctx.bus.on('task:assigned', (e) =>
-      io.to(userRoom(e.assigneeId)).emit('task:assigned', { taskId: e.taskId, at: e.at }),
+    ctx.bus.on('task:assigned', (e) => {
+      io.to(userRoom(e.assigneeId)).emit('task:assigned', { taskId: e.taskId, at: e.at });
+      // A sub-admin may have sent it, so the owner's pages refresh too.
+      const employeeIds = e.previousAssigneeId
+        ? [e.assigneeId, e.previousAssigneeId]
+        : [e.assigneeId];
+      taskChanged({ taskId: e.taskId, projectId: null, employeeIds }, e.at);
+    }),
+    ctx.bus.on('work:changed', (e) =>
+      taskChanged({ taskId: e.taskId, projectId: e.projectId, employeeIds: [] }, e.at, e.userIds),
     ),
     // Their own tabs refresh the timer (the web tab or the desktop agent changed the session).
     ctx.bus.on('session:changed', (e) =>

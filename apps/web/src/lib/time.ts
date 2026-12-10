@@ -19,6 +19,18 @@ export function formatHours(totalSec: number): string {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
+/**
+ * How long something took (Phase 14, time from sent to done): "45m", "5h 12m", then whole
+ * days and hours: 187200 -> "2d 4h".
+ */
+export function formatDuration(totalSec: number): string {
+  const min = Math.max(0, Math.floor(totalSec / 60));
+  if (min < 24 * 60) return formatHours(min * 60);
+  const days = Math.floor(min / (24 * 60));
+  const hours = Math.floor((min % (24 * 60)) / 60);
+  return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+}
+
 /** 545 -> "09:05" (minutes:seconds, for short countdowns). */
 export function formatCountdown(totalSec: number): string {
   const sec = Math.max(0, Math.floor(totalSec));

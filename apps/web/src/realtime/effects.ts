@@ -87,8 +87,12 @@ export function ownerEffects(e: OwnerEvent): RealtimeEffects {
       };
     case 'update:new':
       return none('updates', 'updates-unread');
+    // Phase 14: `task:changed` follows every status change and refreshes the same pages.
     case 'task:status-changed':
-      return none('tasks', 'projects', 'project');
+      return none();
+    // Phase 14: a task was sent, changed status or was written (possibly by a sub-admin).
+    case 'task:changed':
+      return none('tasks', 'projects', 'project', 'completion');
     case 'alert:acked':
       return none('alerts', 'alerts-open');
     case 'alert:stored':
@@ -107,16 +111,31 @@ export const TEAM_ALERTS_PATH = '/me/team/alerts';
 /** After a reconnect: events may have been missed while the socket was down. */
 export function reconnectKeys(role: 'OWNER' | 'EMPLOYEE'): string[] {
   return role === 'OWNER'
-    ? ['live', 'alerts', 'alerts-open', 'updates', 'updates-unread', 'tasks']
+    ? [
+        'live',
+        'alerts',
+        'alerts-open',
+        'updates',
+        'updates-unread',
+        'tasks',
+        'projects',
+        'project',
+        'completion',
+      ]
     : [
         'my-tasks',
         'my-today',
         'my-hours',
+        'completion',
         'team-access',
         'team-live',
         'team-alerts',
         'team-alerts-open',
         'team-members',
+        // Phase 14: a sub-admin's project and task pages.
+        'projects',
+        'project',
+        'tasks',
       ];
 }
 
@@ -124,10 +143,11 @@ export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
   switch (e.event) {
     case 'task:assigned':
       return {
-        invalidate: ['my-tasks'],
+        invalidate: ['my-tasks', 'completion'],
         toast: {
           title: 'New task assigned',
-          body: 'The owner sent you a task.',
+          // The owner or (Phase 14) a sub-admin may have sent it.
+          body: 'You have a new task.',
           tone: 'info',
           link: { to: '/me/tasks', label: 'Open My tasks' },
           sticky: false,
@@ -139,8 +159,19 @@ export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
       return none('my-today', 'my-hours');
     // Phase 13: sub-admins only.
     case 'team:access-changed':
-      // The owner granted or removed departments: the menu and every team page change.
-      return none('team-access', 'team-live', 'team-alerts', 'team-alerts-open', 'team-members');
+      // The owner granted or removed departments (or, Phase 14, gave or took back a project):
+      // the menu and every team page change.
+      return none(
+        'team-access',
+        'team-live',
+        'team-alerts',
+        'team-alerts-open',
+        'team-members',
+        'projects',
+        'project',
+        'tasks',
+        'completion',
+      );
     case 'status:changed':
       return none('team-live');
     case 'idle:alert':
@@ -171,5 +202,9 @@ export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
       return none('team-alerts', 'team-alerts-open');
     case 'alert:stored':
       return none('team-alerts', 'team-alerts-open', 'team-live');
+    // Phase 14, sub-admins only: tasks were sent or changed status somewhere.
+    // Phase 14: a task they do, send or run changed (an edit by the owner reaches My tasks).
+    case 'task:changed':
+      return none('my-tasks', 'tasks', 'projects', 'project', 'completion');
   }
 }
