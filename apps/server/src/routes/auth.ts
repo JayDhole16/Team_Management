@@ -1,5 +1,6 @@
 import { LoginBodySchema, PasswordResetCompleteBodySchema } from '@lk/shared';
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { clientIp } from '../lib/client-ip';
 import { currentUser } from '../plugins/auth';
 import { login, logout, refresh, type IssuedSession } from '../services/auth.service';
 import type { ServiceContext } from '../services/context';
@@ -34,7 +35,11 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServiceContext) {
 
   app.post('/api/v1/auth/login', pub, async (request, reply) => {
     const body = LoginBodySchema.parse(request.body);
-    return sendSession(ctx, reply, await login(ctx, { ...body, ip: request.ip }));
+    return sendSession(
+      ctx,
+      reply,
+      await login(ctx, { ...body, ip: clientIp(request, ctx.env.CLIENT_IP_HEADER) }),
+    );
   });
 
   app.post('/api/v1/auth/refresh', pub, async (request, reply) => {
@@ -62,7 +67,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServiceContext) {
 
   app.post('/api/v1/auth/password-reset/complete', pub, async (request) => {
     const body = PasswordResetCompleteBodySchema.parse(request.body);
-    await completePasswordReset(ctx, { ...body, ip: request.ip });
+    await completePasswordReset(ctx, { ...body, ip: clientIp(request, ctx.env.CLIENT_IP_HEADER) });
     return { data: { ok: true } };
   });
 }

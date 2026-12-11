@@ -39,6 +39,7 @@ function OwnerShell() {
     { to: '/owner/salary', label: 'Salary' },
     { to: '/owner/invites', label: 'Invites' },
     { to: '/owner/access-rules', label: 'Access rules' },
+    { to: '/downloads', label: 'Agent downloads' },
   ];
   // Phone tab bar (docs/SCREENS.md): Updates, Employees, Field visits, Departments, Holidays,
   // Salary, Projects, Completion, Invites and Access rules are under More, whose badge counts unread updates.

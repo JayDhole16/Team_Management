@@ -1,7 +1,14 @@
-# Unpacked, unsigned test build (`pnpm --filter agent package`) for the MacBook and the Windows
-# laptop. Installers (.dmg / .exe), signing and the download page come in Phase 11.
+# Desktop agent builds (Phase 11, docs/DEPLOYMENT.md "Agent installers").
+# - Installers for employees: `pnpm --filter agent dist:mac` (on a Mac) and `dist:win` (on Windows),
+#   with AGENT_SERVER_URL=https://work.<client-domain>. Then `pnpm installers:collect`.
+# - Unpacked test builds (Wi-Fi tests against a laptop): `pnpm --filter agent package`.
+# No paid certificates (ARCHITECTURE section 11): the Mac app is signed ad-hoc here and again by
+# the install script on each Mac; the Windows installer is unsigned (SmartScreen on a browser
+# download, none with the PowerShell install script).
 appId: com.leaderskey.agent
 productName: Leaders Key Agent
+# Must match INSTALLER_FILE_NAME in packages/shared/src/schemas/downloads.ts.
+artifactName: Leaders-Key-Agent-${version}-${os}-${arch}.${ext}
 directories:
   output: release
 files:
@@ -21,14 +28,40 @@ electronFuses:
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
 mac:
-  target: dir
+  # dmg for a manual install, zip for the install script (curl + ditto). One build per processor:
+  # the install script picks arm64 (Apple silicon) or x64 (Intel).
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
   category: public.app-category.productivity
   icon: assets/icon.png
+  # "-" = ad-hoc signature (no Apple Developer account). Hardened runtime is only needed for
+  # notarization, which is not used; with ad-hoc signing it would block Electron's libraries.
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
   # A menu-bar app: no Dock icon.
   extendInfo:
     LSUIElement: true
     # Shown by macOS when the agent first asks for the camera (Phase 9 presence checks).
     NSCameraUsageDescription: Leaders Key Agent checks every few minutes that you are at your desk, using the camera for a few seconds. Nothing is recorded or saved.
+dmg:
+  title: Leaders Key Agent
 win:
-  target: dir
+  target:
+    - target: nsis
+      arch: [x64]
   icon: assets/icon.png
+nsis:
+  # One click, for this Windows user only (%LOCALAPPDATA%\Programs): no administrator rights.
+  # A silent install (`/S --force-run`, used by install-win.ps1) closes a running agent first and
+  # starts the new one afterwards.
+  oneClick: true
+  perMachine: false
+  runAfterFinish: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Leaders Key Agent
+  deleteAppDataOnUninstall: false

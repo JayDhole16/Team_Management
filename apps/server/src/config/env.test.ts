@@ -80,6 +80,53 @@ describe('parseEnv', () => {
   });
 });
 
+describe('deployment settings (Phase 11)', () => {
+  it('are optional', () => {
+    const env = parseEnv({ ...base, CLIENT_IP_HEADER: '', APP_BASE_URL: '' });
+    expect(env.CLIENT_IP_HEADER).toBeUndefined();
+    expect(env.APP_BASE_URL).toBeUndefined();
+    expect(env.WEB_DIST_DIR).toBeUndefined();
+    expect(env.DOWNLOADS_DIR).toBeUndefined();
+  });
+
+  it('normalise the client IP header and the public address', () => {
+    const env = parseEnv({
+      ...base,
+      CLIENT_IP_HEADER: 'CF-Connecting-IP',
+      APP_BASE_URL: 'https://work.example.com/',
+    });
+    expect(env.CLIENT_IP_HEADER).toBe('cf-connecting-ip');
+    expect(env.APP_BASE_URL).toBe('https://work.example.com');
+    expect(parseEnv({ ...base, APP_BASE_URL: 'http://localhost:5173' }).APP_BASE_URL).toBe(
+      'http://localhost:5173',
+    );
+  });
+
+  it('refuse an address with a path, quotes or another scheme', () => {
+    for (const bad of [
+      'https://work.example.com/app',
+      "https://work.example.com'; rm -rf /",
+      'ftp://work.example.com',
+      'work.example.com',
+    ]) {
+      expect(() => parseEnv({ ...base, APP_BASE_URL: bad })).toThrow(/APP_BASE_URL/);
+    }
+    expect(() => parseEnv({ ...base, CLIENT_IP_HEADER: 'x forwarded' })).toThrow(
+      /CLIENT_IP_HEADER/,
+    );
+  });
+
+  it('require https for the public address in production', () => {
+    expect(() =>
+      parseEnv({ ...base, NODE_ENV: 'production', APP_BASE_URL: 'http://work.example.com' }),
+    ).toThrow(/APP_BASE_URL must be https/);
+    expect(
+      parseEnv({ ...base, NODE_ENV: 'production', APP_BASE_URL: 'https://work.example.com' })
+        .APP_BASE_URL,
+    ).toBe('https://work.example.com');
+  });
+});
+
 describe('Web Push (VAPID) settings', () => {
   const pub = Buffer.alloc(65, 4).toString('base64url');
   const priv = Buffer.alloc(32, 7).toString('base64url');

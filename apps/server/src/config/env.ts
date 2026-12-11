@@ -89,8 +89,41 @@ const EnvSchema = LlmEnvSchema.extend({
   DEVICE_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   /** Agents older than this are refused (ARCHITECTURE section 13, point 8). */
   AGENT_MIN_VERSION: SemverSchema.default('0.0.0'),
-  /** Set to true only behind a trusted reverse proxy / tunnel (Phase 11). */
+  /**
+   * Fastify's trustProxy (X-Forwarded-For, X-Forwarded-Host). Leave false behind Cloudflare
+   * Tunnel: use CLIENT_IP_HEADER there instead (Phase 11).
+   */
   TRUST_PROXY: booleanFlag.default(false),
+  /**
+   * Header that carries the real client IP, set by the tunnel in front of the server and never
+   * by the client (Cloudflare: `cf-connecting-ip`). Rate limits use it. Only safe when every
+   * request reaches the server through that tunnel (production publishes the port on 127.0.0.1).
+   */
+  CLIENT_IP_HEADER: optional(
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9-]+$/, 'must be a header name such as cf-connecting-ip'),
+  ),
+  /**
+   * The public address everyone uses (production: https://work.<client-domain>). Filled into the
+   * agent install scripts. Scheme, host and optional port only; a trailing slash is dropped.
+   */
+  APP_BASE_URL: optional(
+    z
+      .string()
+      .trim()
+      .regex(
+        /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\/?$/,
+        'must be like https://work.example.com (no path)',
+      )
+      .transform((v) => v.replace(/\/$/, '')),
+  ),
+  /** Production: the built web app (apps/web/dist) the server serves. Unset in development. */
+  WEB_DIST_DIR: optional(z.string().trim().min(1)),
+  /** Folder with the agent installers and downloads.json (deploy/downloads, Phase 11). */
+  DOWNLOADS_DIR: optional(z.string().trim().min(1)),
   /** Web Push (PRD O-14). Push is on only when all three are set (pnpm env:setup makes the
    *  keys; the subject is `mailto:<owner email>`). */
   VAPID_PUBLIC_KEY: optional(base64url(65)),
@@ -118,6 +151,11 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   if (env.NODE_ENV === 'production' && env.WORKDAY_TEST_SCALE !== 1) {
     throw new Error(
       'Invalid environment configuration (check .env): WORKDAY_TEST_SCALE must be 1 in production',
+    );
+  }
+  if (env.NODE_ENV === 'production' && env.APP_BASE_URL?.startsWith('http://')) {
+    throw new Error(
+      'Invalid environment configuration (check .env): APP_BASE_URL must be https in production',
     );
   }
   return env;

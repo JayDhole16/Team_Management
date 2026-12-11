@@ -36,6 +36,12 @@ export function MorePage() {
         </Link>
       ))}
       <Link
+        to="/downloads"
+        className="flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm"
+      >
+        Desktop agent downloads
+      </Link>
+      <Link
         to="/status"
         className="flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm"
       >

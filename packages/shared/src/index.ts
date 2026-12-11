@@ -8,6 +8,7 @@ export * from './schemas/common';
 export * from './schemas/completion';
 export * from './schemas/consent';
 export * from './schemas/departments';
+export * from './schemas/downloads';
 export * from './schemas/employees';
 export * from './schemas/face';
 export * from './schemas/field';

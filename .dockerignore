@@ -1,0 +1,24 @@
+# Keep the image build context small and free of secrets (Phase 11).
+**/node_modules
+**/dist
+**/release
+**/coverage
+**/test-results
+**/playwright-report
+**/public/models
+**/src/renderer/public/models
+apps/server/src/generated
+.git
+.github
+.claude
+.vscode
+.env
+.env.*
+!.env.example
+deploy/.env
+deploy/downloads
+backups
+pgdata
+llm-eval-results
+spike
+*.log

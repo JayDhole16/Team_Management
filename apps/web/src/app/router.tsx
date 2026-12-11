@@ -39,6 +39,7 @@ import { ProjectDetailPage } from '../pages/owner/projects/ProjectDetailPage';
 import { ProjectsPage } from '../pages/owner/projects/ProjectsPage';
 import { TasksPage } from '../pages/owner/TasksPage';
 import { UpdatesPage } from '../pages/owner/UpdatesPage';
+import { DownloadsPage } from '../pages/public/DownloadsPage';
 import { ForgotPasswordPage } from '../pages/public/ForgotPasswordPage';
 import { LoginPage } from '../pages/public/LoginPage';
 import { RegisterPage } from '../pages/register/RegisterPage';
@@ -53,6 +54,8 @@ function RootRedirect() {
 export const router = createBrowserRouter([
   { path: '/', element: <RootRedirect /> },
   { path: '/status', element: <HealthPage /> },
+  // Public for everyone, signed in or not (agent installers, Phase 11).
+  { path: '/downloads', element: <DownloadsPage /> },
   {
     element: <RequireAccess role="public-only" />,
     children: [

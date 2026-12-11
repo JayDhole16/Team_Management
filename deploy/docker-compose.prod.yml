@@ -1,0 +1,78 @@
+# Leaders Key production stack on the server PC (Phase 11, docs/DEPLOYMENT.md).
+# Run from the deploy folder through the scripts (install.ps1, update.ps1), or by hand:
+#   docker compose -f docker-compose.prod.yml up -d
+#   docker compose -f docker-compose.prod.yml --profile tunnel up -d   (with the Cloudflare tunnel)
+# Ollama runs on the PC itself (not in Docker) so it can use the GPU directly.
+name: leaderskey
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '5'
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    # Values come from deploy/.env (Compose reads it for ${...}); no other secret reaches this container.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-workforce}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-workforce}
+      TZ: UTC
+    # No ports: only the server (inside Docker) can reach the database.
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  server:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: leaderskey-server:latest
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Fixed inside the container, whatever .env says.
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: '4000'
+      WEB_DIST_DIR: /app/apps/web/dist
+      DOWNLOADS_DIR: /app/downloads
+    depends_on:
+      db:
+        condition: service_healthy
+    # Only this PC can open it (checks, backups). Everyone else comes through the tunnel.
+    ports:
+      - '127.0.0.1:${HTTP_PORT:-8080}:4000'
+    # Docker Desktop (Windows, Mac) knows host.docker.internal already; this line adds it on Linux.
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    volumes:
+      # The agent installers (pnpm installers:collect). Read-only for the server.
+      - ./downloads:/app/downloads:ro
+    logging: *logging
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: ['tunnel']
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    # Only the tunnel token; no other secret reaches this container.
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    # The tunnel's public hostname points at http://server:4000 (set in the Cloudflare dashboard).
+    depends_on:
+      - server
+    logging: *logging
+
+volumes:
+  pgdata:

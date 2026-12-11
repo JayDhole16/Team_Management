@@ -1,5 +1,6 @@
 import { ClaimBodySchema, RegisterCompleteBodySchema } from '@lk/shared';
 import type { FastifyInstance } from 'fastify';
+import { clientIp } from '../lib/client-ip';
 import { AppError } from '../lib/errors';
 import { assertCodeAttemptAllowed, failCodeAttempt } from '../services/code-attempts';
 import type { ServiceContext } from '../services/context';
@@ -17,15 +18,16 @@ export function registerRegisterRoutes(app: FastifyInstance, ctx: ServiceContext
       errorHandler: async (error: unknown, request) => {
         const status = (error as { statusCode?: number }).statusCode ?? 500;
         if (error instanceof AppError || status >= 500) throw error;
-        assertCodeAttemptAllowed(ctx, 'claim', request.ip);
-        await failCodeAttempt(ctx, 'claim', request.ip);
+        const ip = clientIp(request, ctx.env.CLIENT_IP_HEADER);
+        assertCodeAttemptAllowed(ctx, 'claim', ip);
+        await failCodeAttempt(ctx, 'claim', ip);
       },
     },
     async (request) => {
       // A malformed body is treated like a wrong code: same error, counts as a failure.
       const parsed = ClaimBodySchema.safeParse(request.body);
       const code = parsed.success ? parsed.data.code : '';
-      return { data: await claim(ctx, { code, ip: request.ip }) };
+      return { data: await claim(ctx, { code, ip: clientIp(request, ctx.env.CLIENT_IP_HEADER) }) };
     },
   );
 
@@ -35,6 +37,8 @@ export function registerRegisterRoutes(app: FastifyInstance, ctx: ServiceContext
 
   app.post('/api/v1/register/complete', pub, async (request, reply) => {
     const body = RegisterCompleteBodySchema.parse(request.body);
-    return reply.code(201).send({ data: await complete(ctx, body, request.ip) });
+    return reply
+      .code(201)
+      .send({ data: await complete(ctx, body, clientIp(request, ctx.env.CLIENT_IP_HEADER)) });
   });
 }

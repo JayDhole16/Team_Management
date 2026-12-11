@@ -21,7 +21,7 @@ Update this at the end of every phase (the `/phase` command does it).
 | 15 | Work types: field workers and freelancers | done | 2026-12-10 | The owner sets each employee's work type: Office (as before), Field (website on the phone, hours from Start day without the agent, no idle checks or blocking, location only at Start day, "Check in here" and End day; owner-only Field visits page with straight-line km per day) or Freelancer (desktop agent, never restricted, "Working on" gives hours per task, owner-only task prices). Consent v6. See "Phase 15" below. |
 | 16 | Breaks, holidays, paid leave, working-hours alerts | done | 2026-12-10 (follow-up 2026-12-11) | Follow-up: quit, sign-out and a silent agent count as breaks; a holiday removes paid leave on its day; End day pauses the 9-hour clock. Office and Field workers pick Lunch (30 min, once) or Tea (15 min, twice) within 1 hour a day (web and agent); when none fits, "Your breaks for today are over": End day or ask the owner for an extra break (minutes typed; owner approves or rejects). Reminder when the break time is up, BREAK_OVERRUN 5 min later, "8 hours done", DAY_SHORT, DAY_OVER_9H (WORKDAY alerts with beep, toast, push). Owner Holidays page and Paid leave per employee; no rules on Sundays, holidays, paid leave or for freelancers. See "Phase 16" below. |
 | 17 | Salary slips and freelancer statements | done | 2026-12-11 | Owner sets each Office or Field worker's monthly salary, and each field worker's own rate per km with it. Slips are made as drafts on the 10th (owner only) and published to employees on the 12th, then locked. Pay = salary for Mon-Sat working days minus holidays, paid leave in full, the other days by the share of 8 h a day worked (capped), plus km x rate for field workers. Freelancers get a statement of tasks completed in the month. Bonus and deduction lines, unlock to correct, PDF download (pdf-lib). Owner Salary page and slip page, a Salary card on the Employee page, employee My salary. See "Phase 17" below. |
-| 11 | Packaging and deployment | todo | | |
+| 11 | Packaging and deployment | done (on-site and device checks pending) | 2026-12-11 | Production Docker image (API + web app on one port) and `deploy/` (compose with PostgreSQL and a cloudflared container, `.env.production.example`, install/update/backup/restore scripts for Windows, `.sh` for Linux), docs/DEPLOYMENT.md with the server-PC checklist, public `/downloads` page with one-line install scripts (Mac ad-hoc signing, Windows per-user), agent installers 1.0.0 (`dist:win`, `dist:mac`, `installers:collect`), real client IP behind the tunnel (`CLIENT_IP_HEADER`). Dry run on this laptop passed. See "Phase 11" below. |
 | 12 | Hardening and handover | todo | | |
 
 ## Phase 0 — Bootstrap monorepo (done 2026-10-18)
@@ -985,6 +985,95 @@ Client change request of 2026-12-09; the user's answers of 2026-12-10 are under 
 - The plan had out-of-scope Completion filters answer 404; after the review they match nothing instead (they only ever narrowed the scope, and a 404 broke stale links).
 - "Tasks they created" (BUILD_PLAN) became "their direct tasks"; tasks they wrote in a project follow the project (the user's answer after the security review).
 
+## Phase 11 — Packaging and deployment (done 2026-12-11)
+The user's answers (2026-12-11): the GPU PC runs Windows with Docker Desktop (PRD Q17 confirmed); cloudflared runs as a container; the image is built on the client PC from the source.
+
+**Built**
+- Production image (`Dockerfile`, multi-stage, `node:22-bookworm-slim`):
+  - the web app is built with Vite; the server runs from TypeScript through tsx (the shared package has no build step);
+  - the agent and Electron are not in the image; it runs as the `node` user.
+  - Start (`deploy/docker/entrypoint.sh`): `prisma migrate deploy`, the idempotent seed (defaults and the first owner), then the server. A health check is built in.
+  - `.dockerignore` keeps secrets and build output out.
+- Server:
+  - `WEB_DIST_DIR` makes it serve the built web app from the same origin (`routes/web-static.ts`): a small handler instead of a plugin, so no new dependency, and it declares `config.auth` like every route. It resolves files only inside the folder, `/assets` are immutable, everything else is revalidated with Last-Modified, app pages get `index.html`, unknown `/api` paths keep the JSON 404.
+  - Every response now has `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY` (full CSP/HSTS left for Phase 12).
+  - Public downloads (`routes/downloads.ts`, `services/downloads.service.ts`):
+    - `GET /api/v1/downloads` lists `downloads.json` from `DOWNLOADS_DIR`, checked with the shared `DownloadsManifestSchema`; `GET /downloads/files/:name` streams only listed files whose size matches (and `:name.sha256`);
+    - `GET /install-mac.sh` and `/install-win.ps1` are templates filled with `APP_BASE_URL`, 404 until it is set.
+  - `APP_BASE_URL` is now parsed: scheme, host and port only; https in production.
+  - `CLIENT_IP_HEADER` (production: `cf-connecting-ip`): `lib/client-ip.ts` gives the real client address to login, agent login, claim, register, password reset and re-scan (the 8 former `request.ip` uses). Behind the tunnel every request comes from cloudflared, so the per-IP limits would otherwise act for the whole office. `TRUST_PROXY` stays false: X-Forwarded-For can carry client-supplied values.
+  - `db:deploy` script (`prisma migrate deploy`).
+- Install scripts (served by the server, ASCII, LF):
+  - Mac: `curl -fsSL https://<host>/install-mac.sh | bash`. It picks arm64 or x64, downloads the zip with curl, checks the SHA-256, closes a running agent, copies to /Applications (sudo only if needed), removes quarantine, signs ad-hoc and opens the app.
+  - Windows: `irm https://<host>/install-win.ps1 | iex`. It downloads with PowerShell (no SmartScreen), checks the SHA-256 and runs the installer `/S --force-run` (per-user, closes a running agent, starts the new one).
+- Agent:
+  - version 1.0.0;
+  - `electron-builder.yml`:
+    - mac dmg + zip for arm64 and x64, `identity: '-'` (ad-hoc), hardened runtime off (only needed for notarization);
+    - win one-click per-user NSIS;
+    - `artifactName` `Leaders-Key-Agent-<version>-<mac|win>-<arch>.<ext>` (the shared file-name pattern).
+  - `dist:mac` and `dist:win` refuse a non-https `AGENT_SERVER_URL` (`check-pack-env.mjs --release`). `package` (unpacked test build) is unchanged.
+  - `pnpm installers:collect` (`scripts/collect-installers.mjs`) copies this version's installers to `deploy/downloads`, writes or merges `downloads.json` (size, SHA-256) and removes older files of the same platform, processor and kind.
+- Web:
+  - public `/downloads` page (no login, phone-friendly): the one-line commands with Copy, the files with size and SHA-256, SmartScreen and Gatekeeper fallbacks, "not published yet".
+  - Linked from:
+    - the registration success step (company MacBook: "already installed by the owner"; field workers: unchanged);
+    - Profile (not for field workers);
+    - the owner's menu and More.
+- `deploy/`:
+  - `docker-compose.prod.yml` (project `leaderskey`):
+    - `db`: PostgreSQL 16, no published port;
+    - `server`: `127.0.0.1:${HTTP_PORT:-8080}`, `host.docker.internal` for Ollama, `downloads` mounted read-only;
+    - `cloudflared` 2026.12.0: profile `tunnel`, only `TUNNEL_TOKEN` passed;
+    - db and cloudflared get only their own variables; log rotation.
+  - `.env.production.example`. `scripts/setup-env.mjs` gained `--example`, `--out` and `--db-host`, and runs inside the image so the PC needs no Node.
+  - Windows: `install.ps1`, `update.ps1`, `backup.ps1`, `restore.ps1` (`-Test` restores into a scratch database), shared `lib.ps1`.
+    - install: builds, generates the secrets, asks for the address, the owner email and the tunnel token, starts, waits for health;
+    - `-TasksOnly` as administrator: nightly backup task at 02:00 (runs later if missed) and firewall blocks on 11434 and 5432;
+    - update: backup, build, add new settings, restart.
+  - Linux/macOS: `install.sh`, `update.sh`, `restore.sh`, `scripts/backup.sh`.
+  - `deploy/downloads/` (installers gitignored).
+- Docs:
+  - docs/DEPLOYMENT.md: checklist; Ollama; Cloudflare; install and after install; settings; installers and macOS permissions; updating; backups and moving PCs; commands; troubleshooting; Linux; Tailscale; dry run.
+  - ARCHITECTURE section 11 updated; README section and commands.
+- Housekeeping:
+  - every `pnpm db:migrate` wrote a new empty migration because PostgreSQL stores `IN (...)` as `= ANY (ARRAY[...])`. `schema.prisma` now uses the stored form; `prisma migrate diff` against the dev database is empty.
+  - The two such migrations already applied to the dev database (`20261211070152_team_ops`, `20261211160839_t`) are committed as they are (they drop and re-create the same index).
+
+**Tests**
+- `routes/downloads.test.ts` (7): manifest list without login, empty or invalid manifest, streamed attachment, checksum line, nothing unlisted and no path outside the folder, size mismatch 404, install scripts filled in (LF, no placeholder) and 404 without `APP_BASE_URL`.
+- `routes/web-static.test.ts` (6): index.html for app pages, caching and 304, JSON 404s kept, traversal attempts (encoded `..`, backslash, NUL, bad encoding), off without `WEB_DIST_DIR`, API untouched.
+- `lib/client-ip.test.ts` (3), `config/env.test.ts` (4 new: optional, normalised, refused values, https in production).
+
+**Dry run on this laptop (2026-12-11, Docker Desktop + native Ollama, the client's setup)**
+- `docker compose build` of the image; `deploy\.env` made by `Invoke-SetupEnv` (no BOM, `db` host, 8 secrets generated); `up -d`; healthy.
+  - On the empty database: 26 migrations, seed (job roles, departments, restricted-mode lists, owner).
+- Quick tunnel `https://<random>.trycloudflare.com` to port 8080:
+  - owner login 200 with a Secure HttpOnly refresh cookie;
+  - `/ai/health` ok, qwen3.5:4b, 100% GPU through `host.docker.internal`;
+  - `/employees` 200; Socket.IO handshake 200 with the tunnel's Origin (cloudflared keeps the public Host header).
+- Rate limit per client: 5 wrong codes through the tunnel gave 400, the 6th 429; a request from the PC itself (no Cloudflare header) still got 400.
+- Network: 11434 and 8080 not reachable on the LAN address; the Leaders Key database publishes no port. Port 5432 on this laptop is open, but from another project's container (`ajaia_assessment-db-1`, 0.0.0.0:5432) and a native PostgreSQL, not from Leaders Key.
+- `backup.ps1` (dump checked with `pg_restore --list`) and `restore.ps1 -Test` (restored copy: 1 user) passed; `update.ps1` ran end to end (backup, cached build, settings, restart, health).
+- `dist:win` built `Leaders-Key-Agent-1.0.0-win-x64.exe` (114 MB) for the tunnel address; `installers:collect`; downloaded through the tunnel with a matching SHA-256; both install scripts carry the address. All `.ps1` parse (and are ASCII), all `.sh` pass `bash -n`.
+- Not done by me:
+  - installing or running the packaged agent (this laptop's daily account; own-laptop blocking is On, CLAUDE.md rule 6);
+  - the Mac build (needs the MacBook);
+  - a look at `/downloads` in a browser (the Chrome extension was not connected).
+- Afterwards the stack was stopped (`down`, volume kept) and the quick tunnel closed. The dry-run installer was removed from `deploy/downloads` (it pointed at that tunnel). `deploy\.env` stays on this laptop (gitignored) for the next dry run.
+
+**Deviations from the plan**
+- The seed runs at every container start (it is idempotent), so install and update need no separate seed step.
+- `docker compose run` has no `--mount`, so the env generator mounts the deploy folder with `-v`.
+- PowerShell helpers live in `deploy/lib.ps1`.
+- Backups are dumped inside the database container and copied out, because PowerShell 5.1 damages binary output piped through `>`.
+
+**Known limits**
+- The packaged agent's server address is fixed at build time, so installers are built after the domain is known and rebuilt if it changes.
+- Ad-hoc signatures change with every Mac build: macOS may ask for the camera again after an agent update (optional free self-signed certificate, DEPLOYMENT.md section 7).
+- Docker Desktop and Ollama start only after a Windows sign-in: the PC needs automatic sign-in of a dedicated account (checklist).
+- The server logs every request at info level (as in development), including the 30 s health checks; logs are rotated (5 x 10 MB).
+
 ## Phase 17 — Salary slips and freelancer statements (done 2026-12-11)
 Client change request of 2026-12-09; the user's answers of 2026-12-11 are under Decisions.
 
@@ -1689,4 +1778,12 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - [x] Phase 12 note: a page reload during a token refresh signed the user out and raised a SECURITY alert. Fixed 2026-12-10 with a 30 s grace for the just-replaced token (see "Change 2026-12-10").
 - [ ] [SETUP] after pulling the 2026-12-10 change: restart `pnpm dev`; on another machine `pnpm db:migrate` (adds the refresh-token family).
 - [ ] Phase 11 / on-site: on the client's 4 GB RTX 3050, pull qwen3.5:4b, run the eval and check `ollama ps` says 100% GPU. If not, try `ollama pull qwen3.5:2b` (or `OLLAMA_NUM_CTX=3072`) and re-run. Record the final model (PRD Q21).
-- [ ] Phase 11: behind Cloudflare Tunnel, set `TRUST_PROXY=true` and use the real client IP (CF-Connecting-IP); otherwise every request looks like one IP and the per-IP limits act globally.
+- [x] Phase 11: behind Cloudflare Tunnel, set `TRUST_PROXY=true` and use the real client IP (CF-Connecting-IP); otherwise every request looks like one IP and the per-IP limits act globally. (Done 2026-12-11 differently: `CLIENT_IP_HEADER=cf-connecting-ip` in `deploy/.env.production.example`; `TRUST_PROXY` stays false. Checked in the dry run.)
+- [ ] Phase 11 [SETUP]: after pulling, restart `pnpm dev`. Nothing to migrate (the schema change only stops empty migrations; `pnpm db:migrate` should now say the database is in sync).
+- [ ] Phase 11 [DECISION]: PRD Q17 says the GPU PC is on during office hours only. It must run day and night: field workers and late workers, the 00:05 "day ended short" check, the salary steps at 00:00 on the 10th and 12th; while it is off agents only queue and nobody can log in. Tell the client (DEPLOYMENT.md section 2).
+- [ ] Phase 11 [TEST] dry run with your devices (DEPLOYMENT.md section 14): `docker compose -f deploy\docker-compose.prod.yml up -d`, `cloudflared tunnel --url http://localhost:8080`, put the https address in `deploy\.env` as `APP_BASE_URL` and `up -d` again. Log in as the owner (OWNER_PASSWORD in `deploy\.env`) from the MacBook and your phone; open `/downloads` on both and check the page.
+- [ ] Phase 11 [TEST] Windows installer on your Windows **test account** (never the daily one): `$env:AGENT_SERVER_URL='https://<tunnel>'; pnpm --filter agent dist:win`, `pnpm installers:collect`, then on the test account run `irm https://<tunnel>/install-win.ps1 | iex`. It must install without a SmartScreen warning, start, sign in as a test employee and appear on Live status. Also download the .exe in a browser once and note the SmartScreen steps (More info, Run anyway).
+- [ ] Phase 11 [TEST] Mac on the MacBook: `AGENT_SERVER_URL=https://<tunnel> pnpm --filter agent dist:mac`, `pnpm installers:collect`, copy `deploy/downloads` (with the Windows files) back to the laptop, then on the Mac `curl -fsSL https://<tunnel>/install-mac.sh | bash`. Check `xattr -l "/Applications/Leaders Key Agent.app"` shows no `com.apple.quarantine`, it opens without a Gatekeeper warning, the camera prompt appears ("Test the camera"), it signs in, and it opens at login after a restart. If blocked, use the fallbacks in DEPLOYMENT.md section 7 and tell me.
+- [ ] Phase 11 [DECISION] (optional): a free self-signed code-signing certificate on the MacBook so camera permission survives agent updates (DEPLOYMENT.md section 7).
+- [ ] Phase 11 [SETUP] on-site at the client's PC, in DEPLOYMENT.md order: checklist (sleep off, BIOS power-on, auto sign-in, active hours, UPS), Docker Desktop, Ollama (`ollama ps` 100% GPU, eval), Cloudflare domain and tunnel, `deploy\install.ps1`, `install.ps1 -TasksOnly` as administrator, change the owner password, save `deploy\.env` safely, restore test, uptime monitor, installers for the real address, log in from an employee's home internet.
+- [ ] Phase 11 note for you: port 5432 on this laptop is open to your network from another project (`ajaia_assessment-db-1` publishes 0.0.0.0:5432, plus a native PostgreSQL). Not Leaders Key; close it if you did not mean to.

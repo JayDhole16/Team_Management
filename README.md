@@ -41,6 +41,10 @@ The agent (apps/agent, Electron) tracks the work session from the tray. With `pn
 - **A test build** for another computer (Git Bash or macOS Terminal): `AGENT_SERVER_URL=http://<this laptop's LAN IP>:4000 AGENT_ALLOW_HTTP=1 pnpm --filter agent package`, then run the app in `apps/agent/release/` (`win-unpacked/Leaders Key Agent.exe`, or `mac*/Leaders Key Agent.app` built on the Mac). It refuses to build without `AGENT_SERVER_URL`. A packaged build talks https only unless built with `AGENT_ALLOW_HTTP=1`, and even then plain http works only for localhost and private LAN addresses. Only a packaged build registers itself to open at login (remove it again under Windows Settings > Apps > Startup, or macOS System Settings > General > Login Items). The packaged app has its Electron fuses set: it cannot be run as plain Node or with a debugger attached.
 - The agent's data folder: `%APPDATA%\Leaders Key Agent` (Windows) or `~/Library/Application Support/Leaders Key Agent` (macOS). Deleting it resets the agent (consent and sign-in again).
 
+## Production and installers (Phase 11)
+
+Installing on the client's server PC (Docker, Ollama, Cloudflare Tunnel, backups, updates) and building the agent installers: **docs/DEPLOYMENT.md**. The `deploy/` folder has the production compose file, `.env.production.example` and the install, update, backup and restore scripts. Production serves the web app, the API and the installers (`/downloads`) from one port.
+
 ## Face scan and idle checks (Phase 9)
 
 The face library is `@vladmandic/human` (chosen in the spike, docs/FACE_SPIKE.md), shared by the website and the agent through `packages/face`. Its model files (about 9 MB) are copied from the package by `pnpm --filter web models` / `pnpm --filter agent models` (run by `dev` and `build`); they are not in git.
@@ -202,6 +206,8 @@ curl -s -X POST $API/alerts/ack-all -H "authorization: Bearer $OWNER" -H 'conten
 | `pnpm dev` | Server (auto-restarts on change) and web app together |
 | `pnpm agent:dev` | Desktop agent (Electron) against the local API; needs `pnpm dev` running |
 | `pnpm --filter agent package` | Unpacked agent test build in `apps/agent/release/` (needs `AGENT_SERVER_URL`) |
+| `pnpm --filter agent dist:win` / `dist:mac` | Agent installers (.exe / .dmg + .zip) for the public https `AGENT_SERVER_URL` (Mac ones on a Mac) |
+| `pnpm installers:collect` | Copies the built installers to `deploy/downloads` and writes `downloads.json` |
 | `pnpm typecheck` / `pnpm lint` / `pnpm test` | Checks. Run all three before calling a task done |
 | `pnpm test:e2e` | Playwright end-to-end tests (needs the Docker db and the Chromium download) |
 | `pnpm --filter server test` | Tests for one package |
@@ -218,7 +224,9 @@ apps/web        React + Vite + Tailwind (owner and employee dashboards)
 apps/agent      Electron desktop agent (main, preload, renderer, sync, os, idle)
 packages/shared Zod schemas and types shared by all apps
 packages/face   Face scan for the website and the agent (browser code)
-scripts/        Ops scripts
+scripts/        Ops scripts (env setup, backup.sh, installers:collect, LLM eval, unblock)
+deploy/         Production: compose file, settings template, install/update/backup scripts
+Dockerfile      Production server image (API + built web app)
 ```
 
 ## Ports
@@ -229,6 +237,7 @@ scripts/        Ops scripts
 | 5173 | Web app (Vite dev server; proxies `/api` and `/socket.io` to 4000) |
 | 5180 | Agent window dev server (`pnpm agent:dev` only) |
 | 4100 / 4101 / 5174 | API / fake Ollama / web started by `pnpm test:e2e` only |
+| 8080 | Production dry run (`deploy/`, 127.0.0.1 only) |
 | 5434 | PostgreSQL in Docker (bound to 127.0.0.1 only). Change `DB_PORT` and the port in `DATABASE_URL` in `.env` if it is taken |
 
 ## Troubleshooting

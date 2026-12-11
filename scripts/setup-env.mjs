@@ -2,14 +2,22 @@
 // Never prints secret values, only the names of the keys it generated.
 // Usage: pnpm env:setup                 (refuses to overwrite an existing .env)
 //        pnpm env:setup --add-missing   (appends keys that are in .env.example but not in .env)
+// Production (Phase 11, deploy/install.ps1 runs it inside the server image):
+//        node scripts/setup-env.mjs --example <file> --out <file> --db-host db
+//        (--db-host: DATABASE_URL points at that host and port 5432, the compose network)
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const examplePath = join(root, '.env.example');
-const envPath = join(root, '.env');
+function option(name) {
+  const i = process.argv.indexOf(name);
+  return i > -1 && process.argv[i + 1] ? process.argv[i + 1] : undefined;
+}
+const examplePath = resolve(option('--example') ?? join(root, '.env.example'));
+const envPath = resolve(option('--out') ?? join(root, '.env'));
+const dbHost = option('--db-host');
 const addMissing = process.argv.includes('--add-missing');
 
 // FACE_ENCRYPTION_KEY must be exactly 32 bytes (64 hex chars) for AES-256-GCM.
@@ -119,11 +127,12 @@ const output = lines.map((line) => {
   const user = values.get('POSTGRES_USER');
   const password = values.get('POSTGRES_PASSWORD');
   const db = values.get('POSTGRES_DB');
-  const port = values.get('DB_PORT') || '5432';
+  const port = dbHost ? '5432' : values.get('DB_PORT') || '5432';
   if (!user || !password || !db) return line;
-  return `DATABASE_URL=postgresql://${user}:${password}@localhost:${port}/${db}`;
+  return `DATABASE_URL=postgresql://${user}:${password}@${dbHost ?? 'localhost'}:${port}/${db}`;
 });
 
 writeFileSync(envPath, output.join('\n'), { mode: 0o600 });
-console.log(`Created .env. Generated random values for: ${generated.join(', ') || '(none)'}`);
-console.log('Open .env yourself to see OWNER_PASSWORD. Never share or commit .env.');
+const shown = option('--out') ?? '.env';
+console.log(`Created ${shown}. Generated random values for: ${generated.join(', ') || '(none)'}`);
+console.log(`Open ${shown} yourself to see OWNER_PASSWORD. Never share or commit it.`);

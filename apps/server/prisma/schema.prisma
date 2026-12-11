@@ -903,7 +903,9 @@ model BreakRequest {
   workBreak WorkBreak? @relation(fields: [breakId], references: [id], onDelete: SetNull)
 
   /// At most one open (waiting or approved, not used) request per user.
-  @@unique([userId], map: "break_requests_one_open_per_user", where: raw("status IN ('PENDING', 'APPROVED')"))
+  /// Written in the form PostgreSQL stores it (`IN (...)` becomes `= ANY (ARRAY[...])`), so
+  /// `prisma migrate dev` sees no difference and stops writing empty migrations.
+  @@unique([userId], map: "break_requests_one_open_per_user", where: raw("status = ANY (ARRAY['PENDING'::\"BreakRequestStatus\", 'APPROVED'::\"BreakRequestStatus\"])"))
   @@index([userId, day])
   @@index([status, day])
   @@map("break_requests")

@@ -192,10 +192,11 @@ Unknown `roleKey` -> null with `needsReview: true` set by the service.
                                                                               │   └──> Ollama + GPU (localhost only)   │
                                                                               └────────────────────────────────────────┘
 ```
-**On the GPU PC:** Ollama (native, uses the GPU), Docker Compose with the server (serves the built web app) and PostgreSQL, the `cloudflared` service, and a nightly backup job.
+**On the GPU PC:** Ollama (native, uses the GPU), Docker Compose (`deploy/docker-compose.prod.yml`) with the server (serves the built web app and `/downloads`), PostgreSQL and the `cloudflared` connector as a container (tunnel token in `deploy/.env`; decided 2026-12-11), and a nightly backup task. Built on the PC from the source by `deploy/install.ps1`; steps in docs/DEPLOYMENT.md.
 **No router port forwarding and no public IP needed.** The PC only makes an outbound connection, which also works behind the NAT that many ISPs use.
 **Ollama and PostgreSQL are never reachable from the network.** Only the server talks to them. Block ports 11434 and 5432 in the firewall.
-**How the server reaches Ollama:** if the PC runs Windows or macOS with Docker Desktop, use `http://host.docker.internal:11434`. On Linux, either run the server natively next to Ollama or add `host.docker.internal` via `extra_hosts: host-gateway`. Ask which OS the PC runs before choosing (PRD question 17).
+**How the server reaches Ollama:** the PC runs Windows with Docker Desktop (PRD Q17, confirmed 2026-12-11): `http://host.docker.internal:11434`, with Ollama on its default 127.0.0.1 address. On Linux the compose file maps `host.docker.internal` via `extra_hosts: host-gateway` and Ollama listens on the docker bridge.
+**Client IP behind the tunnel:** every request arrives from the local cloudflared, so rate limits read the real address from `CF-Connecting-IP` (`CLIENT_IP_HEADER`), which Cloudflare sets and a client cannot. `TRUST_PROXY` stays false (X-Forwarded-For can carry client-supplied values). The server port is published on 127.0.0.1 only.
 **HTTPS is mandatory** (browser camera access needs a secure origin). One address for everyone, including people in the office.
 
 | Option | Cost (checked Oct 2026) | What employees install | Notes |

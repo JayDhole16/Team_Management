@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { listJobRoles } from '../../api/jobRoles';
 import { useUser } from '../../auth/AuthProvider';
 import { Card, Notice, PageHeader } from '../../components/ui';
@@ -34,8 +35,21 @@ export function ProfilePage() {
       <FaceRescanCard />
       <Notice>
         To change your password, ask the owner for a reset code and use &ldquo;Forgot
-        password&rdquo; on the login page. The desktop agent download comes in a later update.
+        password&rdquo; on the login page.
       </Notice>
+      {user.workType !== 'FIELD' && (
+        <Card>
+          <p className="text-sm text-gray-700">
+            Need the desktop agent on another computer, or a newer version?
+          </p>
+          <Link
+            className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-blue-800 underline"
+            to="/downloads"
+          >
+            Download the desktop agent
+          </Link>
+        </Card>
+      )}
       <div className="md:hidden">
         <LogoutButton warning={employeeLogoutWarning} />
       </div>

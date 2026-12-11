@@ -6,6 +6,11 @@ release/
 .env
 .env.*
 !.env.example
+!.env.production.example
+# Phase 11: agent installers copied for the server (built, never committed) and dry-run backups.
+deploy/downloads/*
+!deploy/downloads/README.md
+backups/
 *.log
 .DS_Store
 coverage/

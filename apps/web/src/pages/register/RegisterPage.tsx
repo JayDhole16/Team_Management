@@ -365,12 +365,25 @@ function DoneStep({ state }: { state: WizardState }) {
           day.
         </p>
       ) : (
-        <p className="text-sm text-gray-700">
-          Next, install the Leaders Key desktop agent on {device}. Download links will appear here
-          when the agent is ready; the owner will share it with you until then.
-          {state.registeredWorkType === 'FREELANCER' &&
-            ' As a freelancer, nothing is blocked on your computer.'}
-        </p>
+        <div className="space-y-2 text-sm text-gray-700">
+          {state.registeredDeviceMode === 'COMPANY_MACBOOK' ? (
+            <p>
+              The Leaders Key desktop agent is already on {device} (the owner installs it). If it is
+              missing, the download page has it.
+            </p>
+          ) : (
+            <p>Next, install the Leaders Key desktop agent on {device} and sign in to it.</p>
+          )}
+          {state.registeredWorkType === 'FREELANCER' && (
+            <p>As a freelancer, nothing is blocked on your computer.</p>
+          )}
+          <Link
+            to="/downloads"
+            className="flex min-h-11 items-center justify-center rounded-lg border border-gray-300 bg-white px-4 font-medium text-gray-900"
+          >
+            Download the desktop agent
+          </Link>
+        </div>
       )}
       <Link
         to="/login"

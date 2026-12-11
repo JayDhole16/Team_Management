@@ -6,6 +6,7 @@ import {
   RestrictionReportBodySchema,
 } from '@lk/shared';
 import type { FastifyInstance } from 'fastify';
+import { clientIp } from '../lib/client-ip';
 import { z } from 'zod';
 import { currentDevice, currentUser } from '../plugins/auth';
 import { agentLogin, agentLogout, getAgentConfig } from '../services/agent.service';
@@ -24,7 +25,9 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: ServiceContext) {
 
   app.post('/api/v1/agent/login', { config: { auth: 'public' } }, async (request) => {
     const body = AgentLoginBodySchema.parse(request.body);
-    return { data: await agentLogin(ctx, { ...body, ip: request.ip }) };
+    return {
+      data: await agentLogin(ctx, { ...body, ip: clientIp(request, ctx.env.CLIENT_IP_HEADER) }),
+    };
   });
 
   app.get('/api/v1/agent/config', agent, async (request) => {

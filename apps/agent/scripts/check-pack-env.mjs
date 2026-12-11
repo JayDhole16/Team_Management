@@ -8,6 +8,14 @@ if (!url) {
   );
   process.exit(1);
 }
+// `--release` (dist:mac, dist:win): installers for employees always use the public https address.
+const release = process.argv.includes('--release');
+if (release && !url.startsWith('https://')) {
+  console.error(
+    'Installers for employees use the public https address, e.g. https://work.example.com',
+  );
+  process.exit(1);
+}
 if (url.startsWith('http:') && process.env.AGENT_ALLOW_HTTP !== '1') {
   console.error('A packaged agent uses https only. For a Wi-Fi test build add AGENT_ALLOW_HTTP=1.');
   process.exit(1);

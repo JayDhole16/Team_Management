@@ -1,7 +1,7 @@
 {
   "name": "agent",
   "productName": "Leaders Key Agent",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Leaders Key desktop agent (Electron): time tracking, heartbeats, tray timer.",
   "author": "Leaders Key",
@@ -12,6 +12,8 @@
     "build": "pnpm models && vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts && vite build --config vite.renderer.config.ts && node ../../scripts/check-no-fake-face.mjs dist/renderer",
     "start": "electron .",
     "package": "node scripts/check-pack-env.mjs && pnpm build && electron-builder --dir",
+    "dist:mac": "node scripts/check-pack-env.mjs --release && pnpm build && electron-builder --mac --arm64 --x64",
+    "dist:win": "node scripts/check-pack-env.mjs --release && pnpm build && electron-builder --win --x64",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.renderer.json",
     "test": "vitest run",
     "test:e2e": "pnpm build && playwright test",

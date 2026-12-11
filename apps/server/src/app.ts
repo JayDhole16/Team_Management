@@ -20,6 +20,7 @@ import { registerAuthRoutes } from './routes/auth';
 import { registerCodeRoutes } from './routes/codes';
 import { registerCompletionRoutes } from './routes/completion';
 import { registerDepartmentRoutes } from './routes/departments';
+import { registerDownloadRoutes } from './routes/downloads';
 import { registerEmployeeRoutes } from './routes/employees';
 import { registerFieldRoutes } from './routes/field';
 import { registerHealthRoutes } from './routes/health';
@@ -37,6 +38,7 @@ import { registerSessionRoutes } from './routes/sessions';
 import { registerTaskRoutes } from './routes/tasks';
 import { registerTeamRoutes } from './routes/team';
 import { registerUpdateRoutes } from './routes/updates';
+import { registerWebStaticRoutes } from './routes/web-static';
 import { registerWorkdayRoutes } from './routes/workday';
 import { recordSecurityAlert } from './services/alert.service';
 import { createLimiters, type Limiters, type ServiceContext } from './services/context';
@@ -127,6 +129,13 @@ export function buildApp(deps: AppDeps, options: { logger?: FastifyServerOptions
       .send({ error: { code: 'BAD_REQUEST', message: message ?? 'Bad request' } });
   });
 
+  // Basic browser protections on every response. A full CSP and HSTS come in Phase 12.
+  app.addHook('onSend', async (_request, reply) => {
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('referrer-policy', 'same-origin');
+    reply.header('x-frame-options', 'DENY');
+  });
+
   app.decorate('serviceContext', ctx);
 
   // Event listeners: alerts are stored and pushed, live status follows sessions/heartbeats.
@@ -172,6 +181,9 @@ export function buildApp(deps: AppDeps, options: { logger?: FastifyServerOptions
   registerWorkdayRoutes(app, ctx);
   registerHolidayRoutes(app, ctx);
   registerSalaryRoutes(app, ctx);
+  registerDownloadRoutes(app, ctx);
+  // Last: the catch-all for the built web app (production only).
+  if (deps.env.WEB_DIST_DIR !== undefined) registerWebStaticRoutes(app, deps.env.WEB_DIST_DIR);
 
   return app;
 }

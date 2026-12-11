@@ -1,4 +1,4 @@
-# Development database only. Production compose files come in Phase 11 (deploy/).
+# Development database only. Production: deploy/docker-compose.prod.yml (docs/DEPLOYMENT.md).
 services:
   db:
     image: postgres:16-alpine
