@@ -2,10 +2,18 @@ import type { AiHealth } from '@lk/shared';
 import { z } from 'zod';
 import type { LlmEnv } from '../config/env';
 import { systemClock, type Clock } from '../lib/clock';
-import { LlmError, type LlmChatRequest, type LlmChatResult, type LlmClient } from './types';
+import {
+  LlmError,
+  type LlmChatRequest,
+  type LlmChatResult,
+  type LlmClient,
+  type WarmUpResult,
+} from './types';
 
 export const OLLAMA_TEMPERATURE = 0.2;
 export const HEALTH_TIMEOUT_MS = 3000;
+/** A cold load from disk took up to 100 s on the dev laptop. */
+export const WARM_UP_TIMEOUT_MS = 300_000;
 
 const ChatResponseSchema = z.object({
   model: z.string().optional(),
@@ -46,13 +54,17 @@ export interface OllamaClientOptions {
 
 /** Ollama REST client (POST /api/chat, GET /api/tags, GET /api/ps). The model has no tools. */
 export function createOllamaClient(
-  env: Pick<LlmEnv, 'OLLAMA_BASE_URL' | 'OLLAMA_MODEL' | 'OLLAMA_NUM_CTX'>,
+  env: Pick<LlmEnv, 'OLLAMA_BASE_URL' | 'OLLAMA_MODEL' | 'OLLAMA_NUM_CTX'> &
+    Partial<Pick<LlmEnv, 'OLLAMA_KEEP_ALIVE'>>,
   options: OllamaClientOptions = {},
 ): LlmClient {
   const fetchImpl = options.fetchImpl ?? fetch;
   const clock = options.clock ?? systemClock;
   const base = env.OLLAMA_BASE_URL.replace(/\/+$/, '');
   const model = env.OLLAMA_MODEL;
+  // Ollama reads a bare number as seconds (-1 = keep it loaded) and a string as a duration.
+  const keepAlive = env.OLLAMA_KEEP_ALIVE ?? '-1';
+  const keep_alive = /^-?\d+$/.test(keepAlive) ? Number(keepAlive) : keepAlive;
   // Thinking is disabled. A model without a thinking mode may refuse the `think` field; then it
   // is left out from that point on.
   let sendThink = true;
@@ -86,6 +98,7 @@ export function createOllamaClient(
       messages: request.messages,
       stream: false,
       ...(withThink ? { think: false } : {}),
+      keep_alive,
       format: request.format,
       options: {
         temperature: OLLAMA_TEMPERATURE,
@@ -154,5 +167,34 @@ export function createOllamaClient(
     return { status: 'ok', model, gpuPercent, checkedAt };
   }
 
-  return { model, chat, health };
+  async function warmUp(): Promise<WarmUpResult> {
+    let ps: z.infer<typeof PsResponseSchema>;
+    try {
+      ps = PsResponseSchema.parse(await getJson('/api/ps'));
+    } catch {
+      return { status: 'down' };
+    }
+    const loaded = ps.models.some(
+      (m) => sameModel(m.name, model) || (m.model !== undefined && sameModel(m.model, model)),
+    );
+    if (loaded) return { status: 'ready' };
+    const started = clock().getTime();
+    try {
+      // An empty message list only loads the model (Ollama API), with our keep_alive.
+      const res = await fetchImpl(`${base}/api/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model, messages: [], keep_alive }),
+        signal: AbortSignal.timeout(WARM_UP_TIMEOUT_MS),
+      });
+      if (res.status === 404) return { status: 'model_missing' };
+      if (!res.ok) return { status: 'down' };
+      await res.body?.cancel();
+    } catch {
+      return { status: 'down' };
+    }
+    return { status: 'loaded', ms: clock().getTime() - started };
+  }
+
+  return { model, chat, health, warmUp };
 }

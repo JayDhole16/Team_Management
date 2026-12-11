@@ -28,6 +28,16 @@ export const LlmEnvSchema = z.object({
   OLLAMA_NUM_CTX: z.coerce.number().int().min(512).max(32768).default(4096),
   /** Budget for one pipeline call, the one retry included. */
   OLLAMA_TIMEOUT_MS: z.coerce.number().int().min(5000).max(600_000).default(120_000),
+  /**
+   * How long Ollama keeps the model in memory after a call: -1 = until Ollama stops, or a
+   * duration such as 30m or 8h. Ollama's own default (5m) meant a cold load of up to 100 s on the
+   * dev laptop, longer than the timeout, after every quiet spell.
+   */
+  OLLAMA_KEEP_ALIVE: z
+    .string()
+    .trim()
+    .regex(/^(-1|\d+[smh])$/, 'use -1 or a duration such as 30m or 8h')
+    .default('-1'),
   /** Language of owner-facing plain text (PRD Q8: English). */
   PLAIN_LANGUAGE: PlainLanguageSchema.default('english'),
 });

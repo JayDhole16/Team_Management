@@ -30,7 +30,16 @@ export interface LlmClient {
   chat(request: LlmChatRequest): Promise<LlmChatResult>;
   /** Never throws: reports `down` instead. */
   health(): Promise<AiHealth>;
+  /**
+   * Loads the model into memory when it is not loaded yet, so the owner's first request does not
+   * wait for a cold start. Never throws. Optional: test mocks and the eval script have none.
+   */
+  warmUp?(): Promise<WarmUpResult>;
 }
+
+/** `loaded`: this call loaded it (in `ms`); `ready`: it was already loaded; `down`: no Ollama. */
+export type WarmUpResult =
+  { status: 'loaded'; ms: number } | { status: 'ready' } | { status: 'down' | 'model_missing' };
 
 export type LlmErrorKind =
   /** Ollama cannot be reached (not running, wrong URL). */

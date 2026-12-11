@@ -1042,6 +1042,15 @@ Client change request of 2026-12-09; the user's answers of 2026-12-11 are under 
 - Hours worked on a paid-leave day also count toward hours worked, as the formula says (see Manual checks).
 - Location can still be faked; km now affects pay (km rules of 2026-12-10, no daily cap).
 
+## Change 2026-12-11: the AI model stays loaded ("Generate tasks" timed out)
+The user saw "The AI assistant took too long to answer" on New project.
+- **Cause.** Ollama unloads a model after 5 idle minutes. The next request waited for a cold load: Ollama's log showed `llama-server started in 100.00 seconds`, then the 120 s timeout ran out while the prompt was read. A warm model answers the same brief in about 4 to 6 s (measured with the real prompt: 1,270 prompt tokens in 1.1 s, about 50 tokens/s out).
+- **Fix.**
+  - Every chat request sends `keep_alive` (new `OLLAMA_KEEP_ALIVE`, default -1 = keep the model loaded until Ollama stops; a duration such as 8h also works).
+  - `LlmClient.warmUp()` loads the model with an empty chat when `/api/ps` does not list it.
+  - The `jobs/llm-warm.ts` job runs it at start-up and every 2 minutes, so an Ollama restart is covered too. It logs only when the state changes, never prompts.
+- Tests: the client sends `keep_alive` (number or duration) and warms up only when needed, never throwing; the job loads at start, checks every 2 minutes and logs only changes.
+
 ## Change 2026-12-11 (after Phase 17): each field worker's own rate per km
 The user asked for a field worker's pay to be their monthly salary plus their own travelling allowance per km, both entered by the owner.
 - Data: migration `20261212000000_field_km_rate` adds `salaries.km_rate_paise` (null for Office workers), copies the old company rate to every field worker who already had a salary, adds a check that amounts are not negative, and drops `pay_settings`.

@@ -52,7 +52,7 @@ async function chatError(impl: typeof fetch): Promise<LlmError> {
 }
 
 describe('ollama client chat', () => {
-  it('sends think:false, stream:false, the schema, temperature 0.2 and num_ctx', async () => {
+  it('sends think:false, stream:false, keep_alive, the schema, temperature 0.2 and num_ctx', async () => {
     const { impl, calls } = fakeFetch(() => chatOk('{"a":1}'));
     const client = createOllamaClient(env, { fetchImpl: impl, clock });
     await expect(client.chat(request)).resolves.toEqual({
@@ -66,9 +66,20 @@ describe('ollama client chat', () => {
       messages: request.messages,
       stream: false,
       think: false,
+      keep_alive: -1,
       format: { type: 'object' },
       options: { temperature: 0.2, num_ctx: 4096, num_predict: 500 },
     });
+  });
+
+  it('sends a duration keep_alive as a string', async () => {
+    const { impl, calls } = fakeFetch(() => chatOk('{}'));
+    const client = createOllamaClient(
+      { ...env, OLLAMA_KEEP_ALIVE: '8h' },
+      { fetchImpl: impl, clock },
+    );
+    await client.chat(request);
+    expect(calls[0]?.body).toMatchObject({ keep_alive: '8h' });
   });
 
   it('drops `think` for a model without a thinking mode, and remembers it', async () => {
@@ -182,6 +193,45 @@ describe('ollama client health', () => {
     const refused = (() => Promise.reject(new TypeError('fetch failed'))) as typeof fetch;
     const down = createOllamaClient(env, { fetchImpl: refused, clock });
     await expect(down.health()).resolves.toMatchObject({ status: 'down', gpuPercent: null });
+  });
+});
+
+describe('ollama client warm-up', () => {
+  const ps = (...names: string[]) =>
+    json({ models: names.map((name) => ({ name, model: name, size: 10, size_vram: 10 })) });
+
+  it('does nothing when the model is already loaded', async () => {
+    const { impl, calls } = fakeFetch(() => ps('qwen3.5:4b'));
+    const client = createOllamaClient(env, { fetchImpl: impl, clock });
+    await expect(client.warmUp?.()).resolves.toEqual({ status: 'ready' });
+    expect(calls.map((c) => c.url)).toEqual(['http://ollama.test:11434/api/ps']);
+  });
+
+  it('loads a model that is not in memory with an empty chat and keep_alive', async () => {
+    const { impl, calls } = fakeFetch(
+      () => ps('llama3.2:3b'),
+      () => json({ model: 'qwen3.5:4b', message: { role: 'assistant', content: '' }, done: true }),
+    );
+    const client = createOllamaClient(env, { fetchImpl: impl, clock });
+    await expect(client.warmUp?.()).resolves.toEqual({ status: 'loaded', ms: 0 });
+    expect(calls[1]?.url).toBe('http://ollama.test:11434/api/chat');
+    expect(calls[1]?.body).toEqual({ model: 'qwen3.5:4b', messages: [], keep_alive: -1 });
+  });
+
+  it('reports down and model_missing without throwing', async () => {
+    const refused = (async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    const down = createOllamaClient(env, { fetchImpl: refused, clock });
+    await expect(down.warmUp?.()).resolves.toEqual({ status: 'down' });
+    const missing = createOllamaClient(env, {
+      fetchImpl: fakeFetch(
+        () => ps(),
+        () => json({ error: 'model not found' }, 404),
+      ).impl,
+      clock,
+    });
+    await expect(missing.warmUp?.()).resolves.toEqual({ status: 'model_missing' });
   });
 });
 

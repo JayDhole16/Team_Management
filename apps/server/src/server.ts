@@ -2,6 +2,7 @@ import { buildApp } from './app';
 import { loadEnv } from './config/env';
 import { loggerOptions } from './config/logger';
 import { startExpireCodesJob } from './jobs/expire-codes';
+import { startLlmWarmJob } from './jobs/llm-warm';
 import { startLiveStatusJob } from './jobs/live-status';
 import { startSessionJobs } from './jobs/sessions';
 import { startWorkdayJob } from './jobs/workday';
@@ -39,6 +40,7 @@ const stopSessionJobs = startSessionJobs(app.serviceContext, app.log);
 const stopLiveStatusJob = startLiveStatusJob(app);
 const stopWorkdayJob = startWorkdayJob(app.serviceContext, app.log);
 const stopSalaryJob = startSalaryJob(app.serviceContext, app.log);
+const stopLlmWarmJob = startLlmWarmJob(app.serviceContext.llm, app.log);
 
 async function shutdown(signal: string) {
   app.log.info(`${signal} received, shutting down`);
@@ -47,6 +49,7 @@ async function shutdown(signal: string) {
   stopLiveStatusJob();
   stopWorkdayJob();
   stopSalaryJob();
+  stopLlmWarmJob();
   await app.close();
   // Let alert and push writes that are still running finish before the database goes.
   await app.serviceContext.background.drain();
