@@ -92,7 +92,6 @@ describe('RBAC on every route', () => {
         'PATCH /api/v1/allowlist/:id',
         'DELETE /api/v1/allowlist/:id',
         'GET /api/v1/blocked-attempts',
-        'GET /api/v1/field/visits',
         'PUT /api/v1/tasks/:id/price',
         // Phase 17: salaries are owner only (sub-admins never see them).
         'GET /api/v1/employees/:id/salary',
@@ -135,6 +134,8 @@ describe('RBAC on every route', () => {
         'GET /api/v1/team/alerts/open-count MANAGER',
         'PATCH /api/v1/team/alerts/:id/ack MANAGER',
         'POST /api/v1/team/alerts/ack-all MANAGER',
+        'GET /api/v1/team/field-workers MANAGER',
+        'GET /api/v1/field/visits OWNER+MANAGER',
         'GET /api/v1/push/config OWNER+MANAGER',
         'POST /api/v1/push/subscribe OWNER+MANAGER',
       ]),
@@ -181,16 +182,19 @@ describe('RBAC on every route', () => {
     expect(roles('GET', '/api/v1/completion')).toEqual(['OWNER+EMPLOYEE']);
   });
 
-  it('field workers and freelancers (Phase 15): coordinates and prices stay with the owner', () => {
+  it('field workers and freelancers (Phase 15): coordinates for the owner and sub-admins, prices for the owner', () => {
     const roles = (method: string, url: string) =>
       h.app.routeAuthTable
         .filter((r) => r.method === method && r.url === url)
         .map((r) => (r.auth === 'public' ? 'public' : [...r.auth].join('+')));
-    expect(roles('GET', '/api/v1/field/visits')).toEqual(['OWNER']);
+    // 2026-12-11: the sub-admin of the worker's department too (the service checks the scope).
+    expect(roles('GET', '/api/v1/field/visits')).toEqual(['OWNER+MANAGER']);
     expect(roles('PUT', '/api/v1/tasks/:id/price')).toEqual(['OWNER']);
     for (const [method, url] of [
       ['POST', '/api/v1/field/check-in'],
       ['GET', '/api/v1/field/today'],
+      ['POST', '/api/v1/field/track'],
+      ['GET', '/api/v1/me/field/travel'],
       ['GET', '/api/v1/me/consent'],
       ['POST', '/api/v1/me/consent'],
       ['GET', '/api/v1/me/working-on'],
@@ -203,6 +207,7 @@ describe('RBAC on every route', () => {
     // The agent picks "Working on"; check-ins are the website's only.
     expect(device('PUT', '/api/v1/me/working-on')).toBe(true);
     expect(device('POST', '/api/v1/field/check-in')).toBe(false);
+    expect(device('POST', '/api/v1/field/track')).toBe(false);
     // Phase 16: the agent asks for an extra break; only the owner answers, never with a device.
     expect(device('POST', '/api/v1/me/break-requests')).toBe(true);
     expect(device('DELETE', '/api/v1/me/break-requests/:id')).toBe(true);

@@ -11,16 +11,17 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { serverNow } from '../../api/clock';
 import { listEmployees } from '../../api/employees';
-import { getFieldVisits } from '../../api/field';
+import { getFieldVisits, getTeamFieldWorkers } from '../../api/field';
 import { MonthPicker, Stat } from '../../components/HoursViews';
 import { Card, EmptyState, ErrorBox, PageHeader, SelectField, Spinner } from '../../components/ui';
-import { pointMapUrl, routeMapUrl } from '../../lib/mapLinks';
+import { pointMapUrl } from '../../lib/mapLinks';
 import { formatDay, formatTime, istMonth } from '../../lib/time';
 
 const KIND_LABEL: Record<FieldPointKind, string> = {
   START: 'Start day',
   CHECK_IN: 'Check-in',
   END: 'End day',
+  TRACK: 'Route',
 };
 
 const NOT_LOCATED: Record<Exclude<FieldLocationStatus, 'OK'>, string> = {
@@ -38,20 +39,55 @@ const KM_NOTE: Record<KmNote, string> = {
 
 const mapLink = 'inline-flex min-h-11 items-center text-sm font-medium text-blue-800 underline';
 
+interface WorkerChoice {
+  id: string;
+  name: string;
+  removed?: boolean;
+}
+
+/** The owner's choices: every field worker, and someone who was one (opened from a link). */
+function useOwnerChoices(enabled: boolean, employeeId: string | null) {
+  const employees = useQuery({
+    queryKey: ['employees', 'all'],
+    queryFn: () => listEmployees(),
+    enabled,
+  });
+  const all = employees.data ?? [];
+  const field = all.filter((e) => e.workType === 'FIELD');
+  const listed = all.find((e) => e.id === employeeId);
+  const choices: WorkerChoice[] = (
+    listed && listed.workType !== 'FIELD' ? [...field, listed] : field
+  ).map((e) => ({ id: e.id, name: e.name, removed: e.status === 'DEACTIVATED' }));
+  return { choices, isPending: employees.isPending, error: employees.error };
+}
+
+/** A sub-admin's choices: the field workers of their departments. */
+function useTeamChoices(enabled: boolean) {
+  const workers = useQuery({
+    queryKey: ['team', 'field-workers'],
+    queryFn: getTeamFieldWorkers,
+    enabled,
+  });
+  return { choices: workers.data ?? [], isPending: workers.isPending, error: workers.error };
+}
+
 /**
- * Phase 15, owner only: a field worker's visits for a month. Locations are saved only at Start
- * day, "Check in here" and End day; km is the straight-line sum of the day's trips between
- * located points (not a point less accurate than 750 m, not a trip faster than 150 km/h).
- * "Open in map" links go to Google Maps only when the owner clicks them.
+ * Phase 15: a field worker's visits for a month, for the owner and (2026-12-11) the sub-admin of
+ * the worker's department (`team`). km is the straight-line sum of the day's trips between the
+ * measured route and the Start day, check-in and End day points of one work session (not a
+ * point less accurate than the limit, not a trip faster than 150 km/h, nothing during a break).
+ * Map links go to Google Maps only when clicked.
  */
-export function FieldVisitsPage() {
+export function FieldVisitsPage({ team = false }: { team?: boolean }) {
   const [params, setParams] = useSearchParams();
   const thisMonth = istMonth(serverNow());
   const asked = MonthSchema.safeParse(params.get('month'));
   const month = asked.success && asked.data <= thisMonth ? asked.data : thisMonth;
-  const employees = useQuery({ queryKey: ['employees', 'all'], queryFn: () => listEmployees() });
-  const fieldWorkers = (employees.data ?? []).filter((e) => e.workType === 'FIELD');
-  const employeeId = params.get('employeeId') ?? fieldWorkers[0]?.id ?? '';
+  const ownerChoices = useOwnerChoices(!team, params.get('employeeId'));
+  const teamChoices = useTeamChoices(team);
+  const employees = team ? teamChoices : ownerChoices;
+  const choices: WorkerChoice[] = employees.choices;
+  const employeeId = params.get('employeeId') ?? choices[0]?.id ?? '';
   const visits = useQuery({
     queryKey: ['field-visits', employeeId, month],
     queryFn: () => getFieldVisits({ userId: employeeId, month }),
@@ -64,9 +100,6 @@ export function FieldVisitsPage() {
     next.set('month', patch.month ?? month);
     setParams(next, { replace: true });
   };
-  // Someone who was a field worker earlier (opened from a link) is still listed.
-  const listed = employees.data?.find((e) => e.id === employeeId);
-  const choices = listed && listed.workType !== 'FIELD' ? [...fieldWorkers, listed] : fieldWorkers;
 
   const data = visits.data;
   const checkIns =
@@ -74,18 +107,21 @@ export function FieldVisitsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Field visits" />
+      <PageHeader title={team ? 'Team field visits' : 'Field visits'} />
       <p className="text-sm text-gray-700">
-        Locations are saved only when a field worker presses Start day, Check in here and End day.
-        The km is the straight-line distance between those places, in time order; the road distance
-        is longer. Locations come from the phone and can be wrong.
+        While a field worker is working with My Day open, the phone measures the route about every
+        50 m; their location is also saved at Start day, Check in here and End day. The km is the
+        straight-line distance along those points; travel during a break is not counted. Locations
+        come from the phone and can be wrong.
       </p>
       <Card className="space-y-3">
         {employees.isPending ? (
           <Spinner small label="Loading…" />
         ) : choices.length === 0 ? (
           <EmptyState title="No field workers yet">
-            Choose Field as the work type when you add an employee, or in an employee's settings.
+            {team
+              ? 'Nobody in your departments is a field worker.'
+              : "Choose Field as the work type when you add an employee, or in an employee's settings."}
           </EmptyState>
         ) : (
           <SelectField
@@ -96,7 +132,7 @@ export function FieldVisitsPage() {
             {choices.map((e) => (
               <option key={e.id} value={e.id}>
                 {e.name}
-                {e.status === 'DEACTIVATED' ? ' (removed)' : ''}
+                {e.removed ? ' (removed)' : ''}
               </option>
             ))}
           </SelectField>
@@ -124,7 +160,7 @@ export function FieldVisitsPage() {
 }
 
 function DayCard({ day }: { day: FieldVisitDay }) {
-  const route = routeMapUrl(day.points);
+  const route = day.routeUrl;
   return (
     <Card className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -159,6 +195,12 @@ function DayCard({ day }: { day: FieldVisitDay }) {
           </li>
         ))}
       </ol>
+      {day.trackedPoints > 0 && (
+        <p className="text-sm text-gray-700">
+          Route measured while working: {day.trackedPoints}{' '}
+          {day.trackedPoints === 1 ? 'point' : 'points'}
+        </p>
+      )}
       {route && (
         <a href={route} target="_blank" rel="noopener noreferrer" className={mapLink}>
           Open route in map

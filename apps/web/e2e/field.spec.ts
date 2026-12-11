@@ -12,7 +12,8 @@ import {
 
 /**
  * Phase 15: field workers. They use the website on their phone with no desktop agent; the
- * location is read only at Start day, "Check in here" and End day, and only the owner sees it.
+ * location is read at Start day, "Check in here" and End day, and (2026-12-11) the route is
+ * measured while they work with My Day open. They see their own km; the owner sees the visits.
  */
 
 const OFFICE = { latitude: 18.9398, longitude: 72.8355 };
@@ -82,7 +83,7 @@ test('a field worker: invite, register, a day with check-ins, and the owner sees
   await worker.getByLabel('Emergency contact name').fill('Ayesha Ali');
   await worker.getByLabel('Emergency contact phone').fill('+91 91234 56789');
   await worker.getByRole('button', { name: 'Continue' }).click();
-  await expect(worker.getByText(/never in the background/)).toBeVisible();
+  await expect(worker.getByText(/never runs in the background/)).toBeVisible();
   await worker.getByLabel('I have read this and I agree').check();
   await worker.getByRole('button', { name: 'Continue' }).click();
   await setCameraScene(worker, [newPerson()]);
@@ -104,6 +105,9 @@ test('a field worker: invite, register, a day with check-ins, and the owner sees
   await expect(points).toContainText('Location saved');
   await expect(worker.getByText(/desktop agent/i)).toHaveCount(0);
   await expect(worker.getByTestId('waiting-for-agent')).toHaveCount(0);
+  // The route is measured while working, with a clear indicator and today's km.
+  await expect(worker.getByText(/Measuring your route/)).toBeVisible();
+  await expect(worker.getByTestId('km-today')).toHaveText(/km$/);
 
   await worker.context().setGeolocation(CLIENT);
   await worker.getByLabel('Place name (optional)').fill('Sharma Traders');
@@ -122,6 +126,17 @@ test('a field worker: invite, register, a day with check-ins, and the owner sees
   await expect(points.getByRole('listitem')).toHaveCount(3);
   // The worker sees times and place names, never coordinates.
   await expect(points).not.toContainText(String(CLIENT.latitude));
+  await expect(worker.getByText(/Your day has ended/)).toBeVisible();
+  if (testInfo.project.name === 'phone') await expectNoSideScroll(worker);
+  // Their own travel: today with the check-in and a route link.
+  await worker.getByRole('link', { name: 'My travel (past days and months)' }).click();
+  await expect(worker.getByRole('heading', { level: 1, name: 'My travel' })).toBeVisible();
+  const travelDay = worker.getByTestId('my-travel-days').getByRole('listitem').first();
+  await expect(travelDay).toContainText('Sharma Traders');
+  await expect(travelDay.getByRole('link', { name: 'Open route in map' })).toHaveAttribute(
+    'href',
+    /^https:\/\/www\.google\.com\/maps\/dir\//,
+  );
   if (testInfo.project.name === 'phone') await expectNoSideScroll(worker);
   await worker.context().close();
 
@@ -130,7 +145,9 @@ test('a field worker: invite, register, a day with check-ins, and the owner sees
   await openOwnerPage(page, testInfo, 'Field visits');
   await page.getByLabel('Field worker').selectOption({ label: name });
   const day = page.getByTestId('field-day').first();
+  // Start day, the check-in and End day; the measured route is a count, not rows.
   await expect(day.getByRole('listitem')).toHaveCount(3);
+  await expect(day.getByText(/Route measured while working: \d+ points?/)).toBeVisible();
   await expect(day).toContainText('Sharma Traders');
   await expect(day.getByRole('link', { name: 'Open in map' })).toHaveCount(3);
   await expect(day.getByRole('link', { name: 'Open route in map' })).toHaveAttribute(
@@ -138,12 +155,12 @@ test('a field worker: invite, register, a day with check-ins, and the owner sees
     /^https:\/\/www\.google\.com\/maps\/dir\//,
   );
   // Office -> client -> office (about 25 km) within seconds here: faster than 150 km/h, so the
-  // km rules leave both trips out and say why (the 25 km sum is in the server's field tests,
+  // km rules leave the trips out and say why (the km sums are in the server's field tests,
   // which move the clock).
   await expect(day.getByText(/^0\.0 km$/)).toBeVisible();
-  await expect(day.getByText('Trip to here not counted in km: faster than 150 km/h')).toHaveCount(
-    2,
-  );
+  await expect(
+    day.getByText('Trip to here not counted in km: faster than 150 km/h').first(),
+  ).toBeVisible();
   if (testInfo.project.name === 'phone') await expectNoSideScroll(page);
 });
 
@@ -158,8 +175,13 @@ test('without location permission the day still starts, and the point says so', 
   await loginAs(phone, worker.email, worker.password, '/me');
   await phone.getByRole('button', { name: 'Start day' }).click();
   await expect(phone.getByText('Working', { exact: true })).toBeVisible();
-  await expect(phone.getByText(/Location is blocked for this website/)).toBeVisible();
+  await expect(
+    phone.getByText(/Location is blocked for this website, so it was not saved/),
+  ).toBeVisible();
   await expect(phone.getByTestId('field-points')).toContainText('Location not available');
+  await expect(
+    phone.getByText(/Location is blocked for this website, so your km is not measured/),
+  ).toBeVisible();
   await phone.context().close();
 
   // The owner sees why there is no position.

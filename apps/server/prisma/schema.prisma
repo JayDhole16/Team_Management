@@ -40,6 +40,8 @@ enum FieldPointKind {
   START
   CHECK_IN
   END
+  /// Route tracking while working (2026-12-11, consent v7).
+  TRACK
 }
 
 /// Phase 15: OK, or why there is no position (the day still counts). NOT_SENT: no location in
@@ -815,6 +817,7 @@ model FieldPoint {
 
   @@index([userId, day])
   @@index([at])
+  @@index([sessionId, at])
   @@map("field_points")
 }
 

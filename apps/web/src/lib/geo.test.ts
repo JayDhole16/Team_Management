@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   errorToLocation,
+  forgetFix,
+  FRESH_FIX_MS,
   getLocation,
   locationProblemText,
   positionToLocation,
+  rememberFix,
   type PositionLike,
 } from './geo';
 import { pointMapUrl, routeMapUrl, ROUTE_MAX_POINTS } from './mapLinks';
@@ -61,6 +64,28 @@ describe('reading the location (field workers)', () => {
     await expect(result).resolves.toEqual({ status: 'TIMEOUT' });
   });
 
+  it("uses the route tracker's fresh position instead of asking again", async () => {
+    const never: Geo = {
+      getCurrentPosition: () => {
+        throw new Error('not asked');
+      },
+    };
+    rememberFix({ status: 'OK', lat: 19.05, lng: 72.84, accuracyM: 8 }, Date.now());
+    await expect(getLocation(never)).resolves.toEqual({
+      status: 'OK',
+      lat: 19.05,
+      lng: 72.84,
+      accuracyM: 8,
+    });
+    // Too old: the browser is asked (and here it throws: UNAVAILABLE).
+    rememberFix(
+      { status: 'OK', lat: 19.05, lng: 72.84, accuracyM: 8 },
+      Date.now() - FRESH_FIX_MS - 1,
+    );
+    await expect(getLocation(never)).resolves.toEqual({ status: 'UNAVAILABLE' });
+    forgetFix();
+  });
+
   it('explains how to allow a blocked location', () => {
     expect(locationProblemText({ status: 'OK', lat: 1, lng: 1, accuracyM: 1 })).toBeNull();
     expect(locationProblemText({ status: 'DENIED' })).toMatch(/Site settings/);
@@ -100,5 +125,7 @@ describe('map links (owner, Field visits)', () => {
     expect(params.get('waypoints')?.split('|')).toHaveLength(ROUTE_MAX_POINTS - 2);
     // The last point of the day is always the destination.
     expect(params.get('destination')).toBe('19.140000,72.800000');
+    // The stops are spread along the route, not the first eight.
+    expect(params.get('waypoints')?.split('|').at(-1)).toBe('19.130000,72.800000');
   });
 });

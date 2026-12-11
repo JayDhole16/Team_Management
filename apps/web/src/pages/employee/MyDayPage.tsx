@@ -14,6 +14,7 @@ import {
   useLocationReader,
   useMyConsent,
 } from '../../components/FieldDayCard';
+import { TrackingCard, useFieldTracker } from '../../components/FieldTracker';
 import {
   BreakCountdown,
   BreakPickerModal,
@@ -77,6 +78,10 @@ export function MyDayPage() {
   const consent = useMyConsent(isField);
   const consentNeeded = isField && consent.data?.accepted === false;
   const reader = useLocationReader();
+  // 2026-12-11: a field worker's route is measured while working with this page open (consent v7).
+  const tracker = useFieldTracker(
+    isField && consent.data?.accepted === true && !!today.data?.openSession,
+  );
   // Phase 16: Office and Field workers pick a break; freelancers keep the plain stop.
   const workday = useMyWorkday(!isFreelancer);
   const rules = workday.data?.rulesOn ? workday.data : null;
@@ -151,7 +156,7 @@ export function MyDayPage() {
       {today.isError && (
         <Notice tone="amber">Could not refresh your hours. Retrying automatically.</Notice>
       )}
-      {consentNeeded && dayStatus !== 'WORKING' && <FieldConsentCard />}
+      {consentNeeded && <FieldConsentCard />}
       {workday.data && <RulesOffNotice state={workday.data} />}
       <Card className="text-center">
         <div className="mb-2 flex flex-wrap justify-center gap-2">
@@ -323,6 +328,7 @@ export function MyDayPage() {
           </div>
         </div>
       </Modal>
+      {isField && <TrackingCard state={tracker} dayStatus={dayStatus} />}
       {isField && <FieldDayCard canCheckIn={dayStatus === 'WORKING' || dayStatus === 'PAUSED'} />}
       {isFreelancer && <WorkingOnCard />}
       {rules && <WorkdayNoticesCard state={rules} />}

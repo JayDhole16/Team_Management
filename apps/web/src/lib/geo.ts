@@ -28,6 +28,26 @@ export function positionToLocation(pos: PositionLike): FieldLocation {
   };
 }
 
+/**
+ * The route tracker's latest position (2026-12-11). While it watches the location, Start day,
+ * Check in and End day use it when it is at most FRESH_FIX_MS old instead of asking the browser
+ * again (faster, and a second request can wait behind the watch).
+ */
+export const FRESH_FIX_MS = 15_000;
+let tracked: { location: FieldLocation; receivedAt: number } | null = null;
+
+export function rememberFix(location: FieldLocation, receivedAt = Date.now()): void {
+  tracked = { location, receivedAt };
+}
+
+export function forgetFix(): void {
+  tracked = null;
+}
+
+function freshFix(now = Date.now()): FieldLocation | null {
+  return tracked && now - tracked.receivedAt <= FRESH_FIX_MS ? tracked.location : null;
+}
+
 export function errorToLocation(error: { code: number }): FieldLocation {
   if (error.code === PERMISSION_DENIED) return { status: 'DENIED' };
   if (error.code === TIMEOUT) return { status: 'TIMEOUT' };
@@ -35,14 +55,17 @@ export function errorToLocation(error: { code: number }): FieldLocation {
 }
 
 /**
- * Reads the position once, only when the field worker presses Start day, Check in or End day
- * (never in the background). Never fails: no position gives DENIED, UNAVAILABLE or TIMEOUT, and
- * the day goes on (the owner sees that the location was not available).
+ * Reads the position once, when the field worker presses Start day, Check in or End day (a fresh
+ * position of the route tracker is used instead). Never fails: no position gives DENIED,
+ * UNAVAILABLE or TIMEOUT, and the day goes on (the owner sees that the location was not
+ * available).
  */
 export function getLocation(
   geo: Pick<Geolocation, 'getCurrentPosition'> | undefined = globalThis.navigator?.geolocation,
   giveUpMs = LOCATION_GIVE_UP_MS,
 ): Promise<FieldLocation> {
+  const fresh = freshFix();
+  if (fresh) return Promise.resolve(fresh);
   // Phones share the position only with secure (https) pages.
   if (!geo || globalThis.isSecureContext === false)
     return Promise.resolve({ status: 'UNAVAILABLE' });

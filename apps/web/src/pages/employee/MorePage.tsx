@@ -17,12 +17,14 @@ export function EmployeeMorePage() {
       {[
         { to: '/me/hours', label: 'My hours' },
         { to: '/me/salary', label: 'My salary' },
+        ...(user.workType === 'FIELD' ? [{ to: '/me/travel', label: 'My travel' }] : []),
         { to: '/me/profile', label: 'Profile' },
         { to: '/me/completion', label: 'Completion' },
         { to: '/me/team/alerts', label: 'Team alerts' },
         { to: '/me/team/hours', label: 'Team hours' },
         { to: '/me/team/projects', label: 'Team projects' },
         { to: '/me/team/tasks', label: 'Team tasks' },
+        { to: '/me/team/field-visits', label: 'Team field visits' },
       ].map((item) => (
         <Link
           key={item.to}

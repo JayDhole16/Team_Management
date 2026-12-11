@@ -1,6 +1,12 @@
 // Phase 15: straight-line distance of a field worker's days. Pure, so every rule has a test.
 // Phase 17 (travelling allowance = km x rate) uses the same numbers.
-import { KM_MAX_ACCURACY_M, KM_MAX_SPEED_KMH, type KmNote } from '@lk/shared';
+import {
+  KM_MAX_ACCURACY_M,
+  KM_MAX_SPEED_KMH,
+  KM_TRACK_MAX_ACCURACY_M,
+  type FieldPointKind,
+  type KmNote,
+} from '@lk/shared';
 import { istDateString } from '../lib/clock';
 
 /** Mean Earth radius (IUGG), km. */
@@ -28,9 +34,15 @@ export interface DistancePoint {
   lng: number | null;
   /** Metres, as the phone reported it; null or missing when unknown (used). */
   accuracyM?: number | null;
-  /** The work session it belongs to; a trip across midnight counts only inside one session. */
-  sessionId?: string | null;
+  /** The work session it belongs to: a trip counts only between points of one session. */
+  sessionId: string | null;
+  /** TRACK points have a stricter accuracy limit (GPS jitter); missing = a manual point. */
+  kind?: FieldPointKind;
 }
+
+/** The accuracy above which a point is not used, by kind. */
+export const maxAccuracyM = (kind: FieldPointKind | undefined): number =>
+  kind === 'TRACK' ? KM_TRACK_MAX_ACCURACY_M : KM_MAX_ACCURACY_M;
 
 /** Rounded to 0.1 km (what the owner sees and Phase 17 pays). */
 export const roundKm = (km: number): number => Math.round(km * 10) / 10;
@@ -53,11 +65,13 @@ export interface KmTrip<T> {
 }
 
 /**
- * The km rules (decided with the user 2026-12-10), over points in time order:
- * - a point without a position, or less accurate than KM_MAX_ACCURACY_M, is not used;
- * - a trip goes from the previous usable point to the next one, on the same IST day, or across
- *   midnight inside one work session (then it counts on the new day: from midnight it is the
- *   next day);
+ * The km rules (decided with the user 2026-12-10, changed 2026-12-11), over points in time order:
+ * - a point without a position, or less accurate than KM_MAX_ACCURACY_M (a tracked point:
+ *   KM_TRACK_MAX_ACCURACY_M), is not used;
+ * - a trip goes from the previous usable point to the next one of the SAME work session. A
+ *   break ends a session, so travel during a break is not counted (2026-12-11); a check-in on
+ *   a break (no session) is a visit without km. A trip across midnight inside one session
+ *   counts on the new day;
  * - a trip faster than KM_MAX_SPEED_KMH is not counted (the next trip starts from its end);
  * - no daily cap.
  */
@@ -71,18 +85,14 @@ export function kmTrips<T extends DistancePoint>(points: readonly T[]): KmTrip<T
       trips.push({ point, date, km: 0, note: null });
       continue;
     }
-    if (point.accuracyM != null && point.accuracyM > KM_MAX_ACCURACY_M) {
+    if (point.accuracyM != null && point.accuracyM > maxAccuracyM(point.kind)) {
       trips.push({ point, date, km: 0, note: 'LOW_ACCURACY' });
       continue;
     }
     const located = point as T & GeoPoint;
     let km = 0;
     let note: KmNote | null = null;
-    if (
-      previous &&
-      (istDateString(previous.at) === date ||
-        (previous.sessionId != null && previous.sessionId === point.sessionId))
-    ) {
+    if (previous && previous.sessionId !== null && previous.sessionId === point.sessionId) {
       const distance = haversineKm(previous, located);
       if (tooFast(distance, point.at.getTime() - previous.at.getTime())) note = 'TOO_FAST';
       else km = distance;

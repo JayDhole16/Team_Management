@@ -7,12 +7,15 @@ import {
   consentAtLeast,
   LOCATION_MIN_CONSENT,
   OWN_LAPTOP_MIN_CONSENT,
+  TRACKING_MIN_CONSENT,
 } from './consent';
 import {
   CheckInBodySchema,
   FieldLocationSchema,
   FieldVisitsQuerySchema,
   SessionStartBodySchema,
+  TRACK_BATCH_MAX,
+  TrackBodySchema,
 } from './field';
 import { TASK_PRICE_MAX, TaskPriceBodySchema, WorkingOnBodySchema } from './tasks';
 
@@ -92,9 +95,15 @@ describe('field location', () => {
 });
 
 describe('consent versions', () => {
-  it('is ordered, with v6 the current one', () => {
+  it('is ordered, with v7 the current one', () => {
     expect(CONSENT_HISTORY.at(-1)).toBe(CONSENT_VERSION);
-    expect(CONSENT_VERSION).toBe('2026-12-v6');
+    expect(CONSENT_VERSION).toBe('2026-12-v7');
+  });
+
+  it('tracks the route only for people who accepted v7', () => {
+    expect(consentAtLeast('2026-12-v6', TRACKING_MIN_CONSENT)).toBe(false);
+    expect(consentAtLeast('2026-12-v7', TRACKING_MIN_CONSENT)).toBe(true);
+    expect(consentAtLeast('2026-12-v7', LOCATION_MIN_CONSENT)).toBe(true);
   });
 
   it('keeps own-laptop blocking for people who accepted v5', () => {
@@ -108,9 +117,12 @@ describe('consent versions', () => {
 
   it('tells field workers about the location and names the sub-admins', () => {
     const text = CONSENT_TEXT;
-    expect(text).toContain('only when you press Start day');
-    expect(text).toContain('never in the background');
-    expect(text).toContain('never locations');
+    expect(text).toContain('about every 50 metres');
+    expect(text).toContain('It stops on a break');
+    expect(text).toContain('it never runs in the background');
+    expect(text).toContain('You see your own km and route');
+    expect(text).toContain('the sub-admin of your department see your locations, visits and route');
+    expect(text).toContain('never face data or the profile photo');
     expect(text).toContain("does not apply to freelancers' computers");
   });
 });
@@ -132,5 +144,23 @@ describe('freelancer tasks', () => {
     expect(WorkingOnBodySchema.safeParse({ taskId: null }).success).toBe(true);
     expect(WorkingOnBodySchema.safeParse({ taskId: 'logo' }).success).toBe(false);
     expect(WorkingOnBodySchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('route tracking (2026-12-11)', () => {
+  const point = { at: '2026-12-11T05:00:00.000Z', lat: 19.05, lng: 72.84, accuracyM: 12 };
+  it(`takes 1 to ${TRACK_BATCH_MAX} points with a time, a position and an accuracy`, () => {
+    expect(TrackBodySchema.safeParse({ points: [point] }).success).toBe(true);
+    expect(TrackBodySchema.safeParse({ points: [] }).success).toBe(false);
+    expect(
+      TrackBodySchema.safeParse({
+        points: Array.from({ length: TRACK_BATCH_MAX + 1 }, () => point),
+      }).success,
+    ).toBe(false);
+    expect(TrackBodySchema.safeParse({ points: [{ ...point, lat: 91 }] }).success).toBe(false);
+    expect(TrackBodySchema.safeParse({ points: [{ ...point, at: 'yesterday' }] }).success).toBe(
+      false,
+    );
+    expect(TrackBodySchema.safeParse({ points: [{ ...point, speed: 3 }] }).success).toBe(false);
   });
 });

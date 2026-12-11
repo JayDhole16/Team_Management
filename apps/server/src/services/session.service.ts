@@ -372,7 +372,11 @@ export async function autoCloseSessions(
   for (const s of await repos.sessions.listNoHeartbeatOpen(new Date(now.getTime() - capMs))) {
     const closed = await ctx.data.transaction(async (tx) => {
       await tx.sessions.lockUser(s.userId);
-      return tx.sessions.closeIfNoHeartbeat(s.id, new Date(s.startedAt.getTime() + capMs));
+      const endedAt = new Date(s.startedAt.getTime() + capMs);
+      const count = await tx.sessions.closeIfNoHeartbeat(s.id, endedAt);
+      // A field worker's route tracked after the end set here is no longer inside the session.
+      if (count > 0) await tx.fieldPoints.deleteTrackAfter(s.id, endedAt);
+      return count;
     });
     maxDuration += closed;
     if (closed > 0) {

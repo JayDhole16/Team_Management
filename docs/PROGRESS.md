@@ -1042,6 +1042,66 @@ Client change request of 2026-12-09; the user's answers of 2026-12-11 are under 
 - Hours worked on a paid-leave day also count toward hours worked, as the formula says (see Manual checks).
 - Location can still be faked; km now affects pay (km rules of 2026-12-10, no daily cap).
 
+## Change 2026-12-11: field workers' km measured automatically while working
+The user asked for km to be measured like Strava, without check-ins; a check-in now only names a place. The worker, their sub-admin and the owner see the km per day and month.
+
+**Built**
+- Data: migration `20261212010000_field_tracking`: point kind `TRACK`, index `(session_id, at)`.
+- Shared:
+  - `TrackBodySchema` (1 to 60 points: at, lat, lng, accuracy);
+  - limits `TRACK_*`, `KM_TRACK_MAX_ACCURACY_M` (100 m);
+  - views `MyTravel` and `FieldWorkerOption`;
+  - `FieldVisitDay.trackedPoints` and `routeUrl`, and `MyFieldDay.km`;
+  - the Google Maps link builder moved to shared (`schemas/map-links.ts`); it now spreads the stops evenly along a long route instead of taking the first 8.
+- Consent **v7**: the location paragraph describes the tracking (while working with My Day open, about every 50 m, paused on breaks, never in the background), that the worker sees their own km and route, and that the sub-admin of their department sees their visits. `TRACKING_MIN_CONSENT`.
+- **km rules** (`field-distance.ts`):
+  - a trip counts only between two points of the same work session (a break ends a session);
+  - a tracked point less accurate than 100 m is not used; Start, check-in and End keep 750 m.
+- **Server:**
+  - `POST /field/track` keeps only points that:
+    - lie inside one of the worker's own work sessions (never before Start day, on a break or after End day);
+    - are at most 2 h old and at most 60 s ahead;
+    - are newer than the session's last tracked point;
+    - fit under 3,000 a day.
+  - `GET /field/today` adds today's km; `GET /me/field/travel?month`.
+  - `GET /field/visits` is open to the sub-admin of the worker's department (404 otherwise); `GET /team/field-workers`.
+  - The salary slip picks the tracked km up with no change.
+- **Web:**
+  - `lib/tracker.ts`: keeps a fix after 50 m (and its accuracy) and 10 s; memory-only queue.
+  - `FieldTracker.tsx`: `watchPosition` while the day is WORKING and consent v7 is accepted; Screen Wake Lock; batches every 30 s; what is queued is sent when work stops.
+  - Start day, Check in and End day reuse the tracker's position when it is under 15 s old.
+  - My Day: a **Travel today** card (km, "Measuring your route…", paused on a break, location blocked).
+  - **My travel** page.
+  - Sub-admins: **Team field visits** (the owner's page for their departments).
+  - The owner's Field visits shows "Route measured while working: N points" and a route link.
+- **Tests:**
+  - `field-distance.test.ts`: session rule, tracked accuracy;
+  - `routes/field.test.ts`: tracking inside sessions only, dropped points, retries, consent v7, batch limit, daily cap, the worker's travel, sub-admin scope 200/404/403;
+  - `auth.test.ts`;
+  - `salary.test.ts`: a field slip from tracked points;
+  - web `tracker.test.ts`, `geo.test.ts`;
+  - e2e `field.spec.ts` (tracking indicator, km, My travel, route links; desktop and phone).
+
+**Security review (fixed)**
+- A sub-admin sees a worker's locations only after the worker accepted v7, and only points from that moment; workers with only v6 are not listed and answer 404 (v6 said only the owner sees locations).
+- `/field/track` has a per-worker limit (90 calls in 15 min, then 429).
+- The server enforces the phone's own spacing rules too: at least 10 s and 50 m after the last kept point; accuracy over 100 m is not stored.
+- Tracking stops while the page is hidden, even where the browser would keep giving positions to a hidden tab; the queue is sent then.
+- A batch refused for good (403, 409, 400) is dropped; only network errors, 429 and 5xx are retried.
+- An open session accepts the 60 s clock skew.
+- The 12-hour close deletes tracked points after the end it sets.
+- Route links must be Google Maps URLs.
+- The v7 text says plainly that sub-admins see locations, visits and route.
+
+**Open (for the user)**
+- Consent v7 needs the client's approval; tracking starts for a worker as soon as they accept it.
+- km can still be inflated with a faked GPS or a script (inside the speed and spacing rules, no daily cap). A business rule to flag unusual days for the owner before salary would need the user's decision.
+
+**Limits**
+- A browser measures only while My Day is open and the phone unlocked. A gap counts as a straight line between the last point before it and the first after it (same session).
+- An Android background app would remove this limit; not planned (the user chose the website).
+- Old test days with a break between Start day and a check-in lose that leg (the new session rule).
+
 ## Change 2026-12-11: the AI model stays loaded ("Generate tasks" timed out)
 The user saw "The AI assistant took too long to answer" on New project.
 - **Cause.** Ollama unloads a model after 5 idle minutes. The next request waited for a cold load: Ollama's log showed `llama-server started in 100.00 seconds`, then the 120 s timeout ran out while the prompt was read. A warm model answers the same brief in about 4 to 6 s (measured with the real prompt: 1,270 prompt tokens in 1.1 s, about 50 tokens/s out).
@@ -1429,6 +1489,12 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
   - Field workers: phone only, no agent, hours from Start day, location at Start day, check-ins and End day; travelling allowance = straight-line km x rate.
   - Freelancers: fixed price per task, hours per task shown, desktop agent without blocking, monthly statement.
 - 2026-12-09: all consents are taken (client approved consent v2026-12-v5); the Own laptops switch starts On.
+- Field route tracking (2026-12-11), the user's answers:
+  - km is measured on the website while My Day is open (an Android background app was not chosen).
+  - Sub-admins see the full Field visits of their departments' field workers.
+  - Tracking pauses on breaks; travel during a break is not counted.
+  - Field workers see their own km (today, past days, months) and a route map link.
+  - Check-ins stay, only to name a place.
 - Phase 17 (2026-12-11), the user's answers:
   - Hours worked on Sundays and holidays count toward hours worked (still capped at 100% of the salary).
   - Slips for any month with data; a month runs from the 1st to its last day (28 to 31 days). Day rate = salary / working days (Mon-Sat minus holidays), as in the spec.
@@ -1472,6 +1538,9 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 
 ## Manual checks pending
 (Things a human must verify on real devices.)
+- [ ] Field tracking [SETUP]: run `pnpm db:migrate` (point kind TRACK), then restart `pnpm dev`.
+- [ ] Field tracking [DECISION]: send consent v7 (field workers' route tracking, sub-admins see visits) to the client for approval; every employee accepts it again (field workers on My Day, others in the agent).
+- [ ] Field tracking [TEST] on a real Android phone and an iPhone through the tunnel: accept v7, Start day, walk or ride about 500 m with My Day open and watch "km today" rise; lock the phone for a minute (the gap is a straight line); take a break and move (not counted); End day. Then My travel, the owner's Field visits and a sub-admin's Team field visits.
 - [ ] Phase 17 [SETUP]: run `pnpm db:migrate` (adds salaries, pay settings, pay months, slips and lines), then restart `pnpm dev`.
 - [ ] Phase 17 [SETUP]: enter each Office and Field worker's monthly salary (Employees, the person, Salary); for each field worker also their travelling allowance per km in the same card.
 - [ ] Phase 17 [TEST]: Salary, pick last month, Make draft slips. Check one slip with a calculator: a full month, and one with a holiday and paid leave. Add a bonus, publish, download the PDF on a computer and on a phone (through the tunnel). As the employee, open My salary (or the button on My hours) and download it.

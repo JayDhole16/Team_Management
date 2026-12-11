@@ -23,6 +23,9 @@ export const IDLE_EVENTS_PER_USER = 20;
 export const RESTRICTION_REPORTS_PER_DEVICE = 60;
 /** "Working on" changes per freelancer in the window (Phase 15); a person picks a few a day. */
 export const WORKING_ON_PER_USER = 120;
+/** Route-tracking batches per field worker in the window: one every 30 s is 30, plus the sends
+ *  when work stops or the page is hidden (2026-12-11). */
+export const TRACK_CALLS_PER_USER = 90;
 
 export interface Limiters {
   /** Failed logins per IP. */
@@ -44,6 +47,8 @@ export interface Limiters {
   restrictionReports: FailureLimiter;
   /** Every "Working on" change, per freelancer. */
   workingOn: FailureLimiter;
+  /** Route-tracking batches, per field worker. */
+  track: FailureLimiter;
 }
 
 export function createLimiters(env: Pick<Env, 'CLAIM_GLOBAL_FAILURE_CAP'>, now: Clock): Limiters {
@@ -59,6 +64,7 @@ export function createLimiters(env: Pick<Env, 'CLAIM_GLOBAL_FAILURE_CAP'>, now: 
     idleEvents: perKey(IDLE_EVENTS_PER_USER),
     restrictionReports: perKey(RESTRICTION_REPORTS_PER_DEVICE),
     workingOn: perKey(WORKING_ON_PER_USER),
+    track: perKey(TRACK_CALLS_PER_USER),
   };
 }
 

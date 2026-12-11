@@ -17,5 +17,15 @@ export function createConsentRepository(db: Db) {
           distinct: ['consentVersion'],
         })
       ).map((r) => r.consentVersion),
+
+    /** When this user first accepted one of `versions`; null when never. */
+    firstAcceptedOf: async (userId: string, versions: readonly string[]): Promise<Date | null> =>
+      (
+        await db.consentRecord.findFirst({
+          where: { userId, consentVersion: { in: [...versions] } },
+          orderBy: { acceptedAt: 'asc' },
+          select: { acceptedAt: true },
+        })
+      )?.acceptedAt ?? null,
   };
 }

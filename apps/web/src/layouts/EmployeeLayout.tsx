@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useUser } from '../auth/AuthProvider';
 import { SoundButton } from '../components/AlertViews';
 import { useTeamAccess, useTeamOpenAlertCount } from '../components/TeamViews';
 import { ToastProvider } from '../components/Toasts';
@@ -50,6 +51,7 @@ export function EmployeeLayout() {
  * More (My hours, Profile and Completion move to More).
  */
 function EmployeeShell() {
+  const user = useUser();
   const team = useTeamAccess();
   const subAdmin = (team.data?.departments.length ?? 0) > 0;
   const open = useTeamOpenAlertCount(subAdmin).data?.count;
@@ -58,16 +60,24 @@ function EmployeeShell() {
     if (subAdmin) registerServiceWorker();
   }, [subAdmin]);
 
+  // 2026-12-11: a field worker's own travel (on a phone: the link on My Day).
+  const own: NavItem[] =
+    user.workType === 'FIELD'
+      ? ownNav.flatMap((item) =>
+          item.to === '/me/hours' ? [item, { to: '/me/travel', label: 'My travel' }] : [item],
+        )
+      : ownNav;
   if (!subAdmin) {
-    return <AppShell nav={ownNav} tabs={ownTabs} logoutWarning={employeeLogoutWarning} />;
+    return <AppShell nav={own} tabs={ownTabs} logoutWarning={employeeLogoutWarning} />;
   }
   const nav: NavItem[] = [
-    ...ownNav,
+    ...own,
     { to: '/me/team', label: 'Team live', end: true },
     { to: '/me/team/alerts', label: 'Team alerts', badge: open },
     { to: '/me/team/hours', label: 'Team hours' },
     { to: '/me/team/projects', label: 'Team projects' },
     { to: '/me/team/tasks', label: 'Team tasks' },
+    { to: '/me/team/field-visits', label: 'Team field visits' },
   ];
   const tabs: NavItem[] = [
     { to: '/me', label: 'My Day', end: true },

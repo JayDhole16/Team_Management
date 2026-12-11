@@ -3,8 +3,9 @@ import { dateOnlyToDb } from '../lib/clock';
 import type { Db } from './index';
 
 /**
- * Phase 15: field workers' location points. Coordinates are read only by the owner's visits
- * view (services/field.service.ts); never logged. `day` arguments are IST dates (YYYY-MM-DD).
+ * Phase 15: field workers' location points (TRACK points since 2026-12-11). Coordinates are read
+ * by the visits views (services/field.service.ts); never logged. `day` arguments are IST dates
+ * (YYYY-MM-DD).
  */
 export function createFieldPointRepository(db: Db) {
   return {
@@ -20,6 +21,48 @@ export function createFieldPointRepository(db: Db) {
       accuracyM: number | null;
       placeName: string | null;
     }) => db.fieldPoint.create({ data: { ...data, day: dateOnlyToDb(data.day) } }),
+
+    /** Tracked points of one request, in one statement. */
+    createTrack: (
+      rows: {
+        userId: string;
+        sessionId: string;
+        at: Date;
+        day: string;
+        lat: number;
+        lng: number;
+        accuracyM: number;
+      }[],
+    ) =>
+      db.fieldPoint.createMany({
+        data: rows.map((r) => ({
+          ...r,
+          day: dateOnlyToDb(r.day),
+          kind: 'TRACK' as const,
+          locationStatus: 'OK' as const,
+          placeName: null,
+        })),
+      }),
+
+    /** The newest tracked point of a session (a later one must be newer, and far enough). */
+    lastTrack: (sessionId: string) =>
+      db.fieldPoint.findFirst({
+        where: { sessionId, kind: 'TRACK' },
+        orderBy: { at: 'desc' },
+        select: { at: true, lat: true, lng: true },
+      }),
+
+    /** A session closed at an earlier time than now: its tracked points after that go. */
+    async deleteTrackAfter(sessionId: string, endedAt: Date): Promise<number> {
+      const result = await db.fieldPoint.deleteMany({
+        where: { sessionId, kind: 'TRACK', at: { gt: endedAt } },
+      });
+      return result.count;
+    },
+
+    /** Tracked points of an employee on an IST day (the daily cap). */
+    countTrackForDay: (userId: string, day: string) =>
+      db.fieldPoint.count({ where: { userId, day: dateOnlyToDb(day), kind: 'TRACK' } }),
 
     /** One employee's points of the IST days [fromDay, toDay], oldest first. */
     listForUserDays: (userId: string, fromDay: string, toDay: string) =>

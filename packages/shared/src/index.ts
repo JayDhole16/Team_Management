@@ -13,6 +13,7 @@ export * from './schemas/face';
 export * from './schemas/field';
 export * from './schemas/health';
 export * from './schemas/live';
+export * from './schemas/map-links';
 export * from './schemas/password';
 export * from './schemas/push';
 export * from './schemas/realtime';

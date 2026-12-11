@@ -76,6 +76,14 @@ export function createUserRepository(db: Db) {
         select: teamMemberSelect,
       }),
 
+    /** Field visits (2026-12-11): the active field workers of a sub-admin's departments. */
+    listTeamFieldWorkers: (departmentIds: readonly string[]) =>
+      db.user.findMany({
+        where: { AND: [inDepartments(departmentIds), { workType: 'FIELD' }] },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+
     /** Phase 13: the ids of the active employees of these departments. */
     teamMemberIds: async (departmentIds: readonly string[]): Promise<string[]> =>
       (await db.user.findMany({ where: inDepartments(departmentIds), select: { id: true } })).map(

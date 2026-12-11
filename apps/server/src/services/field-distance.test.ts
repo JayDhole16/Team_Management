@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KM_MAX_ACCURACY_M } from '@lk/shared';
+import { KM_MAX_ACCURACY_M, KM_TRACK_MAX_ACCURACY_M } from '@lk/shared';
 import { dayKm, haversineKm, kmPerDay, roundKm, tooFast } from './field-distance';
 
 // Mumbai landmarks (rounded); expected distances from the haversine formula.
@@ -27,9 +27,9 @@ describe('haversineKm', () => {
 describe('dayKm', () => {
   it('sums consecutive located points in time order', () => {
     const points = [
-      { at: at('2026-12-10T09:00:00Z'), ...BANDRA },
-      { at: at('2026-12-10T04:00:00Z'), ...CST },
-      { at: at('2026-12-10T06:00:00Z'), ...GATEWAY },
+      { at: at('2026-12-10T09:00:00Z'), ...BANDRA, sessionId: 's1' },
+      { at: at('2026-12-10T04:00:00Z'), ...CST, sessionId: 's1' },
+      { at: at('2026-12-10T06:00:00Z'), ...GATEWAY, sessionId: 's1' },
     ];
     // CST -> GATEWAY -> BANDRA, whatever order they arrive in.
     const expected = haversineKm(CST, GATEWAY) + haversineKm(GATEWAY, BANDRA);
@@ -38,16 +38,16 @@ describe('dayKm', () => {
 
   it('skips points without a position', () => {
     const points = [
-      { at: at('2026-12-10T04:00:00Z'), ...CST },
-      { at: at('2026-12-10T05:00:00Z'), lat: null, lng: null },
-      { at: at('2026-12-10T06:00:00Z'), ...GATEWAY },
+      { at: at('2026-12-10T04:00:00Z'), ...CST, sessionId: 's1' },
+      { at: at('2026-12-10T05:00:00Z'), lat: null, lng: null, sessionId: 's1' },
+      { at: at('2026-12-10T06:00:00Z'), ...GATEWAY, sessionId: 's1' },
     ];
     expect(dayKm(points)).toBeCloseTo(haversineKm(CST, GATEWAY), 10);
   });
 
   it('is 0 with fewer than two located points', () => {
     expect(dayKm([])).toBe(0);
-    expect(dayKm([{ at: at('2026-12-10T04:00:00Z'), ...CST }])).toBe(0);
+    expect(dayKm([{ at: at('2026-12-10T04:00:00Z'), ...CST, sessionId: 's1' }])).toBe(0);
   });
 });
 
@@ -55,10 +55,10 @@ describe('kmPerDay', () => {
   it('groups by the Asia/Kolkata day and rounds each day to 0.1 km', () => {
     const points = [
       // 2026-12-10 23:00 IST and 2026-12-11 00:30 IST: two different days.
-      { at: at('2026-12-10T17:30:00Z'), ...CST },
-      { at: at('2026-12-10T19:00:00Z'), ...GATEWAY },
-      { at: at('2026-12-10T20:00:00Z'), ...BANDRA },
-      { at: at('2026-12-10T04:00:00Z'), ...GATEWAY },
+      { at: at('2026-12-10T17:30:00Z'), ...CST, sessionId: 's1' },
+      { at: at('2026-12-10T19:00:00Z'), ...GATEWAY, sessionId: 's2' },
+      { at: at('2026-12-10T20:00:00Z'), ...BANDRA, sessionId: 's2' },
+      { at: at('2026-12-10T04:00:00Z'), ...GATEWAY, sessionId: 's1' },
     ];
     const days = kmPerDay(points);
     expect(days.map((d) => d.date)).toEqual(['2026-12-10', '2026-12-11']);
@@ -77,10 +77,10 @@ describe('kmPerDay', () => {
 describe('km rules (decided 2026-12-10)', () => {
   it(`does not use a point less accurate than ${KM_MAX_ACCURACY_M} m`, () => {
     const points = [
-      { at: at('2026-12-10T04:00:00Z'), ...CST, accuracyM: 20 },
+      { at: at('2026-12-10T04:00:00Z'), ...CST, accuracyM: 20, sessionId: 's1' },
       // A poor indoor reading near Bandra: not used, so no trip to it and back.
-      { at: at('2026-12-10T05:00:00Z'), ...BANDRA, accuracyM: 751 },
-      { at: at('2026-12-10T06:00:00Z'), ...GATEWAY, accuracyM: KM_MAX_ACCURACY_M },
+      { at: at('2026-12-10T05:00:00Z'), ...BANDRA, accuracyM: 751, sessionId: 's1' },
+      { at: at('2026-12-10T06:00:00Z'), ...GATEWAY, accuracyM: KM_MAX_ACCURACY_M, sessionId: 's1' },
     ];
     const [day] = kmPerDay(points);
     expect(day?.km).toBe(roundKm(haversineKm(CST, GATEWAY)));
@@ -89,11 +89,11 @@ describe('km rules (decided 2026-12-10)', () => {
 
   it('does not count a trip faster than 150 km/h, and goes on from where it ended', () => {
     const points = [
-      { at: at('2026-12-10T04:00:00Z'), ...CST },
+      { at: at('2026-12-10T04:00:00Z'), ...CST, sessionId: 's1' },
       // About 12.7 km in 2 minutes (380 km/h): a jump.
-      { at: at('2026-12-10T04:02:00Z'), ...BANDRA },
+      { at: at('2026-12-10T04:02:00Z'), ...BANDRA, sessionId: 's1' },
       // Back to the Gateway an hour later: about 14.7 km/h, counted.
-      { at: at('2026-12-10T05:02:00Z'), ...GATEWAY },
+      { at: at('2026-12-10T05:02:00Z'), ...GATEWAY, sessionId: 's1' },
     ];
     const [day] = kmPerDay(points);
     expect(day?.km).toBe(roundKm(haversineKm(BANDRA, GATEWAY)));
@@ -112,6 +112,7 @@ describe('km rules (decided 2026-12-10)', () => {
     const points = Array.from({ length: 6 }, (_, i) => ({
       at: new Date(at('2026-12-10T00:00:00Z').getTime() + i * 2 * 3_600_000),
       ...(i % 2 === 0 ? CST : BANDRA),
+      sessionId: 's1',
     }));
     expect(dayKm(points)).toBeCloseTo(5 * haversineKm(CST, BANDRA), 10);
   });
@@ -141,5 +142,55 @@ describe('km rules (decided 2026-12-10)', () => {
       ['2026-12-10', 0],
       ['2026-12-11', roundKm(haversineKm(BANDRA, GATEWAY))],
     ]);
+  });
+});
+
+describe('route tracking (decided 2026-12-11)', () => {
+  it('does not count travel during a break: a trip needs both points in one session', () => {
+    const points = [
+      { at: at('2026-12-10T04:00:00Z'), ...CST, sessionId: 'before-break' },
+      { at: at('2026-12-10T05:00:00Z'), ...GATEWAY, sessionId: 'before-break' },
+      // Lunch: the worker went to Bandra on the break, then resumed there.
+      { at: at('2026-12-10T07:00:00Z'), ...BANDRA, sessionId: 'after-break' },
+      { at: at('2026-12-10T08:00:00Z'), ...CST, sessionId: 'after-break' },
+    ];
+    expect(dayKm(points)).toBeCloseTo(haversineKm(CST, GATEWAY) + haversineKm(BANDRA, CST), 10);
+  });
+
+  it('gives a check-in on a break (no session) no km', () => {
+    const points = [
+      { at: at('2026-12-10T04:00:00Z'), ...CST, sessionId: 's1' },
+      { at: at('2026-12-10T06:00:00Z'), ...BANDRA, sessionId: null },
+    ];
+    expect(dayKm(points)).toBe(0);
+  });
+
+  it(`uses a tracked point up to ${KM_TRACK_MAX_ACCURACY_M} m, a manual one up to ${KM_MAX_ACCURACY_M} m`, () => {
+    const points = [
+      {
+        at: at('2026-12-10T04:00:00Z'),
+        ...CST,
+        sessionId: 's1',
+        kind: 'START' as const,
+        accuracyM: 600,
+      },
+      {
+        at: at('2026-12-10T05:00:00Z'),
+        ...BANDRA,
+        sessionId: 's1',
+        kind: 'TRACK' as const,
+        accuracyM: 101,
+      },
+      {
+        at: at('2026-12-10T06:00:00Z'),
+        ...GATEWAY,
+        sessionId: 's1',
+        kind: 'TRACK' as const,
+        accuracyM: 100,
+      },
+    ];
+    const [day] = kmPerDay(points);
+    expect(day?.points.map((p) => p.kmNote)).toEqual([null, 'LOW_ACCURACY', null]);
+    expect(day?.km).toBe(roundKm(haversineKm(CST, GATEWAY)));
   });
 });

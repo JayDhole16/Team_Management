@@ -10,6 +10,7 @@ import { EmployeeMorePage } from '../pages/employee/MorePage';
 import { MyDayPage } from '../pages/employee/MyDayPage';
 import { MyHoursPage } from '../pages/employee/MyHoursPage';
 import { MySalaryPage } from '../pages/employee/MySalaryPage';
+import { MyTravelPage } from '../pages/employee/MyTravelPage';
 import { MyTasksPage } from '../pages/employee/MyTasksPage';
 import { ProfilePage } from '../pages/employee/ProfilePage';
 import { TeamAlertsPage } from '../pages/employee/team/TeamAlertsPage';
@@ -102,6 +103,7 @@ export const router = createBrowserRouter([
           { path: 'updates', element: <MyUpdatesPage /> },
           { path: 'hours', element: <MyHoursPage /> },
           { path: 'salary', element: <MySalaryPage /> },
+          { path: 'travel', element: <MyTravelPage /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'completion', element: <CompletionPage /> },
           { path: 'more', element: <EmployeeMorePage /> },
@@ -119,6 +121,8 @@ export const router = createBrowserRouter([
               { path: 'projects/new', element: <NewProjectPage scope="team" /> },
               { path: 'projects/:id', element: <ProjectDetailPage scope="team" /> },
               { path: 'tasks', element: <TasksPage scope="team" /> },
+              // 2026-12-11: the field visits of their departments' field workers.
+              { path: 'field-visits', element: <FieldVisitsPage team /> },
             ],
           },
         ],

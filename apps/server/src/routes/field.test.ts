@@ -3,15 +3,21 @@ import {
   CONSENT_VERSION,
   FIELD_START_END_MAX_PER_DAY,
   FieldVisitsSchema,
+  FieldWorkerOptionSchema,
   LiveListSchema,
   MyConsentSchema,
   MyFieldDaySchema,
+  MyTravelSchema,
+  TRACK_BATCH_MAX,
+  TRACK_MAX_PER_DAY,
+  TrackResultSchema,
   TodayHoursSchema,
   WorkSessionSchema,
   type FieldLocation,
 } from '@lk/shared';
 import type { HTTPMethods } from 'fastify';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { checkIn as checkInService, pruneFieldPoints } from '../services/field.service';
 import { haversineKm, roundKm } from '../services/field-distance';
 import { autoCloseSessions, startSession } from '../services/session.service';
@@ -105,13 +111,18 @@ describe('field workers (Phase 15)', () => {
       ['at', 'id', 'kind', 'located', 'placeName'].sort(),
     );
 
-    // A break and Resume: no point (only Start day, check-ins and End day).
+    // A break and Resume: no Start point (the page sends a tracked fix instead, below).
     await call('POST', '/api/v1/sessions/stop', field.accessToken);
     await jump(30);
     // Check-in on a break is fine.
     const second = await checkIn(field.accessToken, { location: at(CLIENT_B) });
     expect(second.statusCode, second.body).toBe(201);
     expect((await start(field.accessToken, { location: at(CLIENT_B) })).statusCode).toBe(200);
+    // The page sends a fresh fix right after Resume.
+    const fix = await call('POST', '/api/v1/field/track', field.accessToken, {
+      points: [{ at: h.clock.now().toISOString(), ...CLIENT_B, accuracyM: 15 }],
+    });
+    expect(TrackResultSchema.parse(fix.json<{ data: unknown }>().data).stored).toBe(1);
     await jump(30);
     const ended = await endDay(field.accessToken, { location: at(OFFICE) });
     expect(ended.statusCode, ended.body).toBe(200);
@@ -131,11 +142,10 @@ describe('field workers (Phase 15)', () => {
     expect(day?.date).toBe('2026-10-18');
     expect(day?.points.map((p) => p.kind)).toEqual(['START', 'CHECK_IN', 'CHECK_IN', 'END']);
     expect(day?.points[1]).toMatchObject({ status: 'OK', ...CLIENT_A, accuracyM: 25 });
-    const km = roundKm(
-      haversineKm(OFFICE, CLIENT_A) +
-        haversineKm(CLIENT_A, CLIENT_B) +
-        haversineKm(CLIENT_B, OFFICE),
-    );
+    expect(day?.trackedPoints).toBe(1);
+    // Travel during the break (to Client B) is not counted (2026-12-11): the office to Client A
+    // before the break, then Client B (the fix after Resume) back to the office.
+    const km = roundKm(haversineKm(OFFICE, CLIENT_A) + haversineKm(CLIENT_B, OFFICE));
     expect(day?.km).toBe(km);
     expect(month.totalKm).toBe(km);
 
@@ -283,18 +293,221 @@ describe('field workers (Phase 15)', () => {
     expect((await call('GET', '/api/v1/field/today', office.accessToken)).statusCode).toBe(403);
     expect(await h.db.fieldPoint.count({ where: { userId: office.userId } })).toBe(0);
 
-    // The visits (coordinates) are owner only: employees and sub-admins get 403.
+    // The visits (coordinates): employees get 403; a sub-admin of another department 404.
     const url = `/api/v1/field/visits?userId=${field.userId}&month=2026-10`;
     expect((await call('GET', url, field.accessToken)).statusCode).toBe(403);
-    const development = await h.db.department.findFirstOrThrow({ where: { name: 'Development' } });
-    await call('PUT', `/api/v1/employees/${office.userId}/sub-admin`, owner, {
-      departmentIds: [development.id],
+    const fieldRow = await h.db.user.findUniqueOrThrow({
+      where: { id: field.userId },
+      include: { jobRole: true },
     });
-    expect((await call('GET', url, office.accessToken)).statusCode).toBe(403);
+    const other = await h.db.department.findFirstOrThrow({
+      where: { id: { not: fieldRow.jobRole?.departmentId ?? '' } },
+    });
+    await call('PUT', `/api/v1/employees/${office.userId}/sub-admin`, owner, {
+      departmentIds: [other.id],
+    });
+    expect((await call('GET', url, office.accessToken)).statusCode).toBe(404);
+    expect(
+      (await call('GET', '/api/v1/me/field/travel?month=2026-10', office.accessToken)).statusCode,
+    ).toBe(403);
+    const track = await call('POST', '/api/v1/field/track', office.accessToken, {
+      points: [{ at: h.clock.now().toISOString(), ...OFFICE, accuracyM: 10 }],
+    });
+    expect(track.statusCode).toBe(403);
     // Unknown employee.
     const unknown =
       '/api/v1/field/visits?userId=6f1c1b7e-2a7e-4c1e-9a51-0c6f2b8d4e11&month=2026-10';
     expect((await call('GET', unknown, owner)).statusCode).toBe(404);
+  });
+
+  it('tracks the route while working: only inside work sessions, never on a break', async () => {
+    const t0 = h.clock.now().getTime();
+    const iso = (min: number) => new Date(t0 + min * 60_000).toISOString();
+    const track = (points: { at: string; lat: number; lng: number; accuracyM: number }[]) =>
+      call('POST', '/api/v1/field/track', field.accessToken, { points });
+    expect((await start(field.accessToken, { location: at(OFFICE) })).statusCode).toBe(200);
+    await jump(30);
+
+    const sent = await track([
+      { at: iso(10), ...CLIENT_A, accuracyM: 12 },
+      { at: iso(25), ...CLIENT_B, accuracyM: 12 },
+      // Before Start day (no session), too old, and in the future: dropped.
+      { at: iso(-5), ...CLIENT_B, accuracyM: 12 },
+      { at: iso(-200), ...CLIENT_B, accuracyM: 12 },
+      { at: iso(33), ...CLIENT_B, accuracyM: 12 },
+    ]);
+    expect(sent.statusCode, sent.body).toBe(200);
+    const result = TrackResultSchema.parse(sent.json<{ data: unknown }>().data);
+    expect(result.stored).toBe(2);
+    const sofar = roundKm(haversineKm(OFFICE, CLIENT_A) + haversineKm(CLIENT_A, CLIENT_B));
+    expect(result.todayKm).toBe(sofar);
+    // The same batch again (a retry): nothing new.
+    expect(
+      TrackResultSchema.parse(
+        (await track([{ at: iso(25), ...CLIENT_B, accuracyM: 12 }])).json<{ data: unknown }>().data,
+      ).stored,
+    ).toBe(0);
+
+    // On a break nothing is kept; travel during it is not counted.
+    await call('POST', '/api/v1/sessions/stop', field.accessToken);
+    await jump(10);
+    const onBreak = await track([{ at: h.clock.now().toISOString(), ...OFFICE, accuracyM: 12 }]);
+    expect(TrackResultSchema.parse(onBreak.json<{ data: unknown }>().data).stored).toBe(0);
+    expect((await start(field.accessToken)).statusCode).toBe(200);
+    await jump(20);
+    const after = await track([
+      { at: iso(41), ...OFFICE, accuracyM: 12 },
+      { at: iso(55), ...CLIENT_A, accuracyM: 12 },
+    ]);
+    const km = roundKm(sofar + haversineKm(OFFICE, CLIENT_A));
+    expect(TrackResultSchema.parse(after.json<{ data: unknown }>().data)).toEqual({
+      stored: 2,
+      todayKm: km,
+    });
+
+    // The worker's own views: today's km, the month with a route link, no coordinates listed.
+    const mine = MyFieldDaySchema.parse(
+      (await call('GET', '/api/v1/field/today', field.accessToken)).json<{ data: unknown }>().data,
+    );
+    expect(mine.km).toBe(km);
+    expect(mine.points.map((p) => p.kind)).toEqual(['START']);
+    const travel = await call('GET', '/api/v1/me/field/travel?month=2026-10', field.accessToken);
+    expect(travel.statusCode, travel.body).toBe(200);
+    const month = MyTravelSchema.parse(travel.json<{ data: unknown }>().data);
+    expect(month.totalKm).toBe(km);
+    expect(month.days).toHaveLength(1);
+    expect(month.days[0]?.routeUrl).toMatch(/^https:\/\/www\.google\.com\/maps\/dir\//);
+
+    // The owner sees the count of tracked points, not hundreds of rows.
+    const day = (await visits()).days[0];
+    expect(day?.trackedPoints).toBe(4);
+    expect(day?.points.map((p) => p.kind)).toEqual(['START']);
+    expect(day?.km).toBe(km);
+    expect(h.logs.join('\n')).not.toContain(String(CLIENT_B.lat));
+  });
+
+  it('limits tracking: consent v7, batch size and a daily cap', async () => {
+    expect((await start(field.accessToken, { location: at(OFFICE) })).statusCode).toBe(200);
+    const point = { at: h.clock.now().toISOString(), ...CLIENT_A, accuracyM: 10 };
+    const tooMany = await call('POST', '/api/v1/field/track', field.accessToken, {
+      points: Array.from({ length: TRACK_BATCH_MAX + 1 }, () => point),
+    });
+    expect(tooMany.statusCode).toBe(400);
+
+    // The spacing rules hold on the server too: 5 s after the last kept point, or 20 m away.
+    await jump(5);
+    const first = await call('POST', '/api/v1/field/track', field.accessToken, {
+      points: [
+        { ...point, at: new Date(h.clock.now().getTime() - 120_000).toISOString() },
+        {
+          ...point,
+          at: new Date(h.clock.now().getTime() - 115_000).toISOString(),
+          lat: CLIENT_A.lat + 0.01,
+        },
+        {
+          ...point,
+          at: new Date(h.clock.now().getTime() - 90_000).toISOString(),
+          lat: CLIENT_A.lat + 0.0002,
+        },
+        { ...point, at: new Date(h.clock.now().getTime() - 60_000).toISOString(), accuracyM: 150 },
+      ],
+    });
+    expect(TrackResultSchema.parse(first.json<{ data: unknown }>().data).stored).toBe(1);
+    // The day is full: later points are dropped.
+    const session = await h.db.workSession.findFirstOrThrow({ where: { userId: field.userId } });
+    await h.db.fieldPoint.createMany({
+      data: Array.from({ length: TRACK_MAX_PER_DAY }, (_, i) => ({
+        userId: field.userId,
+        sessionId: session.id,
+        kind: 'TRACK' as const,
+        at: new Date(h.clock.now().getTime() - 60_000 + i),
+        day: new Date('2026-10-18T00:00:00.000Z'),
+        locationStatus: 'OK' as const,
+        lat: OFFICE.lat,
+        lng: OFFICE.lng,
+        accuracyM: 10,
+      })),
+    });
+    const full = await call('POST', '/api/v1/field/track', field.accessToken, { points: [point] });
+    expect(TrackResultSchema.parse(full.json<{ data: unknown }>().data).stored).toBe(0);
+
+    // Only v6 accepted (before tracking was explained): refused.
+    await h.db.consentRecord.deleteMany({ where: { userId: field.userId } });
+    await h.db.consentRecord.create({
+      data: { userId: field.userId, consentVersion: '2026-12-v6', acceptedAt: h.clock.now() },
+    });
+    const old = await call('POST', '/api/v1/field/track', field.accessToken, { points: [point] });
+    expect(old.statusCode).toBe(409);
+    expect(old.json<{ error: { code: string } }>().error.code).toBe('CONSENT_REQUIRED');
+
+    // A phone (or a script) sending far too often is stopped.
+    for (let i = 0; i < 100; i++) h.app.serviceContext.limiters.track.recordFailure(field.userId);
+    const flood = await call('POST', '/api/v1/field/track', field.accessToken, { points: [point] });
+    expect(flood.statusCode).toBe(429);
+  });
+
+  it("shows a sub-admin their departments' field workers and visits", async () => {
+    const development = await h.db.department.findFirstOrThrow({ where: { name: 'Development' } });
+    const role = await h.db.jobRole.findFirstOrThrow({ where: { departmentId: development.id } });
+    const patch = await call('PATCH', `/api/v1/employees/${field.userId}`, owner, {
+      jobRoleId: role.id,
+    });
+    expect(patch.statusCode, patch.body).toBe(200);
+    const lead = await h.registerEmployee({ email: 'priya@example.com', body: { name: 'Priya' } });
+    await call('PUT', `/api/v1/employees/${lead.userId}/sub-admin`, owner, {
+      departmentIds: [development.id],
+    });
+    expect((await start(field.accessToken, { location: at(OFFICE) })).statusCode).toBe(200);
+
+    const workers = await call('GET', '/api/v1/team/field-workers', lead.accessToken);
+    expect(workers.statusCode, workers.body).toBe(200);
+    expect(z.array(FieldWorkerOptionSchema).parse(workers.json<{ data: unknown }>().data)).toEqual([
+      { id: field.userId, name: 'Farhan Ali' },
+    ]);
+    const res = await call(
+      'GET',
+      `/api/v1/field/visits?userId=${field.userId}&month=2026-10`,
+      lead.accessToken,
+    );
+    expect(res.statusCode, res.body).toBe(200);
+    expect(
+      FieldVisitsSchema.parse(res.json<{ data: unknown }>().data).days[0]?.points[0],
+    ).toMatchObject({ kind: 'START', ...OFFICE });
+    // A plain employee has no team pages.
+    expect((await call('GET', '/api/v1/team/field-workers', field.accessToken)).statusCode).toBe(
+      403,
+    );
+
+    // Locations from before the worker accepted v7 stay with the owner: v6 said only the owner
+    // sees them.
+    await h.db.consentRecord.updateMany({
+      where: { userId: field.userId, consentVersion: CONSENT_VERSION },
+      data: { acceptedAt: new Date(h.clock.now().getTime() + 60_000) },
+    });
+    const later = await call(
+      'GET',
+      `/api/v1/field/visits?userId=${field.userId}&month=2026-10`,
+      lead.accessToken,
+    );
+    expect(FieldVisitsSchema.parse(later.json<{ data: unknown }>().data).days).toEqual([]);
+    // Only v6 accepted: not listed, and the visits answer 404 like someone outside the team.
+    await h.db.consentRecord.deleteMany({ where: { userId: field.userId } });
+    await h.db.consentRecord.create({
+      data: { userId: field.userId, consentVersion: '2026-12-v6', acceptedAt: h.clock.now() },
+    });
+    const none = await call('GET', '/api/v1/team/field-workers', lead.accessToken);
+    expect(none.json<{ data: unknown[] }>().data).toEqual([]);
+    expect(
+      (
+        await call(
+          'GET',
+          `/api/v1/field/visits?userId=${field.userId}&month=2026-10`,
+          lead.accessToken,
+        )
+      ).statusCode,
+    ).toBe(404);
+    // The owner still sees everything.
+    expect((await visits()).days[0]?.points[0]?.kind).toBe('START');
   });
 
   it('has no desktop agent: sign-in, heartbeats and idle events are refused', async () => {
@@ -425,6 +638,29 @@ describe('field workers (Phase 15)', () => {
     expect(closed.maxDuration).toBe(1);
     const session = await h.db.workSession.findFirstOrThrow({ where: { userId: field.userId } });
     expect(session.endReason).toBe('MAX_DURATION');
+  });
+
+  it('drops tracked points after the end that the 12-hour close sets', async () => {
+    await start(field.accessToken, { location: at(OFFICE) });
+    const session = await h.db.workSession.findFirstOrThrow({ where: { userId: field.userId } });
+    const track = (hours: number) => ({
+      userId: field.userId,
+      sessionId: session.id,
+      kind: 'TRACK' as const,
+      at: new Date(session.startedAt.getTime() + hours * 3_600_000),
+      day: new Date('2026-10-18T00:00:00.000Z'),
+      locationStatus: 'OK' as const,
+      lat: CLIENT_A.lat,
+      lng: CLIENT_A.lng,
+      accuracyM: 10,
+    });
+    await h.db.fieldPoint.createMany({ data: [track(11), track(12.5)] });
+    h.clock.advanceMinutes(13 * 60);
+    expect((await autoCloseSessions(h.app.serviceContext)).maxDuration).toBe(1);
+    const left = await h.db.fieldPoint.findMany({
+      where: { sessionId: session.id, kind: 'TRACK' },
+    });
+    expect(left.map((p) => p.at)).toEqual([track(11).at]);
   });
 
   it('deletes points older than 13 months', async () => {

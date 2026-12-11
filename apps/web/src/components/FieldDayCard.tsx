@@ -8,8 +8,9 @@ import { Button, Card, ErrorBox, Field, Notice, Spinner } from './ui';
 
 /**
  * Phase 15: a field worker's My Day parts. They work from the phone browser with no desktop
- * agent, so the consent is accepted here, and the location is read only when they press Start
- * day, Check in here or End day (never in the background).
+ * agent, so the consent is accepted here. The location is read when they press Start day, Check
+ * in here or End day, and (2026-12-11) measured while working with the page open
+ * (FieldTracker.tsx). A check-in is optional: it names a place.
  */
 
 export const MY_FIELD_DAY_KEY = ['my-field-day'] as const;
@@ -19,6 +20,7 @@ const KIND_LABEL: Record<FieldPointKind, string> = {
   START: 'Start day',
   CHECK_IN: 'Check-in',
   END: 'End day',
+  TRACK: 'Route',
 };
 
 export function useMyConsent(enabled: boolean) {
@@ -163,8 +165,7 @@ export function FieldDayCard({ canCheckIn }: { canCheckIn: boolean }) {
         <Spinner small label="Loading…" />
       ) : points.length === 0 ? (
         <p className="text-sm text-gray-600">
-          Your location is saved when you press Start day, Check in here and End day, never in the
-          background.
+          Your km is measured on its own while you work. Check in only to name a place you visit.
         </p>
       ) : (
         <ol className="divide-y divide-gray-100 text-sm" data-testid="field-points">

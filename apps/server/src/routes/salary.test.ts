@@ -357,10 +357,20 @@ describe('salary slips (Phase 17)', () => {
       monthlySalary: 20_000,
       kmRatePaise: 350,
     });
-    // Two points about 10 km apart, two hours apart, on 2 November.
+    // Two points tracked about 10 km apart, two hours apart, in one work session on 2 November.
+    const day = await h.db.workSession.create({
+      data: {
+        userId: field.userId,
+        startedAt: new Date('2026-11-02T04:00:00.000Z'),
+        countedFrom: new Date('2026-11-02T04:00:00.000Z'),
+        endedAt: new Date('2026-11-02T07:00:00.000Z'),
+        endReason: 'MANUAL_STOP',
+      },
+    });
     const point = (at: string, lat: number) => ({
       userId: field.userId,
-      kind: 'CHECK_IN' as const,
+      sessionId: day.id,
+      kind: 'TRACK' as const,
       at: new Date(at),
       day: new Date('2026-11-02T00:00:00.000Z'),
       locationStatus: 'OK' as const,
@@ -428,7 +438,9 @@ describe('salary slips (Phase 17)', () => {
     expect(month.slips.some((s) => s.userId === switched.userId)).toBe(false);
     // Rahul (Office) has no salary in this test either.
     expect(month.noSalary.map((p) => p.name)).toEqual(['Gopal Field', 'Rahul Verma']);
-    expect(fieldSlip.total).toBe(35); // no hours in this test
+    // 3 h of the 200 h expected (25 days x 8 h) of 20,000: 300, plus the travel.
+    expect(fieldSlip.details).toMatchObject({ workedSec: 3 * 3600, workPay: 300 });
+    expect(fieldSlip.total).toBe(335);
 
     const statement = await slipOf(free.userId);
     expect(statement.kind).toBe('STATEMENT');
