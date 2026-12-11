@@ -52,8 +52,11 @@ describe('salary slips (Phase 17)', () => {
     });
   }
 
-  const setSalary = (userId: string, monthlySalary: number | null) =>
-    call('PUT', `/api/v1/employees/${userId}/salary`, owner, { monthlySalary });
+  const setSalary = (userId: string, monthlySalary: number | null, kmRatePaise?: number | null) =>
+    call('PUT', `/api/v1/employees/${userId}/salary`, owner, {
+      monthlySalary,
+      ...(kmRatePaise === undefined ? {} : { kmRatePaise }),
+    });
 
   const overview = async () => {
     const res = await call('GET', `/api/v1/salary/months/${MONTH}`, owner);
@@ -265,7 +268,6 @@ describe('salary slips (Phase 17)', () => {
       `/api/v1/salary/months/${MONTH}`,
       `/api/v1/salary/slips/${rahulSlip.id}`,
       `/api/v1/employees/${rahul.userId}/salary`,
-      '/api/v1/salary/settings',
     ]) {
       expect((await call('GET', url, priya.accessToken)).statusCode, url).toBe(403);
     }
@@ -346,9 +348,15 @@ describe('salary slips (Phase 17)', () => {
       invite: { workType: 'FREELANCER' },
       body: { name: 'Neha Designer' },
     });
-    await setSalary(field.userId, 20_000);
-    const rate = await call('PUT', '/api/v1/salary/settings', owner, { kmRatePaise: 350 });
-    expect(rate.statusCode, rate.body).toBe(200);
+    // A field worker's salary comes with their own rate per km (0 allowed, never left out).
+    expect(code(await setSalary(field.userId, 20_000))).toBe('KM_RATE_REQUIRED');
+    expect(code(await setSalary(rahul.userId, 20_000, 350))).toBe('KM_RATE_FIELD_ONLY');
+    const terms = await setSalary(field.userId, 20_000, 350);
+    expect(terms.statusCode, terms.body).toBe(200);
+    expect(data(terms, EmployeeSalarySchema)).toMatchObject({
+      monthlySalary: 20_000,
+      kmRatePaise: 350,
+    });
     // Two points about 10 km apart, two hours apart, on 2 November.
     const point = (at: string, lat: number) => ({
       userId: field.userId,
@@ -402,10 +410,24 @@ describe('salary slips (Phase 17)', () => {
       },
     });
 
+    // Switched to Field after the salary was entered: no rate yet, so no slip until it is added.
+    const switched = await h.registerEmployee({
+      email: 'gopal@example.com',
+      invite: { workType: 'FIELD' },
+      body: { name: 'Gopal Field' },
+    });
+    await h.db.salary.create({
+      data: { userId: switched.userId, monthlyRupees: 20_000, updatedById: ownerRow.id },
+    });
+
     await jump(DRAFT_AT);
     await run();
     const fieldSlip = await slipOf(field.userId);
     expect(fieldSlip.details).toMatchObject({ km: 10, kmRatePaise: 350, travelPay: 35 });
+    const month = await overview();
+    expect(month.slips.some((s) => s.userId === switched.userId)).toBe(false);
+    // Rahul (Office) has no salary in this test either.
+    expect(month.noSalary.map((p) => p.name)).toEqual(['Gopal Field', 'Rahul Verma']);
     expect(fieldSlip.total).toBe(35); // no hours in this test
 
     const statement = await slipOf(free.userId);
@@ -600,7 +622,12 @@ describe('salary slips (Phase 17)', () => {
     await setSalary(rahul.userId, 43_210);
     const read = await call('GET', `/api/v1/employees/${rahul.userId}/salary`, owner);
     expect(data(read, EmployeeSalarySchema).monthlySalary).toBe(43_210);
-    await call('PUT', '/api/v1/salary/settings', owner, { kmRatePaise: 98_765 });
+    const field = await h.registerEmployee({
+      email: 'farhan@example.com',
+      invite: { workType: 'FIELD' },
+      body: { name: 'Farhan Ali' },
+    });
+    expect((await setSalary(field.userId, 12_345, 98_765)).statusCode).toBe(200);
     await work(rahul.userId, '2026-11-01', '2026-11-30', 8);
     await jump(PUBLISH_AT);
     await run();
@@ -616,13 +643,20 @@ describe('salary slips (Phase 17)', () => {
 
     const audit = JSON.stringify(await h.db.auditLog.findMany());
     const logs = h.logs.join('\n');
-    for (const amount of ['43210', '43,210', '98765', '7654', '50864']) {
+    for (const amount of ['43210', '43,210', '12345', '98765', '987.65', '7654', '50864']) {
       expect(audit).not.toContain(amount);
       expect(logs).not.toContain(amount);
     }
     const actions = (
       await h.db.auditLog.findMany({ where: { action: { startsWith: 'salary' } } })
     ).map((a) => a.meta);
-    expect(actions).toEqual([{ hadSalary: false, hasSalary: true }]);
+    // Both written at the same test-clock instant: compare without order.
+    expect(actions).toHaveLength(2);
+    expect(actions).toEqual(
+      expect.arrayContaining([
+        { hadSalary: false, hasSalary: true, hasKmRate: false },
+        { hadSalary: false, hasSalary: true, hasKmRate: true },
+      ]),
+    );
   });
 });

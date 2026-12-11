@@ -1,10 +1,4 @@
-import {
-  EmployeeSalaryBodySchema,
-  IdSchema,
-  MonthSchema,
-  PayLineBodySchema,
-  PaySettingsBodySchema,
-} from '@lk/shared';
+import { EmployeeSalaryBodySchema, IdSchema, MonthSchema, PayLineBodySchema } from '@lk/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { currentUser } from '../plugins/auth';
@@ -13,7 +7,6 @@ import {
   addPayLine,
   deleteDraftSlip,
   getEmployeeSalary,
-  getPaySettings,
   getSlip,
   listEmployeeSlips,
   makeDrafts,
@@ -27,7 +20,6 @@ import {
   recalculateSlip,
   removePayLine,
   setEmployeeSalary,
-  setPaySettings,
   slipPdf,
   unlockSlip,
 } from '../services/salary.service';
@@ -58,13 +50,6 @@ export function registerSalaryRoutes(app: FastifyInstance, ctx: ServiceContext) 
   };
   const owner = { config: { auth: ['OWNER'] as const }, onSend };
   const employee = { config: { auth: ['EMPLOYEE'] as const }, onSend };
-
-  app.get('/api/v1/salary/settings', owner, async () => ({ data: await getPaySettings(ctx) }));
-
-  app.put('/api/v1/salary/settings', owner, async (request) => {
-    const body = PaySettingsBodySchema.parse(request.body);
-    return { data: await setPaySettings(ctx, currentUser(request).id, body) };
-  });
 
   app.get('/api/v1/employees/:id/salary', owner, async (request) => {
     const { id } = IdParams.parse(request.params);

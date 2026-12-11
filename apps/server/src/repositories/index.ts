@@ -19,7 +19,6 @@ import { createRefreshTokenRepository } from './refresh-token.repository';
 import { createRestrictionRepository } from './restriction.repository';
 import {
   createPayMonthRepository,
-  createPaySettingsRepository,
   createPaySlipRepository,
   createSalaryRepository,
 } from './salary.repository';
@@ -69,7 +68,6 @@ export function createRepos(db: Db) {
     holidays: createHolidayRepository(db),
     paidLeaves: createPaidLeaveRepository(db),
     salaries: createSalaryRepository(db),
-    paySettings: createPaySettingsRepository(db),
     payMonths: createPayMonthRepository(db),
     paySlips: createPaySlipRepository(db),
   };

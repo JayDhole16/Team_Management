@@ -268,7 +268,6 @@ model User {
   /// Phase 17 (owner only; never in employee views).
   salary             Salary?               @relation("SalaryUser")
   salariesEdited     Salary[]              @relation("SalaryEditedBy")
-  paySettingsEdits   PaySettings[]
   paySlips           PaySlip[]             @relation("PaySlipUser")
   payLinesCreated    PaySlipLine[]
 
@@ -959,11 +958,14 @@ model PaidLeave {
   @@map("paid_leaves")
 }
 
-/// Phase 17: an employee's monthly salary in whole rupees (owner only). A separate table, so the
-/// amount never rides along with the user row in employee or sub-admin views. Never logged.
+/// Phase 17: an employee's monthly salary in whole rupees and, for a field worker, their own
+/// travelling allowance per km (owner only). A separate table, so the amounts never ride along
+/// with the user row in employee or sub-admin views. Never logged.
 model Salary {
   userId        String   @id @map("user_id") @db.Uuid
   monthlyRupees Int      @map("monthly_rupees")
+  /// Field workers: rupees per straight-line km, in paise (Rs. 3.50 = 350). Null for others.
+  kmRatePaise   Int?     @map("km_rate_paise")
   updatedAt     DateTime @updatedAt @map("updated_at")
   updatedById   String   @map("updated_by") @db.Uuid
 
@@ -971,19 +973,6 @@ model Salary {
   updatedBy User @relation("SalaryEditedBy", fields: [updatedById], references: [id])
 
   @@map("salaries")
-}
-
-/// Phase 17: company pay settings, one row (id = 1).
-model PaySettings {
-  id          Int      @id @default(1)
-  /// Field workers' travelling allowance per straight-line km, in paise.
-  kmRatePaise Int      @default(0) @map("km_rate_paise")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-  updatedById String?  @map("updated_by") @db.Uuid
-
-  updatedBy User? @relation(fields: [updatedById], references: [id])
-
-  @@map("pay_settings")
 }
 
 /// Phase 17: the automatic steps of a month (drafts on the 10th, publishing on the 12th), each

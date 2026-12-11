@@ -1,15 +1,9 @@
 import type { PayMonthActionResult } from '@lk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { serverNow } from '../../api/clock';
-import {
-  fetchPayMonth,
-  fetchPaySettings,
-  runPayMonthAction,
-  savePaySettings,
-  type PayMonthAction,
-} from '../../api/salary';
+import { fetchPayMonth, runPayMonthAction, type PayMonthAction } from '../../api/salary';
 import { MonthPicker } from '../../components/HoursViews';
 import {
   Badge,
@@ -17,7 +11,6 @@ import {
   Card,
   EmptyState,
   ErrorBox,
-  Field,
   Modal,
   Notice,
   PageHeader,
@@ -25,9 +18,7 @@ import {
 } from '../../components/ui';
 import { WORK_TYPE_LABEL } from '../../lib/labels';
 import {
-  kmRateText,
   newDraftCount,
-  parseKmRate,
   payMonthNote,
   SKIP_REASON_TEXT,
   SLIP_KIND_LABEL,
@@ -78,10 +69,9 @@ export function SalaryPage() {
       <p className="text-sm text-gray-700 md:max-w-2xl">
         Pay = monthly salary for the working days (Mon-Sat without holidays), paid leave in full,
         and the other days by the share of 8 hours a day worked (never more than the salary). Field
-        workers also get km × rate. Freelancers get a statement of their completed tasks. Only you
-        see salaries.
+        workers also get km × their own rate per km (set with the salary on their page). Freelancers
+        get a statement of their completed tasks. Only you see salaries.
       </p>
-      <KmRateCard />
       <MonthPicker
         month={month}
         maxMonth={thisMonth}
@@ -155,8 +145,8 @@ export function SalaryPage() {
             <Card className="space-y-2">
               <h2 className="font-semibold">No salary entered</h2>
               <p className="text-sm text-gray-700">
-                These people get no slip until you enter their monthly salary on their page (then
-                press Recalculate all drafts).
+                These people get no slip until you enter their monthly salary on their page (for a
+                field worker also the rate per km), then press Recalculate all drafts.
               </p>
               <ul className="space-y-1" data-testid="no-salary-list">
                 {m.noSalary.map((p) => (
@@ -222,59 +212,5 @@ export function SalaryPage() {
         </div>
       </Modal>
     </div>
-  );
-}
-
-/** The company's travelling allowance for field workers, per straight-line km. */
-function KmRateCard() {
-  const queryClient = useQueryClient();
-  const settings = useQuery({ queryKey: [...SALARY_KEY, 'settings'], queryFn: fetchPaySettings });
-  const [text, setText] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  const save = useMutation({
-    mutationFn: (paise: number) => savePaySettings(paise),
-    onSuccess: async () => {
-      setText(null);
-      setSaved(true);
-      await queryClient.invalidateQueries({ queryKey: SALARY_KEY });
-    },
-  });
-  const value = text ?? (settings.data ? kmRateText(settings.data.kmRatePaise) : '');
-  const parsed = parseKmRate(value);
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSaved(false);
-    if (parsed.ok) save.mutate(parsed.paise);
-  }
-  return (
-    <Card className="space-y-2">
-      <h2 className="font-semibold">Travelling allowance</h2>
-      <form onSubmit={onSubmit} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-        <Field
-          label="Rate per km (₹)"
-          inputMode="decimal"
-          value={value}
-          onChange={(e) => {
-            setSaved(false);
-            setText(e.target.value);
-          }}
-          error={value !== '' && !parsed.ok ? 'Use a number like 3.50 (at most ₹1,000)' : undefined}
-          className="sm:w-48"
-        />
-        <Button type="submit" loading={save.isPending} disabled={!parsed.ok || text === null}>
-          Save rate
-        </Button>
-      </form>
-      <p className="text-sm text-gray-600">
-        Field workers get straight-line km (as on Field visits) × this rate. A changed rate is used
-        when a draft is made or recalculated.
-      </p>
-      <ErrorBox error={settings.error ?? save.error} />
-      {saved && (
-        <p className="text-sm text-green-700" role="status">
-          Saved.
-        </p>
-      )}
-    </Card>
   );
 }

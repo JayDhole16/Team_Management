@@ -9,9 +9,9 @@ import {
 } from './fixtures';
 
 /**
- * Phase 17: the owner enters a salary and the rate per km, makes last month's draft slips, adds a
- * bonus and publishes; the employee opens My salary and downloads the PDF. The 10th / 12th
- * schedule is covered by the server tests with a test clock.
+ * Phase 17: the owner enters a field worker's salary and their rate per km, makes last month's
+ * draft slips, adds a bonus and publishes; the worker opens My salary and downloads the PDF. The
+ * 10th / 12th schedule is covered by the server tests with a test clock.
  */
 
 /** 'YYYY-MM' of today in India, moved by `delta` months. */
@@ -31,24 +31,26 @@ test('salary slip: owner drafts, adds a bonus, publishes; the employee downloads
   // Desktop uses last month, the phone the month before (the database is shared).
   const monthsBack = phone ? 2 : 1;
   const name = `Sanjay Salary ${tag}`;
-  const worker = await createEmployeeViaApi(request, { name });
+  const worker = await createEmployeeViaApi(request, { name, workType: 'FIELD' });
   const workerId = await employeeIdViaApi(request, worker.email);
   await setJoiningDateViaApi(request, workerId, `${istMonth(-2)}-01`);
 
-  // --- Owner: salary on the Employee page, rate per km on Salary ---
+  // --- Owner: salary and the worker's own rate per km on the Employee page ---
   await loginAs(page, E2E_OWNER.email, E2E_OWNER.password, '/owner');
   await page.goto(`/owner/employees/${workerId}`);
   const card = page.getByRole('heading', { name: 'Salary', exact: true }).locator('..');
   await card.getByLabel('Monthly salary (₹)').fill('30,000');
+  // A field worker's salary needs the rate too.
+  await expect(card.getByText('Enter the rate per km (0 if none)')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Save salary' })).toBeDisabled();
+  await card.getByLabel('Travelling allowance per km (₹)').fill('3.50');
   await card.getByRole('button', { name: 'Save salary' }).click();
   await expect(card.getByText('Saved.')).toBeVisible();
+  await page.reload();
+  await expect(card.getByLabel('Travelling allowance per km (₹)')).toHaveValue('3.50');
 
   await page.goto('/owner/salary');
   await expect(page.getByRole('heading', { level: 1, name: 'Salary' })).toBeVisible();
-  // A changed value each run (Save rate is off while the value is unchanged).
-  await page.getByLabel('Rate per km (₹)').fill(phone ? '4.25' : '3.50');
-  await page.getByRole('button', { name: 'Save rate' }).click();
-  await expect(page.getByText('Saved.')).toBeVisible();
   if (phone) await page.getByRole('button', { name: 'Previous month' }).click();
   await page.getByRole('button', { name: 'Make draft slips' }).click();
   await expect(page.getByText(/Done: \d+ made\./)).toBeVisible();
@@ -61,6 +63,7 @@ test('salary slip: owner drafts, adds a bonus, publishes; the employee downloads
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await expect(page.getByTestId('slip-breakdown')).toContainText('Monthly salary');
   await expect(page.getByTestId('slip-breakdown')).toContainText('₹30,000');
+  await expect(page.getByTestId('slip-breakdown')).toContainText('0.0 km × ₹3.50');
   await page.getByLabel('What for').fill('Festival bonus');
   await page.getByLabel('Amount (₹)').fill('1500');
   await page.getByRole('button', { name: 'Add line' }).click();

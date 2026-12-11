@@ -3,7 +3,6 @@ import {
   MySalaryEntrySchema,
   PayMonthActionResultSchema,
   PayMonthSchema,
-  PaySettingsSchema,
   PaySlipSchema,
   PaySlipSummarySchema,
   type EmployeeSalary,
@@ -11,7 +10,6 @@ import {
   type PayLineBody,
   type PayMonth,
   type PayMonthActionResult,
-  type PaySettings,
   type PaySlip,
   type PaySlipSummary,
 } from '@lk/shared';
@@ -23,20 +21,15 @@ import { apiDelete, apiGet, apiGetBlob, apiPost, apiPut } from './client';
 const OkSchema = z.object({ ok: z.literal(true) });
 const enc = encodeURIComponent;
 
-export const fetchPaySettings = (): Promise<PaySettings> =>
-  apiGet('/salary/settings', PaySettingsSchema);
-
-export const savePaySettings = (kmRatePaise: number): Promise<PaySettings> =>
-  apiPut('/salary/settings', PaySettingsSchema, { kmRatePaise });
-
 export const fetchEmployeeSalary = (userId: string): Promise<EmployeeSalary> =>
   apiGet(`/employees/${enc(userId)}/salary`, EmployeeSalarySchema);
 
+/** A field worker's terms include their rate per km (paise); others send null. */
 export const saveEmployeeSalary = (
   userId: string,
-  monthlySalary: number | null,
+  terms: { monthlySalary: number | null; kmRatePaise: number | null },
 ): Promise<EmployeeSalary> =>
-  apiPut(`/employees/${enc(userId)}/salary`, EmployeeSalarySchema, { monthlySalary });
+  apiPut(`/employees/${enc(userId)}/salary`, EmployeeSalarySchema, terms);
 
 export const fetchEmployeeSlips = (userId: string): Promise<PaySlipSummary[]> =>
   apiGet(`/employees/${enc(userId)}/salary-slips`, z.array(PaySlipSummarySchema));

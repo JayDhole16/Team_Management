@@ -95,8 +95,6 @@ describe('RBAC on every route', () => {
         'GET /api/v1/field/visits',
         'PUT /api/v1/tasks/:id/price',
         // Phase 17: salaries are owner only (sub-admins never see them).
-        'GET /api/v1/salary/settings',
-        'PUT /api/v1/salary/settings',
         'GET /api/v1/employees/:id/salary',
         'PUT /api/v1/employees/:id/salary',
         'GET /api/v1/employees/:id/salary-slips',

@@ -1,7 +1,7 @@
 import type { PayLineKind, PaySlipKind, Prisma } from '../generated/prisma/client';
 import type { Db } from './index';
 
-/** Phase 17: salaries, pay settings, the automatic month steps, slips and their lines. */
+/** Phase 17: salaries (with a field worker's rate per km), the month steps, slips and lines. */
 
 const slipInclude = {
   user: {
@@ -13,11 +13,15 @@ export type PaySlipRow = Prisma.PaySlipGetPayload<{ include: typeof slipInclude 
 
 export function createSalaryRepository(db: Db) {
   return {
-    upsert: (userId: string, monthlyRupees: number, updatedById: string) =>
+    upsert: (
+      userId: string,
+      terms: { monthlyRupees: number; kmRatePaise: number | null },
+      updatedById: string,
+    ) =>
       db.salary.upsert({
         where: { userId },
-        create: { userId, monthlyRupees, updatedById },
-        update: { monthlyRupees, updatedById },
+        create: { userId, ...terms, updatedById },
+        update: { ...terms, updatedById },
       }),
 
     remove: (userId: string) => db.salary.deleteMany({ where: { userId } }),
@@ -46,19 +50,6 @@ export function createSalaryRepository(db: Db) {
       db.user.findUnique({
         where: { id: userId },
         include: { salary: true, jobRole: { select: { label: true } } },
-      }),
-  };
-}
-
-export function createPaySettingsRepository(db: Db) {
-  return {
-    get: () => db.paySettings.findUnique({ where: { id: 1 } }),
-
-    set: (kmRatePaise: number, updatedById: string) =>
-      db.paySettings.upsert({
-        where: { id: 1 },
-        create: { id: 1, kmRatePaise, updatedById },
-        update: { kmRatePaise, updatedById },
       }),
   };
 }

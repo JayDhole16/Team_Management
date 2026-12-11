@@ -37,28 +37,27 @@ const Rupees = z.number().int().min(0);
 
 // ---- Settings -------------------------------------------------------------------------------
 
+/**
+ * The owner's pay terms for one employee. A field worker gets the monthly salary plus their own
+ * travelling allowance per km (required with a salary, 0 allowed); Office workers have no rate.
+ * `monthlySalary: null` removes the salary (and the rate): no slip until it is entered again.
+ */
 export const EmployeeSalaryBodySchema = z
-  .object({ monthlySalary: z.number().int().min(0).max(SALARY_MAX).nullable() })
+  .object({
+    monthlySalary: z.number().int().min(0).max(SALARY_MAX).nullable(),
+    kmRatePaise: z.number().int().min(0).max(KM_RATE_MAX_PAISE).nullable().optional(),
+  })
   .strict();
 export type EmployeeSalaryBody = z.infer<typeof EmployeeSalaryBodySchema>;
 
 export const EmployeeSalarySchema = z.object({
   userId: IdSchema,
   monthlySalary: Rupees.nullable(),
+  /** Field workers: travelling allowance per straight-line km, in paise. */
+  kmRatePaise: z.number().int().min(0).nullable(),
   updatedAt: z.iso.datetime().nullable(),
 });
 export type EmployeeSalary = z.infer<typeof EmployeeSalarySchema>;
-
-export const PaySettingsBodySchema = z
-  .object({ kmRatePaise: z.number().int().min(0).max(KM_RATE_MAX_PAISE) })
-  .strict();
-export type PaySettingsBody = z.infer<typeof PaySettingsBodySchema>;
-
-export const PaySettingsSchema = z.object({
-  kmRatePaise: z.number().int().min(0),
-  updatedAt: z.iso.datetime().nullable(),
-});
-export type PaySettings = z.infer<typeof PaySettingsSchema>;
 
 // ---- Slip contents ----------------------------------------------------------------------------
 

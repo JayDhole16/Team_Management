@@ -11,9 +11,7 @@ import {
   type PayLineBody,
   type PayMonth,
   type PayMonthActionResult,
-  type PaySettings,
   type PaySkipReason,
-  type PaySettingsBody,
   type PaySlip,
   type PaySlipDetails,
   type PaySlipSummary,
@@ -118,11 +116,15 @@ export async function getEmployeeSalary(
   return {
     userId,
     monthlySalary: user.salary?.monthlyRupees ?? null,
+    kmRatePaise: user.salary?.kmRatePaise ?? null,
     updatedAt: iso(user.salary?.updatedAt ?? null),
   };
 }
 
-/** Owner only. Freelancers are paid per task (409). Audited without the amount. */
+/**
+ * Owner only. Freelancers are paid per task (409). A field worker's salary comes with their own
+ * rate per km (decided 2026-12-11; 0 allowed); others have none. Audited without the amounts.
+ */
 export async function setEmployeeSalary(
   ctx: ServiceContext,
   ownerId: string,
@@ -138,43 +140,36 @@ export async function setEmployeeSalary(
         'FREELANCER_NO_SALARY',
       );
     }
+    const rate = body.kmRatePaise ?? null;
+    if (body.monthlySalary !== null && user.workType === 'FIELD' && rate === null) {
+      throw conflict('Enter the travelling allowance per km too (0 if none).', 'KM_RATE_REQUIRED');
+    }
+    if (user.workType !== 'FIELD' && rate !== null) {
+      throw conflict('A rate per km is only for field workers.', 'KM_RATE_FIELD_ONLY');
+    }
     if (body.monthlySalary === null) await repos.salaries.remove(userId);
-    else await repos.salaries.upsert(userId, body.monthlySalary, ownerId);
+    else {
+      await repos.salaries.upsert(
+        userId,
+        { monthlyRupees: body.monthlySalary, kmRatePaise: rate },
+        ownerId,
+      );
+    }
     await repos.audit.record({
       actorUserId: ownerId,
       action: 'salary.changed',
       entity: 'user',
       entityId: userId,
-      // Never the amount.
-      meta: { hadSalary: user.salary !== null, hasSalary: body.monthlySalary !== null },
+      // Never the amounts.
+      meta: {
+        hadSalary: user.salary !== null,
+        hasSalary: body.monthlySalary !== null,
+        hasKmRate: body.monthlySalary !== null && rate !== null,
+      },
       at: now,
     });
   });
   return getEmployeeSalary(ctx, userId);
-}
-
-export async function getPaySettings(ctx: ServiceContext): Promise<PaySettings> {
-  const row = await ctx.data.repos.paySettings.get();
-  return { kmRatePaise: row?.kmRatePaise ?? 0, updatedAt: iso(row?.updatedAt ?? null) };
-}
-
-export async function setPaySettings(
-  ctx: ServiceContext,
-  ownerId: string,
-  body: PaySettingsBody,
-): Promise<PaySettings> {
-  const now = ctx.clock();
-  await ctx.data.transaction(async (repos) => {
-    await repos.paySettings.set(body.kmRatePaise, ownerId);
-    await repos.audit.record({
-      actorUserId: ownerId,
-      action: 'pay_settings.changed',
-      entity: 'pay_settings',
-      meta: { field: 'kmRate' },
-      at: now,
-    });
-  });
-  return getPaySettings(ctx);
 }
 
 // ---- Calculation ------------------------------------------------------------------------------
@@ -214,15 +209,16 @@ async function compute(ctx: ServiceContext, user: Employee, month: string): Prom
     );
     return statement.tasksPay > PAY_TOTAL_MAX ? 'TOO_LARGE' : statement;
   }
-  if (!user.salary) return 'NO_SALARY';
-  const { first, last } = monthBounds(month);
   const field = user.workType === 'FIELD';
-  const [holidays, leaves, daily, kmDays, settings] = await Promise.all([
+  // A field worker's pay terms are the salary and their own rate per km (someone switched to
+  // Field later has no rate yet: listed under "No salary entered" until the owner adds it).
+  if (!user.salary || (field && user.salary.kmRatePaise === null)) return 'NO_SALARY';
+  const { first, last } = monthBounds(month);
+  const [holidays, leaves, daily, kmDays] = await Promise.all([
     repos.holidays.listBetween(first, last),
     repos.paidLeaves.listBetween(user.id, first, last),
     monthDayTotals(ctx, user.id, month, now),
     field ? monthKmDays(repos, user.id, month) : Promise.resolve(null),
-    field ? repos.paySettings.get() : Promise.resolve(null),
   ]);
   const details = calculateSalary({
     month,
@@ -233,7 +229,7 @@ async function compute(ctx: ServiceContext, user: Employee, month: string): Prom
     leaveDays: leaves.map((l) => dbDateToString(l.day)),
     dailyWorkedSec: daily,
     kmByDay: kmDays ? kmDays.map((d) => ({ date: d.date, km: d.km })) : null,
-    kmRatePaise: field ? (settings?.kmRatePaise ?? 0) : null,
+    kmRatePaise: field ? (user.salary.kmRatePaise ?? 0) : null,
   });
   if (!details) return 'NOT_EMPLOYED';
   return detailsPay(details) > PAY_TOTAL_MAX ? 'TOO_LARGE' : details;
@@ -359,7 +355,12 @@ export async function payMonthOverview(ctx: ServiceContext, month: string): Prom
     slips: slips.map(toSummary),
     total: slips.reduce((s, r) => s + r.totalRupees, 0),
     noSalary: employees
-      .filter((u) => u.workType !== 'FREELANCER' && !u.salary && !withSlip.has(u.id))
+      .filter(
+        (u) =>
+          u.workType !== 'FREELANCER' &&
+          (!u.salary || (u.workType === 'FIELD' && u.salary.kmRatePaise === null)) &&
+          !withSlip.has(u.id),
+      )
       .map((u) => ({ userId: u.id, name: u.name, workType: u.workType })),
   };
 }
@@ -539,7 +540,10 @@ export async function recalculateSlip(
     );
   }
   if (result === 'NO_SALARY') {
-    throw conflict('Enter a monthly salary on the Employee page first.', 'NO_SALARY');
+    throw conflict(
+      'Enter the monthly salary (for a field worker also the rate per km) on the Employee page first.',
+      'NO_SALARY',
+    );
   }
   if (result === 'NOT_EMPLOYED') {
     throw conflict('This person did not work for the company in that month.', 'NOT_EMPLOYED');

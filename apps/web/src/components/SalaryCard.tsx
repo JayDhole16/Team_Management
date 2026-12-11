@@ -3,18 +3,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { fetchEmployeeSalary, fetchEmployeeSlips, saveEmployeeSalary } from '../api/salary';
-import { parseSalary, SLIP_KIND_LABEL, slipStatus } from '../lib/salary';
+import { kmRateText, parseKmRate, parseSalary, SLIP_KIND_LABEL, slipStatus } from '../lib/salary';
 import { formatRupees } from '../lib/tasks';
 import { formatMonth } from '../lib/time';
 import { Badge, Button, Card, ErrorBox, Field } from './ui';
 
 /**
  * Phase 17, owner only: an employee's monthly salary (Office and Field workers; freelancers are
- * paid per task) and their slips or statements. Sub-admins never see this card.
+ * paid per task) and their slips or statements. A field worker also has their own travelling
+ * allowance per km, saved together with the salary. Sub-admins never see this card.
  */
 export function SalaryCard({ userId, workType }: { userId: string; workType: WorkType }) {
   const queryClient = useQueryClient();
   const freelancer = workType === 'FREELANCER';
+  const field = workType === 'FIELD';
   const salary = useQuery({
     queryKey: ['salary', 'employee', userId],
     queryFn: () => fetchEmployeeSalary(userId),
@@ -25,14 +27,24 @@ export function SalaryCard({ userId, workType }: { userId: string; workType: Wor
     queryFn: () => fetchEmployeeSlips(userId),
   });
   const [text, setText] = useState<string | null>(null);
+  const [rateText, setRateText] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const current = salary.data?.monthlySalary ?? null;
+  const currentRate = salary.data?.kmRatePaise ?? null;
   const value = text ?? (current === null ? '' : String(current));
+  const rateValue = rateText ?? (currentRate === null ? '' : kmRateText(currentRate));
   const parsed = parseSalary(value);
+  const parsedRate = parseKmRate(rateValue);
+  // A field worker's salary needs a rate (0 if none); without a salary the rate is not kept.
+  const rateNeeded = field && parsed.ok && parsed.rupees !== null;
+  const rateOk = !rateNeeded || parsedRate.ok;
+  const changed = text !== null || rateText !== null;
   const save = useMutation({
-    mutationFn: (monthly: number | null) => saveEmployeeSalary(userId, monthly),
+    mutationFn: (terms: { monthlySalary: number | null; kmRatePaise: number | null }) =>
+      saveEmployeeSalary(userId, terms),
     onSuccess: async () => {
       setText(null);
+      setRateText(null);
       setSaved(true);
       await queryClient.invalidateQueries({ queryKey: ['salary'] });
     },
@@ -40,7 +52,11 @@ export function SalaryCard({ userId, workType }: { userId: string; workType: Wor
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSaved(false);
-    if (parsed.ok) save.mutate(parsed.rupees);
+    if (!parsed.ok || !rateOk) return;
+    save.mutate({
+      monthlySalary: parsed.rupees,
+      kmRatePaise: rateNeeded && parsedRate.ok ? parsedRate.paise : null,
+    });
   }
 
   return (
@@ -53,7 +69,7 @@ export function SalaryCard({ userId, workType }: { userId: string; workType: Wor
         </p>
       ) : (
         <>
-          <form onSubmit={onSubmit} className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <form onSubmit={onSubmit} className="flex flex-col gap-2 sm:flex-row sm:items-start">
             <Field
               label="Monthly salary (₹)"
               inputMode="numeric"
@@ -66,12 +82,40 @@ export function SalaryCard({ userId, workType }: { userId: string; workType: Wor
               hint="Empty: no salary (no slip)."
               className="sm:w-56"
             />
-            <Button type="submit" loading={save.isPending} disabled={!parsed.ok || text === null}>
+            {field && (
+              <Field
+                label="Travelling allowance per km (₹)"
+                inputMode="decimal"
+                value={rateValue}
+                onChange={(e) => {
+                  setSaved(false);
+                  setRateText(e.target.value);
+                }}
+                error={
+                  rateOk
+                    ? undefined
+                    : rateValue.trim() === ''
+                      ? 'Enter the rate per km (0 if none)'
+                      : 'Use a number like 3.50 (at most ₹1,000)'
+                }
+                hint="Paid on top of the salary for straight-line km (as on Field visits)."
+                className="sm:w-64"
+              />
+            )}
+            <Button
+              type="submit"
+              className="sm:mt-6"
+              loading={save.isPending}
+              disabled={!parsed.ok || !rateOk || !changed}
+            >
               Save salary
             </Button>
           </form>
           <p className="text-sm text-gray-600">
-            Only you see this. A changed salary is used when a draft slip is made or recalculated.
+            Only you see this.{' '}
+            {field
+              ? 'Pay = salary by hours worked + km × this rate. Changes are used when a draft slip is made or recalculated.'
+              : 'A changed salary is used when a draft slip is made or recalculated.'}
           </p>
           {saved && (
             <p className="text-sm text-green-700" role="status">
