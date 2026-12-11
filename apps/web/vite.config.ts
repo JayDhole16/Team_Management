@@ -12,9 +12,13 @@ export default defineConfig({
   server: {
     port: 5173,
     // Only with LK_TUNNEL=1: lets a Cloudflare quick tunnel (https://<random>.trycloudflare.com)
-    // reach the dev server for testing on a phone (docs/DEV_ENVIRONMENT.md). Off by default so
-    // the dev server is not reachable from the internet by accident. Close the tunnel after use.
-    allowedHosts: process.env.LK_TUNNEL === '1' ? ['.trycloudflare.com'] : [],
+    // or an ngrok tunnel (https://<name>.ngrok-free.dev) reach the dev server for testing on a
+    // phone (docs/DEV_ENVIRONMENT.md). Off by default so the dev server is not reachable from the
+    // internet by accident. Close the tunnel after use.
+    allowedHosts:
+      process.env.LK_TUNNEL === '1'
+        ? ['.trycloudflare.com', '.ngrok-free.dev', '.ngrok-free.app', '.ngrok.app']
+        : [],
     proxy: {
       // Same origin in dev, so no CORS and the httpOnly refresh cookie just works.
       '/api': apiTarget,

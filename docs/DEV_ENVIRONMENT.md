@@ -23,7 +23,7 @@
 
 ## Connecting the machines during development
 - Same Wi-Fi: the MacBook agent uses `http://<laptop-LAN-IP>:4000`. On Windows, allow that port through the firewall for the private network only.
-- Browser camera access needs HTTPS (localhost counts as secure). To test registration from the MacBook or your phone, run a free Cloudflare quick tunnel: `cloudflared tunnel --url http://localhost:4000`. It prints a temporary https address. Use it for testing only; the address changes every run.
+- Browser camera access needs HTTPS (localhost counts as secure). To test registration from the MacBook or your phone, start the dev server with tunnels allowed (PowerShell: `$env:LK_TUNNEL='1'; pnpm dev`; Git Bash: `LK_TUNNEL=1 pnpm dev`), then run a free tunnel to the website on port 5173: `cloudflared tunnel --url http://localhost:5173` or `ngrok http 5173`. It prints a temporary https address. Without `LK_TUNNEL=1` the dev server answers a tunnel with 403 "Blocked request. This host is not allowed." Use it for testing only, and close the tunnel after use.
 - The agent loads its own screens from the app files, so its camera does not need the HTTPS address.
 - Never test enforcement (app and website blocking) on your own account. Use a separate standard user on the MacBook (Phase 10).
 
