@@ -18,6 +18,7 @@ import { TeamHoursPage } from '../pages/employee/team/TeamHoursPage';
 import { TeamLivePage } from '../pages/employee/team/TeamLivePage';
 import { TeamMemberPage } from '../pages/employee/team/TeamMemberPage';
 import { UpdatesPage as MyUpdatesPage } from '../pages/employee/UpdatesPage';
+import { ChatsPage } from '../pages/ChatsPage';
 import { CompletionPage } from '../pages/CompletionPage';
 import { HealthPage } from '../pages/HealthPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
@@ -89,6 +90,9 @@ export const router = createBrowserRouter([
           { path: 'tasks', element: <TasksPage /> },
           { path: 'completion', element: <CompletionPage /> },
           { path: 'updates', element: <UpdatesPage /> },
+          // Phase 18.
+          { path: 'chats', element: <ChatsPage base="/owner" /> },
+          { path: 'chats/:id', element: <ChatsPage base="/owner" /> },
           { path: 'more', element: <MorePage /> },
         ],
       },
@@ -109,6 +113,9 @@ export const router = createBrowserRouter([
           { path: 'travel', element: <MyTravelPage /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'completion', element: <CompletionPage /> },
+          // Phase 18.
+          { path: 'chats', element: <ChatsPage base="/me" /> },
+          { path: 'chats/:id', element: <ChatsPage base="/me" /> },
           { path: 'more', element: <EmployeeMorePage /> },
           // Phase 13: sub-admins only (the server checks the departments on every request).
           {

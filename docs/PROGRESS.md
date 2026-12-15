@@ -22,6 +22,8 @@ Update this at the end of every phase (the `/phase` command does it).
 | 16 | Breaks, holidays, paid leave, working-hours alerts | done | 2026-12-10 (follow-up 2026-12-11) | Follow-up: quit, sign-out and a silent agent count as breaks; a holiday removes paid leave on its day; End day pauses the 9-hour clock. Office and Field workers pick Lunch (30 min, once) or Tea (15 min, twice) within 1 hour a day (web and agent); when none fits, "Your breaks for today are over": End day or ask the owner for an extra break (minutes typed; owner approves or rejects). Reminder when the break time is up, BREAK_OVERRUN 5 min later, "8 hours done", DAY_SHORT, DAY_OVER_9H (WORKDAY alerts with beep, toast, push). Owner Holidays page and Paid leave per employee; no rules on Sundays, holidays, paid leave or for freelancers. See "Phase 16" below. |
 | 17 | Salary slips and freelancer statements | done | 2026-12-11 | Owner sets each Office or Field worker's monthly salary, and each field worker's own rate per km with it. Slips are made as drafts on the 10th (owner only) and published to employees on the 12th, then locked. Pay = salary for Mon-Sat working days minus holidays, paid leave in full, the other days by the share of 8 h a day worked (capped), plus km x rate for field workers. Freelancers get a statement of tasks completed in the month. Bonus and deduction lines, unlock to correct, PDF download (pdf-lib). Owner Salary page and slip page, a Salary card on the Employee page, employee My salary. See "Phase 17" below. |
 | 11 | Packaging and deployment | done (on-site and device checks pending) | 2026-12-11 | Production Docker image (API + web app on one port) and `deploy/` (compose with PostgreSQL and a cloudflared container, `.env.production.example`, install/update/backup/restore scripts for Windows, `.sh` for Linux), docs/DEPLOYMENT.md with the server-PC checklist, public `/downloads` page with one-line install scripts (Mac ad-hoc signing, Windows per-user), agent installers 1.0.0 (`dist:win`, `dist:mac`, `installers:collect`), real client IP behind the tunnel (`CLIENT_IP_HEADER`). Dry run on this laptop passed. See "Phase 11" below. |
+| 18 | Chat | done | 2026-12-16 | One-to-one chats and one group per project, in the website (owner and employees). Who may write to whom is checked on the server: the owner with anyone, same department, a shared project, a sub-admin and their departments' employees; when that stops holding, the old chat is read-only. Text only (2,000 characters), unread badges, live refresh (ids only on the socket), push "From X" without the text, rate limit. The owner reads every chat (All chats, read-only). Consent v8. See "Phase 18" below. |
+| 19 | Clients | todo | | Client accounts that chat only with the owner and send project requests. Starts when the user says so. |
 | 12 | Hardening and handover | todo | | |
 
 ## Phase 0 — Bootstrap monorepo (done 2026-10-18)
@@ -918,7 +920,7 @@ Client change request of 2026-12-09 (see Decisions); built before Phases 11 and 
 - Socket rooms: a grant or revoke right while a page connects, or two quick changes, could leave a socket in the wrong rooms until its token ended. The rooms are now checked again after joining, and room changes run one after another.
 - A grant and a Remove at the same moment could leave access on a removed employee: both lock the employee's row; Bring back also clears any grant (it never gives access back).
 - A department can be archived only when it has no job roles (otherwise new employees could still join it); the Archive button shows only then.
-- Push subscriptions are deleted when a sub-admin's last access goes and when an employee is removed; any employee may unsubscribe.
+- Push subscriptions are deleted when a sub-admin's last access goes and when an employee is removed; any employee may unsubscribe. (Since Phase 18 they stay when the last access goes: every employee may have them, for chat.)
 - A department rename refreshes its sub-admins' pages; Remove and Bring back refresh the department counts; a reconnect refreshes the team member lists.
 - Tests added: own alerts, score hidden, "acknowledged by" and the audit, the archive guard, rename event, Bring back clearing a grant, push clean-up, unsubscribe without access, a socket test for department rooms (own and other departments' alerts never arrive; a revoke stops live status at once), and the e2e now adds a job role, moves it and archives the empty department on desktop and phone.
 
@@ -1142,6 +1144,43 @@ Client request: "while adding employee ask for full time and part time; part tim
 - **Tests:** shared `schedule.test.ts` (14); server `schedule.test.ts` (4), part-time cases in `workday-rules.test.ts` and `salary-calc.test.ts`, `routes/part-time.test.ts` (invite -> registration copy, strict complete body, owner-only 403s, freelancer refusals, notices/alerts at their hours, short day), `routes/salary.test.ts` moved to the 1st; web `employeePatch`, `salary`, `workday` cases.
 - **Security review** (2026-12-15): nothing critical or high; rules 8 and 9 hold, amounts are in no log, audit, socket or push. Fixed: (1) Medium: a part-timer's time-at-work limit is their hours + 1 hour, or + their break time if longer (2 Lunch + 4 Tea is 2 hours), and DAY_OVER_9H alerts store that limit in `workday_target_minutes`; (2) a finished code (used, revoked, expired) keeps no salary or rate (cleared in the same UPDATE; migration `20261215190000_part_time_checks` adds the check and clears old rows); (3) more database checks: 15-minute steps, terms only on invites, salary and rate limits, a rate only with a salary, a freelancer is always full time; (4) `planBreak` reads the work type and schedule again under the lock; (5) tests that sub-admins get 403 on the code list, invites, the schedule and the salary.
 - **Note:** the desktop agent builds its notice texts from the shared package: rebuild and reinstall the agents, or a part-timer's agent shows "Your 8 hours are done" at their own target time.
+
+## Phase 18 — Chat (done 2026-12-16)
+Client request of 2026-12-15: "employees from the same department and working on the same project can chat with each other, not only with the admin and sub-admin". The user's answers of 2026-12-16 are under Decisions.
+
+**Built**
+- Data: migration `20261215190552_chat`: `chats` (DIRECT with an ordered user pair, unique; PROJECT with a unique project; CHECK `chats_shape`), `chat_messages` (body 1-2,000 characters, CHECK), `chat_reads` (last read per person and chat).
+- Shared `schemas/chat.ts`: summaries, messages, a page (50, oldest first, `nextBefore`), contacts, strict bodies, `chatPreview` (80 characters), the `chat:message` socket event (ids and time only). Consent **v8** with a chat paragraph; `CHAT_MIN_CONSENT`.
+- Server:
+  - Rules, pure and unit-tested (`services/chat-rules.ts`): `mayDirect` (not yourself, both active; the owner; the same non-archived department; a shared project; one manages the other's department), the read-only reasons, the stored pair order.
+  - `chat.service.ts`, `chat.repository.ts`, `routes/chats.ts` (9 routes; `/chats/all` owner only). The rules are checked on every send, so a chat made when it was allowed becomes read-only after a department or project change or a removal. A chat you may not read answers 404, the same as one that does not exist; an unknown person gives the same `CHAT_NOT_ALLOWED` as a refused one.
+  - Sending: consent, readable, may send, then the rate limit (150 per person per 15 minutes); the message, the chat's time and the sender's read mark in one transaction.
+  - Socket `chat:message` to `owner` and each member's room; push through `pushChatMessage` (members other than the sender; the owner only for their own chats and the project groups; one per chat and person a minute; gone subscriptions deleted). Push subscribe and config are now open to every employee.
+- Web:
+  - `ChatsPage` for `/owner/chats` and `/me/chats` (`/:id` opens a chat): list and conversation side by side from 768 px, separate screens on a phone; New chat with search; Show older messages; Ctrl+Enter sends; read-only notice; consent card on `CHAT_CONSENT_NEEDED`; Enable notifications.
+  - Owner: **Chats** in the menu with an unread badge and as a phone tab (Tasks moved to More); **All chats** tab. Employees: **Chats** in the menu and the tab bar (Updates and team pages for sub-admins moved accordingly); the employee More page shows team links only to sub-admins.
+  - The project page has **Open group chat** (owner, and the project's sub-admin).
+  - Realtime: `chat:message` refetches the `chats` queries quietly; reconnect refetches them.
+
+**Tests**
+- `chat-rules.test.ts` (7).
+- `routes/chats.test.ts` (13): contacts by department and project; a DM with unread and read, refused across departments, unknown person; project group for members, 404 for others; another employee 404 on a DM; the owner reads all, cannot write in others' chats, reading marks nothing; All chats 403 for an employee and a sub-admin; a sub-admin and their department; read-only after a department move and after deactivation; validation 400s and 401; paging 50 + 5; the rate limit; consent v7 gives `CHAT_CONSENT_NEEDED` and no unread; text in no log and no bus event; employees subscribe to push and the push has the name without the text, throttled.
+- Web `lib/chat.test.ts` (4), `realtime/effects.test.ts` (chat), shared `field.test.ts` (consent v8).
+
+- Review fixes (below): `routes/chats.test.ts` +5 (a sub-admin without departments leaves their project groups; members without v8 hear nothing; the owner's read is audited once a day; paging in the same millisecond and a foreign cursor; the owner's push endpoint cannot be taken over); `team.test.ts` and `auth.test.ts` updated for push open to every employee and `GET /chats/all`.
+
+**Security review** (2026-12-16): nothing Critical or High. Fixed:
+- Medium: a sub-admin whose last department was taken away stayed in the group chats of the projects they ran (`projects.manager_id` is cleared only on Remove) and could message those people. A project's sub-admin now counts as a member only while they have a non-archived department grant.
+- Members who have not accepted v8 get no socket event or push for a group message.
+- Taking away a sub-admin's last department no longer deletes their push subscriptions (they now carry chat pushes; team alerts stop on their own). The audit row no longer has `pushSubscriptionsRemoved`.
+- An employee can no longer move the owner's push endpoint to themselves on a shared browser (409 `PUSH_ENDPOINT_TAKEN`).
+- The owner opening a chat between two others writes an audit row `chat.read_by_owner` (ids and the day, once per chat a day; never text).
+- The web page uses a chat id from the address only when it is a UUID, and the API paths encode it.
+- The chat list loads only the two people of each chat and the viewer's projects once (it loaded every active person per chat).
+- Also fixed: paging used a time cursor that skipped messages in the same millisecond; `before` / `nextBefore` are now message ids.
+- Open, a decision for you: how long chats are kept (now forever, also after someone is removed; consent v8 names no period, unlike location's 13 months).
+
+**Not included (agreed)**: files and pictures, editing or deleting messages, chat in the desktop agent, auto-delete.
 
 ## Change 2026-12-11: field workers' km measured automatically while working
 The user asked for km to be measured like Strava, without check-ins; a check-in now only names a place. The worker, their sub-admin and the owner see the km per day and month.
@@ -1590,6 +1629,7 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
   - Field workers: phone only, no agent, hours from Start day, location at Start day, check-ins and End day; travelling allowance = straight-line km x rate.
   - Freelancers: fixed price per task, hours per task shown, desktop agent without blocking, monthly statement.
 - 2026-12-09: all consents are taken (client approved consent v2026-12-v5); the Own laptops switch starts On.
+- Phase 18 chat (2026-12-16), the user's answers: (1) an employee chats with employees of the same department OR of a shared project, as well as with the owner and their sub-admin; (2) one-to-one chats plus one group per project; (3) the owner can read every chat (said in consent v8); (4) for Phase 19, clients see their request's status and %. My calls in the plan the user approved: chats are kept (no auto-delete); a chat whose rule no longer holds stays readable but read-only; text only, 2,000 characters; no chat in the desktop agent.
 - Field route tracking (2026-12-11), the user's answers:
   - km is measured on the website while My Day is open (an Android background app was not chosen).
   - Sub-admins see the full Field visits of their departments' field workers.
@@ -1639,6 +1679,10 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 
 ## Manual checks pending
 (Things a human must verify on real devices.)
+- [ ] Phase 18 [SETUP]: run `pnpm db:migrate` (chats, messages, read marks), then restart `pnpm dev`.
+- [ ] Phase 18 [LEGAL]: send consent v8 (chat; the owner can read every chat) to the client for approval. Every employee accepts it on the website or in the agent (the agent asks before signing in).
+- [ ] Phase 18 [DECISION]: how long chats are kept (now forever, also after someone is removed). If there is a period, it goes into the consent text and a cleanup job.
+- [ ] Phase 18 [TEST] on two phones through the tunnel: a same-department DM, a project group, a refused cross-department chat, All chats read-only for the owner, a push with the name and no text.
 - [ ] Field tracking [SETUP]: run `pnpm db:migrate` (point kind TRACK), then restart `pnpm dev`.
 - [ ] Field tracking [DECISION]: send consent v7 (field workers' route tracking, sub-admins see visits) to the client for approval; every employee accepts it again (field workers on My Day, others in the agent).
 - [ ] Field tracking [TEST] on a real Android phone and an iPhone through the tunnel: accept v7, Start day, walk or ride about 500 m with My Day open and watch "km today" rise; lock the phone for a minute (the gap is a straight line); take a break and move (not counted); End day. Then My travel, the owner's Field visits and a sub-admin's Team field visits.

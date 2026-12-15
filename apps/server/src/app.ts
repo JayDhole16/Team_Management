@@ -30,6 +30,7 @@ import { registerJobRoleRoutes } from './routes/job-roles';
 import { registerLiveRoutes } from './routes/live';
 import { registerMeRoutes } from './routes/me';
 import { registerProjectRoutes } from './routes/projects';
+import { registerChatRoutes } from './routes/chats';
 import { registerPushRoutes } from './routes/push';
 import { registerRegisterRoutes } from './routes/register';
 import { registerReportRoutes } from './routes/reports';
@@ -43,7 +44,7 @@ import { registerWorkdayRoutes } from './routes/workday';
 import { recordSecurityAlert } from './services/alert.service';
 import { createLimiters, type Limiters, type ServiceContext } from './services/context';
 import { createLiveTracker, type LiveTracker } from './services/live.service';
-import { pushAlert } from './services/push.service';
+import { pushAlert, pushChatMessage } from './services/push.service';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -149,6 +150,9 @@ export function buildApp(deps: AppDeps, options: { logger?: FastifyServerOptions
   ctx.bus.on('alert:created', ({ alert }) =>
     ctx.background.spawn('push alert', () => pushAlert(ctx, alert)),
   );
+  ctx.bus.on('chat:message', (e) =>
+    ctx.background.spawn('push chat message', () => pushChatMessage(ctx, e)),
+  );
   ctx.bus.on('presence:changed', ({ userId }) => liveTracker.schedule(userId));
   attachRealtime(app, ctx);
 
@@ -177,6 +181,7 @@ export function buildApp(deps: AppDeps, options: { logger?: FastifyServerOptions
   registerAlertRoutes(app, ctx);
   registerLiveRoutes(app, ctx);
   registerPushRoutes(app, ctx);
+  registerChatRoutes(app, ctx);
   registerRestrictionRoutes(app, ctx);
   registerWorkdayRoutes(app, ctx);
   registerHolidayRoutes(app, ctx);

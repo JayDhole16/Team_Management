@@ -2,21 +2,13 @@ import { useEffect } from 'react';
 import { useUser } from '../auth/AuthProvider';
 import { SoundButton } from '../components/AlertViews';
 import { useTeamAccess, useTeamOpenAlertCount } from '../components/TeamViews';
+import { useChatUnread } from '../pages/ChatsPage';
 import { ToastProvider } from '../components/Toasts';
 import { employeeLogoutWarning } from '../lib/logout-warning';
 import { registerServiceWorker } from '../lib/push';
 import { AlertSoundProvider } from '../realtime/AlertSoundProvider';
 import { RealtimeProvider } from '../realtime/RealtimeProvider';
 import { AppShell, type NavItem } from './AppShell';
-
-/** The phone tab bar of an employee who is not a sub-admin (five tabs). */
-const ownTabs: NavItem[] = [
-  { to: '/me', label: 'My Day', end: true },
-  { to: '/me/tasks', label: 'My tasks' },
-  { to: '/me/updates', label: 'Updates' },
-  { to: '/me/hours', label: 'My hours' },
-  { to: '/me/profile', label: 'Profile' },
-];
 
 /**
  * The left menu adds Completion (Phase 14) and My salary (Phase 17); on a phone they are links on
@@ -27,6 +19,7 @@ const ownNav: NavItem[] = [
   { to: '/me/tasks', label: 'My tasks' },
   { to: '/me/completion', label: 'Completion' },
   { to: '/me/updates', label: 'Updates' },
+  { to: '/me/chats', label: 'Chats' },
   { to: '/me/hours', label: 'My hours' },
   { to: '/me/salary', label: 'My salary' },
   { to: '/me/profile', label: 'Profile' },
@@ -55,18 +48,28 @@ function EmployeeShell() {
   const team = useTeamAccess();
   const subAdmin = (team.data?.departments.length ?? 0) > 0;
   const open = useTeamOpenAlertCount(subAdmin).data?.count;
-  // Phone notifications of team alerts need the service worker (owner pages register it too).
-  useEffect(() => {
-    if (subAdmin) registerServiceWorker();
-  }, [subAdmin]);
+  const chatUnread = useChatUnread().data?.count;
+  // Phone notifications (team alerts, Phase 18: chat messages) need the service worker.
+  useEffect(() => registerServiceWorker(), []);
+  const chats: NavItem = { to: '/me/chats', label: 'Chats', badge: chatUnread };
 
   // 2026-12-11: a field worker's own travel (on a phone: the link on My Day).
-  const own: NavItem[] =
+  const own: NavItem[] = (
     user.workType === 'FIELD'
       ? ownNav.flatMap((item) =>
           item.to === '/me/hours' ? [item, { to: '/me/travel', label: 'My travel' }] : [item],
         )
-      : ownNav;
+      : ownNav
+  ).map((item) => (item.to === '/me/chats' ? chats : item));
+  // Phase 18: the phone tabs of an employee who is not a sub-admin: My hours, My salary, Profile
+  // and Completion are under More (Chats took a tab).
+  const ownTabs: NavItem[] = [
+    { to: '/me', label: 'My Day', end: true },
+    { to: '/me/tasks', label: 'My tasks' },
+    { to: '/me/updates', label: 'Updates' },
+    chats,
+    { to: '/me/more', label: 'More' },
+  ];
   if (!subAdmin) {
     return <AppShell nav={own} tabs={ownTabs} logoutWarning={employeeLogoutWarning} />;
   }
@@ -79,10 +82,11 @@ function EmployeeShell() {
     { to: '/me/team/tasks', label: 'Team tasks' },
     { to: '/me/team/field-visits', label: 'Team field visits' },
   ];
+  // Phase 18: Chats took the Updates tab (Updates is under More).
   const tabs: NavItem[] = [
     { to: '/me', label: 'My Day', end: true },
     { to: '/me/tasks', label: 'My tasks' },
-    { to: '/me/updates', label: 'Updates' },
+    chats,
     { to: '/me/team', label: 'Team', badge: open },
     { to: '/me/more', label: 'More' },
   ];

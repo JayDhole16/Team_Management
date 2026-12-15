@@ -138,6 +138,15 @@ Tags: [DECISION] ask the client · [SETUP] install or configure · [TEST] check 
 - [SETUP] Change the seeded owner password, rotate every secret in .env, confirm .env is not in git, restore-test a backup.
 - Hand over: source code, credentials, docs/DEPLOYMENT.md, owner and employee guides, a walkthrough session. Then request the final 50% payment per the quotation.
 
+## Phase 18 Chat (client request 2026-12-15)
+- [LEGAL] The client approves consent v8 (new paragraph: chat messages are stored, the owner can read every chat, also between employees; messages are never used by the AI).
+- [SETUP] On the server PC: run `deploy\update.ps1` (or `update.sh`); it applies the migration. Rebuild and reinstall the desktop agents: every employee must accept v8 in the agent (or on the website) before the agent signs in again.
+- [DECISION] Tell employees: they can message people of their own department and of their projects, the owner and their sub-admin; the owner can read every chat; there is no file sharing and no editing or deleting of messages.
+- [TEST] On two phones: Rahul (Development) messages Priya (Development); Neha (Graphics) cannot message Rahul until they share a project; the owner sees both in All chats but cannot write in them; a push says "From Rahul Sharma" without the text.
+
+## Phase 19 Clients (not started)
+- [DECISION] Confirm the plan before it starts: clients see no employee names, a client can never become an employee, only the owner handles client requests.
+
 ## After delivery (tell the client)
 - Keep the GPU PC updated and on UPS power; check backups monthly.
 - After a macOS update, re-check the agent's permissions.

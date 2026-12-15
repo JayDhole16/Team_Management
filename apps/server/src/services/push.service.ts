@@ -60,6 +60,19 @@ export async function subscribePush(
   }
   const { repos } = ctx.data;
   const existing = await repos.pushSubscriptions.findByEndpoint(body.endpoint);
+  if (existing && existing.userId !== userId) {
+    // A shared browser: an employee pressing "Enable notifications" must not silently take the
+    // owner's idle and security alerts away from it (Phase 18 opened push to every employee).
+    const holder = await repos.users.findById(existing.userId);
+    const me = await repos.users.findById(userId);
+    if (holder?.role === 'OWNER' && holder.status === 'ACTIVE' && me?.role !== 'OWNER') {
+      throw new AppError(
+        409,
+        'PUSH_ENDPOINT_TAKEN',
+        "This browser already gets the owner's notifications. Use your own browser or phone.",
+      );
+    }
+  }
   if (existing?.userId !== userId) {
     if ((await repos.pushSubscriptions.countForUser(userId)) >= MAX_PUSH_SUBSCRIPTIONS) {
       throw badRequest(
@@ -185,4 +198,80 @@ export async function pushAlert(
     }),
   );
   return { sent, failed, removed };
+}
+
+/** Phase 18: at most one chat notification per chat and person in this time. */
+export const CHAT_PUSH_GAP_MS = 60_000;
+const lastChatPush = new Map<string, number>();
+
+/** "New message from Rahul" (in a project group: "Rahul in Website"). Never the text. */
+export function chatPushPayload(
+  e: { chatId: string; senderName: string; projectTitle: string | null },
+  owner: boolean,
+): PushPayload {
+  return {
+    title: 'New message',
+    body: e.projectTitle ? `${e.senderName} in ${e.projectTitle}` : `From ${e.senderName}`,
+    url: `${owner ? '/owner' : '/me'}/chats/${e.chatId}`,
+    tag: `chat:${e.chatId}`,
+  };
+}
+
+/**
+ * Phase 18: tells the other people of a chat about a new message on their phones and browsers.
+ * The owner only for chats they are in (not the ones they may merely read). Throttled per chat
+ * and person; the message text is never sent.
+ */
+export async function pushChatMessage(
+  ctx: ServiceContext,
+  e: {
+    chatId: string;
+    senderId: string;
+    senderName: string;
+    projectTitle: string | null;
+    memberIds: string[];
+    ownerIsMember: boolean;
+  },
+): Promise<{ sent: number }> {
+  const sender = ctx.push;
+  if (!sender) return { sent: 0 };
+  const { repos } = ctx.data;
+  const nowMs = ctx.clock().getTime();
+  for (const [key, at] of lastChatPush)
+    if (nowMs - at >= CHAT_PUSH_GAP_MS) lastChatPush.delete(key);
+  const ownerSubs = e.ownerIsMember ? await repos.pushSubscriptions.listForOwners() : [];
+  const ownerIds = new Set(ownerSubs.map((s) => s.userId));
+  const others = e.memberIds.filter((id) => id !== e.senderId && !ownerIds.has(id));
+  const subs = [
+    ...ownerSubs
+      .filter((s) => s.userId !== e.senderId)
+      .map((sub) => ({ sub, payload: JSON.stringify(chatPushPayload(e, true)) })),
+    ...(await repos.pushSubscriptions.listForUsers(others)).map((sub) => ({
+      sub,
+      payload: JSON.stringify(chatPushPayload(e, false)),
+    })),
+  ].filter(({ sub }) => {
+    const key = `${e.chatId}:${sub.userId}`;
+    const last = lastChatPush.get(key);
+    return last === undefined || nowMs - last >= CHAT_PUSH_GAP_MS;
+  });
+  let sent = 0;
+  const pushedUsers = new Set<string>();
+  await Promise.all(
+    subs.map(async ({ sub, payload }) => {
+      const result = await sender.send(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        payload,
+      );
+      if (result.ok) {
+        sent += 1;
+        pushedUsers.add(sub.userId);
+        await repos.pushSubscriptions.touch(sub.id, ctx.clock());
+      } else if (result.gone) {
+        await repos.pushSubscriptions.deleteById(sub.id);
+      }
+    }),
+  );
+  for (const userId of pushedUsers) lastChatPush.set(`${e.chatId}:${userId}`, nowMs);
+  return { sent };
 }

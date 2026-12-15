@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ChatMessageEventSchema } from './chat';
 import { IdleReasonSchema } from './alerts';
 import { DeviceModeSchema, IdSchema, WorkTypeSchema } from './common';
 import { LiveStatusSchema } from './live';
@@ -107,6 +108,8 @@ export const SessionChangedEventSchema = z.object({ at: z.iso.datetime() });
 export const TeamAccessChangedEventSchema = z.object({ at: z.iso.datetime() });
 
 export const OwnerSocketEvents = {
+  // Phase 18: a new chat message (ids only). The owner hears of every chat (they can read all).
+  'chat:message': ChatMessageEventSchema,
   'status:changed': StatusChangedEventSchema,
   'idle:alert': IdleAlertEventSchema,
   'security:alert': SecurityAlertEventSchema,
@@ -121,6 +124,8 @@ export const OwnerSocketEvents = {
 } as const;
 
 export const EmployeeSocketEvents = {
+  // Phase 18: a new message in one of their chats (ids only).
+  'chat:message': ChatMessageEventSchema,
   'task:assigned': TaskAssignedEventSchema,
   'session:changed': SessionChangedEventSchema,
   'team:access-changed': TeamAccessChangedEventSchema,

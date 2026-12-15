@@ -71,6 +71,20 @@ export interface AppEvents {
   /** The employee's open session started or ended (web, agent, auto-close, replayed heartbeats).
    *  Their own browser tabs refresh the timer at once (`session:changed` to `user:<id>`). */
   'session:changed': { userId: string; at: string };
+  /**
+   * Phase 18: a chat message was stored. Never the text: the sockets get ids, the push only the
+   * sender's name (and the project's title for a group). `memberIds`: the chat's people besides
+   * the owner of a project group (the owner hears of every chat on the socket).
+   */
+  'chat:message': {
+    chatId: string;
+    senderId: string;
+    senderName: string;
+    projectTitle: string | null;
+    memberIds: string[];
+    ownerIsMember: boolean;
+    at: string;
+  };
   /** Phase 17: one of the employee's slips was published (month only, never an amount). */
   'salary:published': { userId: string; month: string };
   /** Phase 17: the owner unlocked one of the employee's slips (month only). */

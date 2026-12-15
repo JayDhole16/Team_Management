@@ -302,8 +302,8 @@ describe('departments and sub-admins (Phase 13)', () => {
         })
       ).map((a) => a.meta),
     ).toEqual([
-      { added: [(await dept('Graphics')).id], removed: [], pushSubscriptionsRemoved: 0 },
-      { added: [], removed: [(await dept('Graphics')).id], pushSubscriptionsRemoved: 0 },
+      { added: [(await dept('Graphics')).id], removed: [] },
+      { added: [], removed: [(await dept('Graphics')).id] },
     ]);
     // Only the owner can give access.
     expect(
@@ -468,8 +468,9 @@ describe('departments and sub-admins (Phase 13)', () => {
     expect(await h.db.departmentManager.count({ where: { userId: rahul.userId } })).toBe(0);
   });
 
-  it('push subscriptions go when the last access goes, and on Remove', async () => {
-    await setup(fakePushSender());
+  it('push subscriptions stay when the last access goes (chat, Phase 18) and go on Remove', async () => {
+    const push = fakePushSender();
+    await setup(push);
     const subscribe = (token: string, endpoint: string) =>
       call('POST', '/api/v1/push/subscribe', token, {
         endpoint,
@@ -477,25 +478,21 @@ describe('departments and sub-admins (Phase 13)', () => {
         expirationTime: null,
       });
     const editing = (await dept('Editing')).id;
-    await makeSubAdmin(rahul.userId, [editing, (await dept('Graphics')).id]);
-    expect((await subscribe(rahul.accessToken, FCM)).statusCode).toBe(200);
-    // One department left: still subscribed.
     await makeSubAdmin(rahul.userId, [editing]);
-    expect(await h.db.pushSubscription.count({ where: { userId: rahul.userId } })).toBe(1);
+    expect((await subscribe(rahul.accessToken, FCM)).statusCode).toBe(200);
     await makeSubAdmin(rahul.userId, []);
-    expect(await h.db.pushSubscription.count({ where: { userId: rahul.userId } })).toBe(0);
-    // The test clock stands still, so all three changes have the same time.
-    const audits = await h.db.auditLog.findMany({
-      where: { action: 'employee.sub_admin_changed', entityId: rahul.userId },
-    });
-    expect(audits.map((a) => a.meta)).toContainEqual(
-      expect.objectContaining({ added: [], pushSubscriptionsRemoved: 1 }),
-    );
-    // Without access they may still remove a subscription of theirs (nothing left here).
+    expect(await h.db.pushSubscription.count({ where: { userId: rahul.userId } })).toBe(1);
+    // But no team alert reaches Rahul's phone any more.
+    await idleAlert(sam.accessToken);
+    await idleAlert(priya.accessToken);
+    await h.drain();
+    expect(push.sent).toEqual([]);
+    // They may still remove the subscription.
     const del = await call('DELETE', '/api/v1/push/subscribe', rahul.accessToken, {
       endpoint: FCM,
     });
     expect(del.statusCode, del.body).toBe(200);
+    expect(await h.db.pushSubscription.count({ where: { userId: rahul.userId } })).toBe(0);
 
     await makeSubAdmin(rahul.userId, [editing]);
     await subscribe(rahul.accessToken, FCM);
@@ -513,7 +510,8 @@ describe('departments and sub-admins (Phase 13)', () => {
       expirationTime: null,
     });
     expect(sub.statusCode, sub.body).toBe(200);
-    // An employee who is not a sub-admin cannot.
+    // An employee who is not a sub-admin may subscribe too (chat pushes, Phase 18), but gets no
+    // team alerts: checked below, Sam's phone gets nothing.
     expect(
       (
         await call('POST', '/api/v1/push/subscribe', sam.accessToken, {
@@ -522,7 +520,7 @@ describe('departments and sub-admins (Phase 13)', () => {
           expirationTime: null,
         })
       ).statusCode,
-    ).toBe(403);
+    ).toBe(200);
 
     await idleAlert(sam.accessToken);
     // Rahul's own alert is not pushed to Rahul (he is not in Editing, but checked anyway).

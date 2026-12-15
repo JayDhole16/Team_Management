@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { InviteBodySchema } from './codes';
 import {
+  CHAT_MIN_CONSENT,
   CONSENT_HISTORY,
   CONSENT_TEXT,
   CONSENT_VERSION,
@@ -95,9 +96,17 @@ describe('field location', () => {
 });
 
 describe('consent versions', () => {
-  it('is ordered, with v7 the current one', () => {
+  it('is ordered, with v8 (chat) the current one', () => {
     expect(CONSENT_HISTORY.at(-1)).toBe(CONSENT_VERSION);
-    expect(CONSENT_VERSION).toBe('2026-12-v7');
+    expect(CONSENT_VERSION).toBe('2026-12-v8');
+    expect(consentAtLeast('2026-12-v7', CHAT_MIN_CONSENT)).toBe(false);
+    expect(consentAtLeast('2026-12-v8', CHAT_MIN_CONSENT)).toBe(true);
+    expect(consentAtLeast('2026-12-v8', TRACKING_MIN_CONSENT)).toBe(true);
+  });
+
+  it('says the owner can read every chat', () => {
+    expect(CONSENT_TEXT).toContain('the owner can read every chat');
+    expect(CONSENT_TEXT).toContain('Messages are never used by the AI.');
   });
 
   it('tracks the route only for people who accepted v7', () => {

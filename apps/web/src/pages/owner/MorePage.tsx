@@ -16,6 +16,7 @@ export function MorePage() {
         <p className="text-sm text-gray-600">{user.email}</p>
       </Card>
       {[
+        { to: '/owner/tasks', label: 'Tasks' },
         { to: '/owner/updates', label: unread > 0 ? `Updates (${unread} unread)` : 'Updates' },
         { to: '/owner/employees', label: 'Employees' },
         { to: '/owner/field-visits', label: 'Field visits' },

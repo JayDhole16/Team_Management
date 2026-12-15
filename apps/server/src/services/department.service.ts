@@ -220,16 +220,14 @@ export async function setManagedDepartments(
     }
     await repos.departments.addGrants(userId, added, ownerId, now);
     if (removed.length > 0) await repos.departments.removeGrants(userId, removed);
-    // No access left: their phones stop getting team alerts (they cannot unsubscribe from
-    // the team pages any more).
-    const pushRemoved =
-      target.size === 0 ? await repos.pushSubscriptions.deleteAllForUser(userId) : 0;
+    // Push subscriptions stay (since Phase 18 every employee may have them, for chat): team alerts
+    // are pushed only to the department's current sub-admins, so they stop on their own.
     await repos.audit.record({
       actorUserId: ownerId,
       action: 'employee.sub_admin_changed',
       entity: 'user',
       entityId: userId,
-      meta: { added, removed, pushSubscriptionsRemoved: pushRemoved },
+      meta: { added, removed },
       at: now,
     });
     return { employee: toEmployee(user, [...target].sort()), changed: true };

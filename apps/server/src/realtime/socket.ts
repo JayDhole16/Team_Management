@@ -287,6 +287,13 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
     ctx.bus.on('session:changed', (e) =>
       io.to(userRoom(e.userId)).emit('session:changed', { at: e.at }),
     ),
+    // Phase 18: ids only. The owner hears of every chat (they can read all); the members on
+    // their own rooms (the sender's other tabs too).
+    ctx.bus.on('chat:message', (e) =>
+      io
+        .to([OWNER_ROOM, ...e.memberIds.map(userRoom)])
+        .emit('chat:message', { chatId: e.chatId, senderId: e.senderId, at: e.at }),
+    ),
     ctx.bus.on('salary:published', (e) =>
       io.to(userRoom(e.userId)).emit('salary:published', { month: e.month }),
     ),

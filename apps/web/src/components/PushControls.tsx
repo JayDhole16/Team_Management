@@ -12,11 +12,11 @@ import { Button, Card, ErrorBox, Notice } from './ui';
 const PUSH_STATE_KEY = ['push-state'] as const;
 
 /**
- * "Enable notifications" (PRD O-14): idle and security alerts reach this phone or computer
- * even when the page is closed. On iPhone it works only for the installed app, so the hint
- * comes first.
+ * "Enable notifications" (PRD O-14): idle and security alerts (Phase 18: new chat messages too)
+ * reach this phone or computer even when the page is closed. One subscription per device serves
+ * both. On iPhone it works only for the installed app, so the hint comes first.
  */
-export function PushControls({ team = false }: { team?: boolean }) {
+export function PushControls({ team = false, chat = false }: { team?: boolean; chat?: boolean }) {
   const queryClient = useQueryClient();
   const support = pushSupportFrom(currentPushEnvironment());
   const config = useQuery({
@@ -51,9 +51,11 @@ export function PushControls({ team = false }: { team?: boolean }) {
     <Card className="space-y-2">
       <h2 className="font-semibold">Phone notifications</h2>
       <p className="text-sm text-gray-700">
-        {team
-          ? 'Get idle and restricted mode alerts of your team on this device even when this page is closed.'
-          : 'Get idle and security alerts on this device even when this page is closed.'}
+        {chat
+          ? 'Get a notification on this device when someone messages you, even when this page is closed (the message itself is not shown).'
+          : team
+            ? 'Get idle and restricted mode alerts of your team on this device even when this page is closed.'
+            : 'Get idle and security alerts on this device even when this page is closed.'}
       </p>
       {support === 'ios-install' && (
         <Notice tone="amber">

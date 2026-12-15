@@ -106,3 +106,15 @@ The client asked for departments with sub-admins, a completion tab, field worker
 **Goal:** safe to hand to the client.
 **Prompt:** Run /review-phase over the whole codebase and fix Must-fix items. Add a load sanity script simulating 50 agents sending heartbeats. Write docs/QA_CHECKLIST.md for manual tests on a real company MacBook, a personal MacBook and a Windows laptop, including the full registration flow (valid code, expired, revoked, wrong code, reused code, duplicate face, abandoned registration). Write a short owner guide and employee guide in simple English (and Hinglish headings). Seed demo data. Final README.
 **Accept:** no Critical/High security findings open; QA checklist completed on real devices; guides reviewed by me; tag a release.
+
+## Client change request (2026-12-15): Phases 18-19
+The client asked for chat between employees (same department or same project) as well as with the owner and sub-admins, and for clients who can chat only with the owner and send project requests. The user's answers of 2026-12-16 are in docs/PROGRESS.md under Decisions. Phase 18 is built first; Phase 19 starts only when the user says so.
+
+## Phase 18 — Chat
+**Goal:** one-to-one chats and project group chats inside the website.
+**Prompt:** Who may start or write in a one-to-one chat is checked on the server: the owner with anyone; a sub-admin with the owner and the employees of their departments; an employee with employees of the same department or of a shared project (a task in it, or its sub-admin), with the owner and with their department's sub-admin. When the rule stops holding (job role, department or project change, removal) the old chat stays readable but read-only. One group chat per project: the owner, the project's sub-admin and everyone with a task in it. Text only, at most 2,000 characters, shown as plain text; no files, editing or deleting; no chat in the desktop agent. Live updates over the socket carry only ids; unread counts; push "New message / From X" without the text, at most one a minute per chat; a rate limit per person. The owner can read every chat (an "All chats" tab, read-only for chats they are not in). New consent v8 that says so; employees use chat only after accepting it. Chats are kept (no auto-delete).
+**Accept:** the rules hold in route tests (allowed, refused, read-only, 404 for chats you may not read, owner-only All chats with employee and sub-admin 403); text never in logs, the event bus, socket events or pushes; validation 400s; paging; the rate limit; consent v8 required.
+
+## Phase 19 — Clients (not started)
+**Goal:** clients log in, chat only with the owner and send project requests.
+**Prompt (draft, to confirm with the user):** a Client option on Add new employee; client registration without face scan or desktop agent; client pages My projects (status and % only, no employee names), New project request and Chat (owner only); `project_requests` with Accept / Decline by the owner. A client can never become an employee.

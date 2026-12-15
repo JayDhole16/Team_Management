@@ -18,6 +18,20 @@ export function createConsentRepository(db: Db) {
         })
       ).map((r) => r.consentVersion),
 
+    /** Phase 18: which of these users accepted one of `versions`. */
+    usersWithAnyOf: async (
+      userIds: readonly string[],
+      versions: readonly string[],
+    ): Promise<Set<string>> => {
+      if (userIds.length === 0) return new Set();
+      const rows = await db.consentRecord.findMany({
+        where: { userId: { in: [...userIds] }, consentVersion: { in: [...versions] } },
+        select: { userId: true },
+        distinct: ['userId'],
+      });
+      return new Set(rows.map((r) => r.userId));
+    },
+
     /** When this user first accepted one of `versions`; null when never. */
     firstAcceptedOf: async (userId: string, versions: readonly string[]): Promise<Date | null> =>
       (

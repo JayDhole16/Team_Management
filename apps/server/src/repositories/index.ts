@@ -4,6 +4,7 @@ import { createAlertRepository } from './alert.repository';
 import { createAuditRepository } from './audit.repository';
 import { createBlockedAttemptRepository } from './blocked-attempt.repository';
 import { createHolidayRepository, createPaidLeaveRepository } from './calendar.repository';
+import { createChatRepository } from './chat.repository';
 import { createConsentRepository } from './consent.repository';
 import { createDayEndRepository } from './day-end.repository';
 import { createDepartmentRepository } from './department.repository';
@@ -70,6 +71,7 @@ export function createRepos(db: Db) {
     salaries: createSalaryRepository(db),
     payMonths: createPayMonthRepository(db),
     paySlips: createPaySlipRepository(db),
+    chats: createChatRepository(db),
   };
 }
 export type Repos = ReturnType<typeof createRepos>;

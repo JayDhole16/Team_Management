@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { SoundButton, useOpenAlertCount } from '../components/AlertViews';
 import { ToastProvider } from '../components/Toasts';
 import { useUnreadUpdates } from '../components/UpdateViews';
+import { useChatUnread } from '../pages/ChatsPage';
 import { registerServiceWorker } from '../lib/push';
 import { AlertSoundProvider } from '../realtime/AlertSoundProvider';
 import { RealtimeProvider } from '../realtime/RealtimeProvider';
@@ -23,11 +24,14 @@ export function OwnerLayout() {
 function OwnerShell() {
   const unread = useUnreadUpdates().data?.count;
   const open = useOpenAlertCount().data?.count;
+  const chatUnread = useChatUnread().data?.count;
   const alerts: NavItem = { to: '/owner/alerts', label: 'Alerts', badge: open };
+  const chats: NavItem = { to: '/owner/chats', label: 'Chats', badge: chatUnread };
   const nav: NavItem[] = [
     { to: '/owner', label: 'Overview', end: true },
     { to: '/owner/live', label: 'Live status' },
     alerts,
+    chats,
     { to: '/owner/projects', label: 'Projects' },
     { to: '/owner/tasks', label: 'Tasks' },
     { to: '/owner/completion', label: 'Completion' },
@@ -41,13 +45,14 @@ function OwnerShell() {
     { to: '/owner/access-rules', label: 'Access rules' },
     { to: '/downloads', label: 'Agent downloads' },
   ];
-  // Phone tab bar (docs/SCREENS.md): Updates, Employees, Field visits, Departments, Holidays,
-  // Salary, Projects, Completion, Invites and Access rules are under More, whose badge counts unread updates.
+  // Phone tab bar (docs/SCREENS.md): Tasks (Phase 18: Chats took its tab), Updates, Employees,
+  // Field visits, Departments, Holidays, Salary, Projects, Completion, Invites and Access rules
+  // are under More, whose badge counts unread updates.
   const tabs: NavItem[] = [
     { to: '/owner', label: 'Overview', end: true },
     { to: '/owner/live', label: 'Live' },
     alerts,
-    { to: '/owner/tasks', label: 'Tasks' },
+    chats,
     { to: '/owner/more', label: 'More', badge: unread },
   ];
   return <AppShell nav={nav} tabs={tabs} headerExtra={<SoundButton compact />} />;

@@ -84,8 +84,7 @@ describe('RBAC on every route', () => {
         'GET /api/v1/alerts/open-count',
         'PATCH /api/v1/alerts/:id/ack',
         'POST /api/v1/alerts/ack-all',
-        'GET /api/v1/push/config',
-        'POST /api/v1/push/subscribe',
+        'GET /api/v1/chats/all',
         'GET /api/v1/restriction',
         'PATCH /api/v1/restriction',
         'POST /api/v1/allowlist',
@@ -121,7 +120,7 @@ describe('RBAC on every route', () => {
     }
   });
 
-  it('team routes (Phase 13) are for sub-admins only, and push for the owner and sub-admins', () => {
+  it('team routes (Phase 13) are for sub-admins only; push is for everyone signed in (Phase 18)', () => {
     const team = h.app.routeAuthTable
       .filter((r) => r.auth !== 'public' && r.auth.includes('MANAGER'))
       .map((r) => `${r.method} ${r.url} ${[...r.auth].join('+')}`);
@@ -136,16 +135,23 @@ describe('RBAC on every route', () => {
         'POST /api/v1/team/alerts/ack-all MANAGER',
         'GET /api/v1/team/field-workers MANAGER',
         'GET /api/v1/field/visits OWNER+MANAGER',
-        'GET /api/v1/push/config OWNER+MANAGER',
-        'POST /api/v1/push/subscribe OWNER+MANAGER',
       ]),
     );
-    // Anyone signed in may remove their own push subscription (a former sub-admin too).
+    // Phase 18: every employee may get chat pushes, so push config, subscribe and unsubscribe
+    // are for anyone signed in (alert pushes still go only to the owner and sub-admins).
     expect(
       h.app.routeAuthTable
-        .filter((r) => r.url === '/api/v1/push/subscribe' && r.method === 'DELETE')
-        .map((r) => (r.auth === 'public' ? 'public' : [...r.auth].join('+'))),
-    ).toEqual(['OWNER+EMPLOYEE']);
+        .filter((r) => r.url.startsWith('/api/v1/push/'))
+        .map(
+          (r) => `${r.method} ${r.url} ${r.auth === 'public' ? 'public' : [...r.auth].join('+')}`,
+        )
+        .filter((r) => !r.startsWith('HEAD'))
+        .sort(),
+    ).toEqual([
+      'DELETE /api/v1/push/subscribe OWNER+EMPLOYEE',
+      'GET /api/v1/push/config OWNER+EMPLOYEE',
+      'POST /api/v1/push/subscribe OWNER+EMPLOYEE',
+    ]);
     // No route lets every employee in through MANAGER by mistake.
     expect(
       h.app.routeAuthTable.filter(

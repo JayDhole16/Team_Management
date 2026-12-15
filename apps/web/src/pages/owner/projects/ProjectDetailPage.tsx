@@ -1,7 +1,9 @@
 import type { ProjectDetail, Task } from '@lk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
+import { useUser } from '../../../auth/AuthProvider';
+import { openProjectChat } from '../../../api/chats';
 import { listDepartments } from '../../../api/departments';
 import { listEmployees } from '../../../api/employees';
 import { listJobRoles } from '../../../api/jobRoles';
@@ -52,6 +54,13 @@ export function ProjectDetailPage({ scope = 'owner' }: { scope?: WorkScope }) {
   const [form, setForm] = useState<TaskFormTarget | null>(null);
   const invalidate = useInvalidateTasks();
   const remove = useMutation({ mutationFn: deleteTask, onSuccess: invalidate });
+  const user = useUser();
+  const navigate = useNavigate();
+  // Phase 18: the project's group chat (the owner, its sub-admin and everyone with a task in it).
+  const chat = useMutation({
+    mutationFn: () => openProjectChat(id),
+    onSuccess: (c) => void navigate(`${scope === 'owner' ? '/owner' : '/me'}/chats/${c.id}`),
+  });
 
   if (project.isPending) return <Spinner label="Loading project…" />;
   // An error wins over the last copy: a sub-admin whose project was taken back gets a 404
@@ -79,7 +88,17 @@ export function ProjectDetailPage({ scope = 'owner' }: { scope?: WorkScope }) {
       >
         ‹ All projects
       </Link>
-      <PageHeader title={p.title} />
+      <PageHeader
+        title={p.title}
+        actions={
+          scope === 'owner' || p.managerId === user.id ? (
+            <Button variant="secondary" loading={chat.isPending} onClick={() => chat.mutate()}>
+              Open group chat
+            </Button>
+          ) : undefined
+        }
+      />
+      <ErrorBox error={chat.error} />
       <ProgressBar {...percentOf(p.counts)} />
       <SummaryCard key={p.updatedAt} project={p} />
       {scope === 'owner' && <SubAdminCard project={p} />}

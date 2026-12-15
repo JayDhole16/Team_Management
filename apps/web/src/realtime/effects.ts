@@ -121,6 +121,9 @@ export function ownerEffects(e: OwnerEvent): RealtimeEffects {
       };
     case 'update:new':
       return none('updates', 'updates-unread');
+    // Phase 18: ids only; the chat pages and the unread badge refetch (no toast: the badge says it).
+    case 'chat:message':
+      return none('chats');
     // Phase 14: `task:changed` follows every status change and refreshes the same pages.
     case 'task:status-changed':
       return none();
@@ -155,8 +158,10 @@ export function reconnectKeys(role: 'OWNER' | 'EMPLOYEE'): string[] {
         'projects',
         'project',
         'completion',
+        'chats',
       ]
     : [
+        'chats',
         'my-tasks',
         'my-today',
         'my-hours',
@@ -196,6 +201,9 @@ export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
         },
         beep: false,
       };
+    // Phase 18: a new message in one of their chats (the badge and the open chat refetch).
+    case 'chat:message':
+      return none('chats');
     case 'session:changed':
       // Started or stopped in another tab or the desktop agent: refresh the timer at once, and
       // (Phase 15) "Working on", which a break or End day clears, and a field worker's points.

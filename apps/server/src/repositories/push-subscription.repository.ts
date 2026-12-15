@@ -33,7 +33,7 @@ export function createPushSubscriptionRepository(db: Db) {
       return count;
     },
 
-    /** Phase 13: a sub-admin whose last access went, or a removed employee. */
+    /** A removed employee (Phase 13). */
     async deleteAllForUser(userId: string): Promise<number> {
       const { count } = await db.pushSubscription.deleteMany({ where: { userId } });
       return count;

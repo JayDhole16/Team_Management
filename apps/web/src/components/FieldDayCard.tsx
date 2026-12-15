@@ -27,14 +27,28 @@ export function useMyConsent(enabled: boolean) {
   return useQuery({ queryKey: MY_CONSENT_KEY, queryFn: getMyConsent, enabled });
 }
 
-/** Shown before Start day until the current consent (with the location paragraph) is accepted. */
-export function FieldConsentCard() {
+/**
+ * Shown before Start day until the current consent (with the location paragraph) is accepted.
+ * Phase 18: also on the Chats page (the text now covers chat) with its own title and line.
+ */
+export function FieldConsentCard({
+  title = 'Before you start: consent',
+  intro = 'The consent text has changed. Please read it and agree before you start your day.',
+  onAccepted,
+}: {
+  title?: string;
+  intro?: string;
+  onAccepted?: () => void;
+} = {}) {
   const queryClient = useQueryClient();
   const consent = useMyConsent(true);
   const [agreed, setAgreed] = useState(false);
   const accept = useMutation({
     mutationFn: acceptMyConsent,
-    onSuccess: (data) => queryClient.setQueryData(MY_CONSENT_KEY, data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(MY_CONSENT_KEY, data);
+      onAccepted?.();
+    },
     // The text changed while it was open: load the new one.
     onError: () => void queryClient.invalidateQueries({ queryKey: MY_CONSENT_KEY }),
   });
@@ -45,10 +59,8 @@ export function FieldConsentCard() {
 
   return (
     <Card className="space-y-3">
-      <h2 className="font-semibold">Before you start: consent</h2>
-      <p className="text-sm text-gray-700">
-        The consent text has changed. Please read it and agree before you start your day.
-      </p>
+      <h2 className="font-semibold">{title}</h2>
+      <p className="text-sm text-gray-700">{intro}</p>
       <div className="max-h-80 space-y-3 overflow-y-auto rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-800">
         {/* Plain text paragraphs, never HTML. */}
         {text.split('\n\n').map((paragraph, i) => (

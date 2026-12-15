@@ -1,5 +1,6 @@
-// Service worker of the owner dashboard and of sub-admins (PRD O-14, Phase 13). It only shows
-// push notifications for idle and security alerts and opens the page the server named on tap. It caches nothing (no offline mode),
+// Service worker of the owner dashboard and of employees (PRD O-14, Phase 13, Phase 18). It only
+// shows push notifications (idle and security alerts, new chat messages without their text) and
+// opens the page the server named on tap. It caches nothing (no offline mode),
 // so the app never runs stale code.
 
 const DEFAULT_URL = '/owner/alerts';

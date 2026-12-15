@@ -314,3 +314,19 @@ describe('salary (Phase 17)', () => {
     });
   });
 });
+
+describe('chat (Phase 18)', () => {
+  const payload = { chatId: ID, senderId: ID, at: AT };
+  it('a new message only refreshes the chat lists, quietly, for owner and employees', () => {
+    for (const fx of [
+      ownerEffects({ event: 'chat:message', payload }),
+      employeeEffects({ event: 'chat:message', payload }),
+    ]) {
+      expect(fx).toEqual({ invalidate: ['chats'], toast: null, beep: false });
+    }
+  });
+  it('a reconnect refetches chats', () => {
+    expect(reconnectKeys('OWNER')).toContain('chats');
+    expect(reconnectKeys('EMPLOYEE')).toContain('chats');
+  });
+});

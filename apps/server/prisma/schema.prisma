@@ -60,6 +60,12 @@ enum FieldLocationStatus {
   NOT_SENT
 }
 
+/// Phase 18: a one-to-one chat or a project's group chat.
+enum ChatKind {
+  DIRECT
+  PROJECT
+}
+
 enum CodePurpose {
   INVITE
   PASSWORD_RESET
@@ -201,44 +207,44 @@ enum CodeStatus {
 }
 
 model User {
-  id                    String      @id @default(uuid()) @db.Uuid
+  id                    String         @id @default(uuid()) @db.Uuid
   /// Always stored lowercased (emails compare case-insensitively).
-  email                 String      @unique
+  email                 String         @unique
   name                  String
   phone                 String?
-  emergencyContactName  String?     @map("emergency_contact_name")
-  emergencyContactPhone String?     @map("emergency_contact_phone")
+  emergencyContactName  String?        @map("emergency_contact_name")
+  emergencyContactPhone String?        @map("emergency_contact_phone")
   /// Calendar date in Asia/Kolkata. Owner-only field.
-  joiningDate           DateTime    @map("joining_date") @db.Date
-  passwordHash          String      @map("password_hash")
+  joiningDate           DateTime       @map("joining_date") @db.Date
+  passwordHash          String         @map("password_hash")
   role                  UserRole
-  status                UserStatus  @default(ACTIVE)
-  jobRoleId             String?     @map("job_role_id") @db.Uuid
+  status                UserStatus     @default(ACTIVE)
+  jobRoleId             String?        @map("job_role_id") @db.Uuid
   /// Owner-only. Null for the owner account.
-  deviceMode            DeviceMode? @map("device_mode")
+  deviceMode            DeviceMode?    @map("device_mode")
   /// Phase 15, owner-only. Changed only while no session is open.
-  workType              WorkType    @default(OFFICE) @map("work_type")
+  workType              WorkType       @default(OFFICE) @map("work_type")
   /// 2026-12-15, owner-only. PART_TIME: their own hours a day (not counting breaks) and their own
   /// number of Lunch and Tea breaks; the three columns are null for FULL_TIME.
   employmentType        EmploymentType @default(FULL_TIME) @map("employment_type")
-  partTimeDayMinutes    Int?        @map("part_time_day_minutes")
-  lunchBreaks           Int?        @map("lunch_breaks")
-  teaBreaks             Int?        @map("tea_breaks")
-  idleIntervalMin       Int         @default(20) @map("idle_interval_min")
+  partTimeDayMinutes    Int?           @map("part_time_day_minutes")
+  lunchBreaks           Int?           @map("lunch_breaks")
+  teaBreaks             Int?           @map("tea_breaks")
+  idleIntervalMin       Int            @default(20) @map("idle_interval_min")
   /// AES-256-GCM encrypted (iv | tag | ciphertext). Never logged, never returned.
-  faceTemplate          Bytes?      @map("face_template")
-  faceModelVersion      String?     @map("face_model_version")
-  faceEnrolledAt        DateTime?   @map("face_enrolled_at")
+  faceTemplate          Bytes?         @map("face_template")
+  faceModelVersion      String?        @map("face_model_version")
+  faceEnrolledAt        DateTime?      @map("face_enrolled_at")
   /// When the one stored profile photo (PRD Q13) was taken; null when there is none. The
   /// encrypted bytes live in profile_photos, so this row stays small (it is read on every request).
-  profilePhotoAt        DateTime?   @map("profile_photo_at")
-  createdAt             DateTime    @default(now()) @map("created_at")
-  updatedAt             DateTime    @updatedAt @map("updated_at")
-  deactivatedAt         DateTime?   @map("deactivated_at")
+  profilePhotoAt        DateTime?      @map("profile_photo_at")
+  createdAt             DateTime       @default(now()) @map("created_at")
+  updatedAt             DateTime       @updatedAt @map("updated_at")
+  deactivatedAt         DateTime?      @map("deactivated_at")
   /// Sign-in version. Every access, refresh and device token carries the value it was issued
   /// with; "sign out everywhere" (password reset, token reuse, deactivation) adds 1, so every
   /// older token stops working at once, including ones issued while the reset was running.
-  tokenVersion          Int         @default(0) @map("token_version")
+  tokenVersion          Int            @default(0) @map("token_version")
 
   jobRole            JobRole?              @relation(fields: [jobRoleId], references: [id])
   devices            Device[]
@@ -284,6 +290,11 @@ model User {
   salariesEdited     Salary[]              @relation("SalaryEditedBy")
   paySlips           PaySlip[]             @relation("PaySlipUser")
   payLinesCreated    PaySlipLine[]
+  /// Phase 18: chat.
+  directChatsA       Chat[]                @relation("ChatUserA")
+  directChatsB       Chat[]                @relation("ChatUserB")
+  chatMessages       ChatMessage[]
+  chatReads          ChatRead[]
 
   @@index([role, status])
   @@map("users")
@@ -390,37 +401,37 @@ model Device {
 }
 
 model AccessCode {
-  id               String      @id @default(uuid()) @db.Uuid
-  purpose          CodePurpose
+  id                 String          @id @default(uuid()) @db.Uuid
+  purpose            CodePurpose
   /// HMAC-SHA256 of the normalized code (keyed with CODE_HASH_SECRET). The code itself is never stored.
-  codeHash         String      @unique @map("code_hash")
-  createdById      String      @map("created_by") @db.Uuid
+  codeHash           String          @unique @map("code_hash")
+  createdById        String          @map("created_by") @db.Uuid
   /// PASSWORD_RESET / FACE_RESCAN: the employee the code is for.
-  targetUserId     String?     @map("target_user_id") @db.Uuid
-  presetJobRoleId  String?     @map("preset_job_role_id") @db.Uuid
+  targetUserId       String?         @map("target_user_id") @db.Uuid
+  presetJobRoleId    String?         @map("preset_job_role_id") @db.Uuid
   /// INVITE only. Chosen by the owner; the employee can never change it.
-  deviceMode       DeviceMode? @map("device_mode")
+  deviceMode         DeviceMode?     @map("device_mode")
   /// INVITE only (Phase 15). Chosen by the owner; the employee can never change it.
-  workType         WorkType?   @map("work_type")
+  workType           WorkType?       @map("work_type")
   /// INVITE only (2026-12-15). Chosen by the owner, copied to the user at registration; the
   /// employee never sees or sends these. Salary in whole rupees, rate per km in paise.
   employmentType     EmploymentType? @map("employment_type")
-  partTimeDayMinutes Int?        @map("part_time_day_minutes")
-  lunchBreaks        Int?        @map("lunch_breaks")
-  teaBreaks          Int?        @map("tea_breaks")
-  monthlySalary      Int?        @map("monthly_salary")
-  kmRatePaise        Int?        @map("km_rate_paise")
-  note             String?
-  expiresAt        DateTime    @map("expires_at")
-  status           CodeStatus  @default(ACTIVE)
-  claimedAt        DateTime?   @map("claimed_at")
+  partTimeDayMinutes Int?            @map("part_time_day_minutes")
+  lunchBreaks        Int?            @map("lunch_breaks")
+  teaBreaks          Int?            @map("tea_breaks")
+  monthlySalary      Int?            @map("monthly_salary")
+  kmRatePaise        Int?            @map("km_rate_paise")
+  note               String?
+  expiresAt          DateTime        @map("expires_at")
+  status             CodeStatus      @default(ACTIVE)
+  claimedAt          DateTime?       @map("claimed_at")
   /// HMAC-SHA256 of the registration token handed out at claim.
-  claimTokenHash   String?     @unique @map("claim_token_hash")
-  claimExpiresAt   DateTime?   @map("claim_expires_at")
-  usedAt           DateTime?   @map("used_at")
+  claimTokenHash     String?         @unique @map("claim_token_hash")
+  claimExpiresAt     DateTime?       @map("claim_expires_at")
+  usedAt             DateTime?       @map("used_at")
   /// The user created by this INVITE (makes /register/complete idempotent).
-  registeredUserId String?     @unique @map("registered_user_id") @db.Uuid
-  createdAt        DateTime    @default(now()) @map("created_at")
+  registeredUserId   String?         @unique @map("registered_user_id") @db.Uuid
+  createdAt          DateTime        @default(now()) @map("created_at")
 
   createdBy      User     @relation("CodeCreatedBy", fields: [createdById], references: [id])
   targetUser     User?    @relation("CodeTarget", fields: [targetUserId], references: [id])
@@ -577,6 +588,8 @@ model Project {
   createdBy User   @relation("ProjectCreatedBy", fields: [createdById], references: [id])
   manager   User?  @relation("ProjectManager", fields: [managerId], references: [id])
   tasks     Task[]
+  /// Phase 18: the project's group chat (made when it is first opened).
+  chat      Chat?
 
   @@index([createdAt])
   @@index([managerId])
@@ -668,40 +681,40 @@ model ProgressUpdate {
 /// Owner alerts (PRD O-8): idle events and security alerts. Stay open until the owner
 /// acknowledges them. Idle events (ARCHITECTURE "idle_events") are the IDLE rows.
 model Alert {
-  id             String      @id @default(uuid()) @db.Uuid
-  kind           AlertKind
+  id                   String      @id @default(uuid()) @db.Uuid
+  kind                 AlertKind
   /// IDLE: the employee. Null for most security alerts.
-  userId         String?     @map("user_id") @db.Uuid
-  idleReason     IdleReason? @map("idle_reason")
+  userId               String?     @map("user_id") @db.Uuid
+  idleReason           IdleReason? @map("idle_reason")
   /// Face match distance (FACE_MISMATCH), when the agent sends it.
-  score          Float?
+  score                Float?
   /// SECURITY: e.g. CLAIM_IP_BLOCKED.
-  securityKind   String?     @map("security_kind")
+  securityKind         String?     @map("security_kind")
   /// TAMPER: e.g. PROXY_CHANGED (checked with Zod).
-  tamperKind     String?     @map("tamper_kind")
+  tamperKind           String?     @map("tamper_kind")
   /// TAMPER: the employee's computer.
-  deviceId       String?     @map("device_id") @db.Uuid
+  deviceId             String?     @map("device_id") @db.Uuid
   /// WORKDAY (Phase 16): BREAK_REQUEST, BREAK_OVERRUN, DAY_SHORT or DAY_OVER_9H (checked with Zod).
-  workdayKind    String?     @map("workday_kind")
+  workdayKind          String?     @map("workday_kind")
   /// WORKDAY: minutes asked for (BREAK_REQUEST), the break's planned length (BREAK_OVERRUN) or
   /// the minutes worked (DAY_SHORT, DAY_OVER_9H).
-  workdayMinutes Int?        @map("workday_minutes")
+  workdayMinutes       Int?        @map("workday_minutes")
   /// WORKDAY (2026-12-15): the employee's own figure at the time: DAY_SHORT their daily target,
   /// DAY_OVER_9H their time-at-work limit (part time: their own). Null on older rows (8 / 9 h).
-  workdayTargetMinutes Int?  @map("workday_target_minutes")
+  workdayTargetMinutes Int?        @map("workday_target_minutes")
   /// SECURITY: text written by the server, never user input. TAMPER: the agent's short detail
   /// (plain text, length-capped).
-  message        String?
+  message              String?
   /// When it happened (client time for idle events, clamped).
-  at             DateTime
-  receivedAt     DateTime    @map("received_at")
+  at                   DateTime
+  receivedAt           DateTime    @map("received_at")
   /// False for an idle event that arrived late (agent offline queue) or outside a work
   /// session: stored and listed, but no beep, toast or push (decided 2026-10-20).
-  notified       Boolean     @default(true)
+  notified             Boolean     @default(true)
   /// The employee dismissed the agent's modal (Phase 9).
-  employeeAckAt  DateTime?   @map("employee_ack_at")
-  ownerAckAt     DateTime?   @map("owner_ack_at")
-  ownerAckById   String?     @map("owner_ack_by") @db.Uuid
+  employeeAckAt        DateTime?   @map("employee_ack_at")
+  ownerAckAt           DateTime?   @map("owner_ack_at")
+  ownerAckById         String?     @map("owner_ack_by") @db.Uuid
 
   user         User?         @relation("AlertEmployee", fields: [userId], references: [id])
   ownerAckBy   User?         @relation("AlertAckedBy", fields: [ownerAckById], references: [id])
@@ -1055,4 +1068,57 @@ model PaySlipLine {
 
   @@index([slipId])
   @@map("pay_slip_lines")
+}
+
+/// Phase 18: a chat. DIRECT: two people, `user_a_id` < `user_b_id` (one chat per pair, checked
+/// in SQL). PROJECT: the group of one project; its members follow the project (the owner, its
+/// sub-admin and everyone with a task in it), so they are not stored.
+model Chat {
+  id            String    @id @default(uuid()) @db.Uuid
+  kind          ChatKind
+  userAId       String?   @map("user_a_id") @db.Uuid
+  userBId       String?   @map("user_b_id") @db.Uuid
+  projectId     String?   @unique @map("project_id") @db.Uuid
+  createdAt     DateTime  @map("created_at")
+  /// Sorts the chat list; null until the first message.
+  lastMessageAt DateTime? @map("last_message_at")
+
+  userA    User?         @relation("ChatUserA", fields: [userAId], references: [id])
+  userB    User?         @relation("ChatUserB", fields: [userBId], references: [id])
+  project  Project?      @relation(fields: [projectId], references: [id])
+  messages ChatMessage[]
+  reads    ChatRead[]
+
+  @@unique([userAId, userBId])
+  @@index([userBId])
+  @@index([lastMessageAt])
+  @@map("chats")
+}
+
+/// Phase 18: one message. Plain text (shown as text, never HTML), never logged.
+model ChatMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  chatId    String   @map("chat_id") @db.Uuid
+  senderId  String   @map("sender_id") @db.Uuid
+  body      String
+  createdAt DateTime @map("created_at")
+
+  chat   Chat @relation(fields: [chatId], references: [id])
+  sender User @relation(fields: [senderId], references: [id])
+
+  @@index([chatId, createdAt])
+  @@map("chat_messages")
+}
+
+/// Phase 18: how far each person has read a chat (unread = messages from others after it).
+model ChatRead {
+  chatId     String   @map("chat_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  lastReadAt DateTime @map("last_read_at")
+
+  chat Chat @relation(fields: [chatId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@id([chatId, userId])
+  @@map("chat_reads")
 }

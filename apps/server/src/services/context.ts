@@ -26,6 +26,8 @@ export const WORKING_ON_PER_USER = 120;
 /** Route-tracking batches per field worker in the window: one every 30 s is 30, plus the sends
  *  when work stops or the page is hidden (2026-12-11). */
 export const TRACK_CALLS_PER_USER = 90;
+/** Phase 18: chat messages a person may send per 15 minutes. */
+export const CHAT_MESSAGES_PER_USER = 150;
 
 export interface Limiters {
   /** Failed logins per IP. */
@@ -49,6 +51,8 @@ export interface Limiters {
   workingOn: FailureLimiter;
   /** Route-tracking batches, per field worker. */
   track: FailureLimiter;
+  /** Phase 18: chat messages sent, per person. */
+  chat: FailureLimiter;
 }
 
 export function createLimiters(env: Pick<Env, 'CLAIM_GLOBAL_FAILURE_CAP'>, now: Clock): Limiters {
@@ -65,6 +69,7 @@ export function createLimiters(env: Pick<Env, 'CLAIM_GLOBAL_FAILURE_CAP'>, now: 
     restrictionReports: perKey(RESTRICTION_REPORTS_PER_DEVICE),
     workingOn: perKey(WORKING_ON_PER_USER),
     track: perKey(TRACK_CALLS_PER_USER),
+    chat: perKey(CHAT_MESSAGES_PER_USER),
   };
 }
 
