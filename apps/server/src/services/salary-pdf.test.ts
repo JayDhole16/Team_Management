@@ -31,6 +31,7 @@ const slip = (over: Partial<PaySlip> = {}): PaySlip => ({
     leaveDays: 1,
     workedSec: 184 * 3600,
     expectedSec: 184 * 3600,
+    dayMinutes: 480,
     dayRate: 25_000 / 24,
     leavePay: 1_042,
     workPay: 23_958,

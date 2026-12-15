@@ -3,6 +3,7 @@ import {
   IDLE_INTERVAL_MIN,
   RESTRICTION_SCOPE_LABELS,
   RESTRICTION_STATE_LABELS,
+  scheduleLabel,
   type CodeCreated,
   type Department,
   type DeviceView,
@@ -10,6 +11,7 @@ import {
   type Employee,
   type EmployeePatchBody,
   type JobRole,
+  type WorkSchedule,
   type WorkType,
 } from '@lk/shared';
 import { buildEmployeePatch } from './employeePatch';
@@ -38,6 +40,7 @@ import { InboxLink, RecentUpdates } from '../../components/UpdateViews';
 import { TaskPriceTime, TaskStatusBadge } from '../../components/TaskViews';
 import { sortTasks } from '../../lib/tasks';
 import { CodePanel } from '../../components/CodePanel';
+import { ScheduleFields } from '../../components/ScheduleFields';
 import { UserHoursCard } from '../../components/HoursViews';
 import { PaidLeaveCard } from '../../components/PaidLeaveCard';
 import { SalaryCard } from '../../components/SalaryCard';
@@ -124,6 +127,9 @@ function Profile({
     ['Job role', roleLabel(roles, emp.jobRoleId)],
     ['Department', departmentNameOf(emp.jobRoleId, roles, departments)],
     ['Work type', WORK_TYPE_LABEL[emp.workType]],
+    ...(emp.workType === 'FREELANCER'
+      ? []
+      : ([['Hours', scheduleLabel(emp.schedule)]] as [string, string][])),
     // A field worker has no desktop agent: no device and no idle checks.
     ...(emp.workType === 'FIELD'
       ? ([
@@ -419,6 +425,7 @@ function Settings({ emp, roles }: { emp: Employee; roles: JobRole[] }) {
   const [deviceMode, setDeviceMode] = useState<DeviceMode | ''>(emp.deviceMode ?? '');
   const [idle, setIdle] = useState(String(emp.idleIntervalMin));
   const [joiningDate, setJoiningDate] = useState(emp.joiningDate);
+  const [schedule, setSchedule] = useState<WorkSchedule>(emp.schedule);
   const [idleError, setIdleError] = useState<string | undefined>();
   const [noChanges, setNoChanges] = useState(false);
   const save = useMutation({
@@ -433,7 +440,14 @@ function Settings({ emp, roles }: { emp: Employee; roles: JobRole[] }) {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const result = buildEmployeePatch(emp, { jobRoleId, workType, deviceMode, idle, joiningDate });
+    const result = buildEmployeePatch(emp, {
+      jobRoleId,
+      workType,
+      deviceMode,
+      idle,
+      joiningDate,
+      schedule,
+    });
     if (!result.ok) {
       setIdleError(result.idleError);
       return;
@@ -533,6 +547,19 @@ function Settings({ emp, roles }: { emp: Employee; roles: JobRole[] }) {
           value={joiningDate}
           onChange={(e) => edited(setJoiningDate)(e.target.value)}
         />
+        {workType !== 'FREELANCER' && (
+          <div className="space-y-1 md:col-span-2">
+            <ScheduleFields
+              name={`schedule-${emp.id}`}
+              value={schedule}
+              onChange={edited(setSchedule)}
+            />
+            <p className="text-xs text-gray-600">
+              A change counts from now (today's breaks and alerts too). Salary drafts use it when
+              they are made or recalculated.
+            </p>
+          </div>
+        )}
         <div className="space-y-2 md:col-span-2">
           <ErrorBox error={save.error} />
           {save.isSuccess && <Notice tone="green">Saved.</Notice>}

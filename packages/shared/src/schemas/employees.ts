@@ -6,6 +6,7 @@ import {
   UserStatusSchema,
   WorkTypeSchema,
 } from './common';
+import { WorkScheduleSchema } from './workday';
 
 export const IDLE_INTERVAL_MIN = 5;
 export const IDLE_INTERVAL_MAX = 120;
@@ -25,6 +26,8 @@ export const EmployeeSchema = z.object({
   deviceMode: DeviceModeSchema.nullable(),
   /** Phase 15 (owner-only setting). */
   workType: WorkTypeSchema,
+  /** 2026-12-15 (owner-only setting): full time, or part time with own hours and breaks. */
+  schedule: WorkScheduleSchema,
   idleIntervalMin: z.number().int(),
   faceEnrolled: z.boolean(),
   faceModelVersion: z.string().nullable(),
@@ -57,6 +60,8 @@ export const EmployeePatchBodySchema = z
     deviceMode: DeviceModeSchema.optional(),
     /** Phase 15. Refused (409 EMPLOYEE_WORKING) while the employee has a session open. */
     workType: WorkTypeSchema.optional(),
+    /** 2026-12-15. Part time is refused for a freelancer (400 PART_TIME_FREELANCER). */
+    schedule: WorkScheduleSchema.optional(),
     idleIntervalMin: z.number().int().min(IDLE_INTERVAL_MIN).max(IDLE_INTERVAL_MAX).optional(),
     joiningDate: DateOnlySchema.optional(),
   })

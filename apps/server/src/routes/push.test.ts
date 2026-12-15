@@ -150,6 +150,7 @@ describe('push subscriptions and alert pushes', () => {
       ackByName: null,
       workdayKind: null,
       workdayMinutes: null,
+      workdayTargetMinutes: null,
       breakRequest: null,
     });
     expect(payload).toMatchObject({

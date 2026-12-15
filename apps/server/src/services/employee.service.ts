@@ -1,4 +1,10 @@
-import type { Employee, EmployeeListQuery, EmployeePatchBody } from '@lk/shared';
+import {
+  FULL_TIME,
+  scheduleLabel,
+  type Employee,
+  type EmployeeListQuery,
+  type EmployeePatchBody,
+} from '@lk/shared';
 import type { Prisma } from '../generated/prisma/client';
 import { dateOnlyToDb, dbDateToString } from '../lib/clock';
 import { badRequest, conflict, notFound } from '../lib/errors';
@@ -7,6 +13,7 @@ import type { EmployeeRow } from '../repositories/user.repository';
 import { signOutEverywhere } from './auth.service';
 import type { ServiceContext } from './context';
 import { toEmployee } from './mappers';
+import { sameSchedule, scheduleColumns, scheduleOf } from './schedule';
 import { closeOpenSession } from './session.service';
 import { closeOpenBreak, expireOpenRequests } from './workday.service';
 
@@ -34,7 +41,7 @@ export async function getEmployee(ctx: ServiceContext, id: string): Promise<Empl
 }
 
 /**
- * Owner edits job role, device mode, work type, idle interval and joining date. Changes are
+ * Owner edits job role, device mode, work type, full / part time, idle interval and joining date. Changes are
  * audited. The work type (Phase 15) changes only while no session is open, so a session never
  * runs under two rules; becoming a field worker signs their desktop agents out.
  */
@@ -79,6 +86,25 @@ export async function updateEmployee(
       if (patch.workType === 'FIELD')
         agentsSignedOut = await repos.devices.revokeAllForUser(id, now);
       if (before.workType === 'FREELANCER') await repos.taskTime.closeOpenForUser(id, now);
+    }
+    // 2026-12-15: full time / part time. A freelancer has no day rules, so part time is refused
+    // for one, and becoming a freelancer goes back to full time. Applies from the next check (the
+    // break picker and the hours notices read it each time).
+    const workTypeAfter = patch.workType ?? before.workType;
+    const scheduleBefore = scheduleOf(before);
+    let scheduleAfter = patch.schedule ?? scheduleBefore;
+    if (workTypeAfter === 'FREELANCER') {
+      if (patch.schedule?.employmentType === 'PART_TIME') {
+        throw badRequest(
+          'A freelancer is paid per task: full or part time does not apply.',
+          'PART_TIME_FREELANCER',
+        );
+      }
+      scheduleAfter = FULL_TIME;
+    }
+    if (!sameSchedule(scheduleBefore, scheduleAfter)) {
+      Object.assign(data, scheduleColumns(scheduleAfter));
+      changes.schedule = { from: scheduleLabel(scheduleBefore), to: scheduleLabel(scheduleAfter) };
     }
     if (patch.idleIntervalMin !== undefined && patch.idleIntervalMin !== before.idleIntervalMin) {
       data.idleIntervalMin = patch.idleIntervalMin;

@@ -35,6 +35,12 @@ enum WorkType {
   FREELANCER
 }
 
+/// 2026-12-15 (owner-only). Office and Field workers only; freelancers have no day rules.
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+}
+
 /// Phase 15: when a field worker's location was taken.
 enum FieldPointKind {
   START
@@ -212,6 +218,12 @@ model User {
   deviceMode            DeviceMode? @map("device_mode")
   /// Phase 15, owner-only. Changed only while no session is open.
   workType              WorkType    @default(OFFICE) @map("work_type")
+  /// 2026-12-15, owner-only. PART_TIME: their own hours a day (not counting breaks) and their own
+  /// number of Lunch and Tea breaks; the three columns are null for FULL_TIME.
+  employmentType        EmploymentType @default(FULL_TIME) @map("employment_type")
+  partTimeDayMinutes    Int?        @map("part_time_day_minutes")
+  lunchBreaks           Int?        @map("lunch_breaks")
+  teaBreaks             Int?        @map("tea_breaks")
   idleIntervalMin       Int         @default(20) @map("idle_interval_min")
   /// AES-256-GCM encrypted (iv | tag | ciphertext). Never logged, never returned.
   faceTemplate          Bytes?      @map("face_template")
@@ -390,6 +402,14 @@ model AccessCode {
   deviceMode       DeviceMode? @map("device_mode")
   /// INVITE only (Phase 15). Chosen by the owner; the employee can never change it.
   workType         WorkType?   @map("work_type")
+  /// INVITE only (2026-12-15). Chosen by the owner, copied to the user at registration; the
+  /// employee never sees or sends these. Salary in whole rupees, rate per km in paise.
+  employmentType     EmploymentType? @map("employment_type")
+  partTimeDayMinutes Int?        @map("part_time_day_minutes")
+  lunchBreaks        Int?        @map("lunch_breaks")
+  teaBreaks          Int?        @map("tea_breaks")
+  monthlySalary      Int?        @map("monthly_salary")
+  kmRatePaise        Int?        @map("km_rate_paise")
   note             String?
   expiresAt        DateTime    @map("expires_at")
   status           CodeStatus  @default(ACTIVE)
@@ -666,6 +686,9 @@ model Alert {
   /// WORKDAY: minutes asked for (BREAK_REQUEST), the break's planned length (BREAK_OVERRUN) or
   /// the minutes worked (DAY_SHORT, DAY_OVER_9H).
   workdayMinutes Int?        @map("workday_minutes")
+  /// WORKDAY (2026-12-15): the employee's own figure at the time: DAY_SHORT their daily target,
+  /// DAY_OVER_9H their time-at-work limit (part time: their own). Null on older rows (8 / 9 h).
+  workdayTargetMinutes Int?  @map("workday_target_minutes")
   /// SECURITY: text written by the server, never user input. TAMPER: the agent's short detail
   /// (plain text, length-capped).
   message        String?

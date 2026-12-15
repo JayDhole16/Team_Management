@@ -1,7 +1,7 @@
 // Phase 17: the salary slip / statement PDF, made on the server with pdf-lib (approved
 // 2026-12-09). Built from the stored slip (its snapshot), never stored itself. Standard Helvetica
 // covers WinAnsi only: anything else (e.g. Devanagari in a name) becomes "?" instead of failing.
-import { salaryPdfFileName, type PaySlip, type WorkType } from '@lk/shared';
+import { expectedHoursLabel, salaryPdfFileName, type PaySlip, type WorkType } from '@lk/shared';
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib';
 import { istDateString } from '../lib/clock';
 
@@ -173,7 +173,7 @@ export async function renderSlipPdf(slip: PaySlip, generatedAt: Date): Promise<U
     );
     w.row('Paid leave days', String(d.leaveDays));
     w.row(
-      'Hours worked / expected (8 h a day)',
+      expectedHoursLabel(d.dayMinutes),
       `${pdfHours(d.workedSec)} / ${pdfHours(d.expectedSec)}`,
     );
     w.rule();

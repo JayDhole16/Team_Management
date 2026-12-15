@@ -220,6 +220,7 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
             name: alert.employeeName ?? 'An employee',
             workdayKind: kind.data,
             minutes: alert.workdayMinutes,
+            targetMinutes: alert.workdayTargetMinutes,
             at: alert.at,
           });
         }

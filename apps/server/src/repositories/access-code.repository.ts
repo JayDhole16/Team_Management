@@ -1,6 +1,12 @@
 import type { CodePurpose, Prisma } from '../generated/prisma/client';
 import type { Db } from './index';
 
+/**
+ * A finished code (used, revoked, expired) keeps no salary: it was only there to be copied at
+ * registration (security review 2026-12-15; a database check requires it).
+ */
+const NO_PAY = { monthlySalary: null, kmRatePaise: null } as const;
+
 export function createAccessCodeRepository(db: Db) {
   return {
     create: (data: Prisma.AccessCodeUncheckedCreateInput) => db.accessCode.create({ data }),
@@ -41,7 +47,7 @@ export function createAccessCodeRepository(db: Db) {
     async useClaimed(args: { id: string; now: Date }): Promise<number> {
       const result = await db.accessCode.updateMany({
         where: { id: args.id, status: 'CLAIMED', claimExpiresAt: { gt: args.now } },
-        data: { status: 'USED', usedAt: args.now },
+        data: { status: 'USED', usedAt: args.now, ...NO_PAY },
       });
       return result.count;
     },
@@ -76,7 +82,7 @@ export function createAccessCodeRepository(db: Db) {
     async revoke(id: string): Promise<number> {
       const result = await db.accessCode.updateMany({
         where: { id, status: { in: ['ACTIVE', 'CLAIMED'] } },
-        data: { status: 'REVOKED' },
+        data: { status: 'REVOKED', ...NO_PAY },
       });
       return result.count;
     },
@@ -85,7 +91,7 @@ export function createAccessCodeRepository(db: Db) {
     async revokeOpenForUser(targetUserId: string): Promise<number> {
       const result = await db.accessCode.updateMany({
         where: { targetUserId, status: { in: ['ACTIVE', 'CLAIMED'] } },
-        data: { status: 'REVOKED' },
+        data: { status: 'REVOKED', ...NO_PAY },
       });
       return result.count;
     },
@@ -102,11 +108,11 @@ export function createAccessCodeRepository(db: Db) {
       const [active, claimed] = await Promise.all([
         db.accessCode.updateMany({
           where: { status: 'ACTIVE', expiresAt: { lte: now } },
-          data: { status: 'EXPIRED' },
+          data: { status: 'EXPIRED', ...NO_PAY },
         }),
         db.accessCode.updateMany({
           where: { status: 'CLAIMED', claimExpiresAt: { lte: now } },
-          data: { status: 'EXPIRED' },
+          data: { status: 'EXPIRED', ...NO_PAY },
         }),
       ]);
       return active.count + claimed.count;

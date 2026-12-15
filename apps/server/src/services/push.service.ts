@@ -1,7 +1,7 @@
 import {
   alertGoesToTeam,
   describeAlert,
-  WORKDAY_ALERT_TITLES,
+  workdayAlertTitle,
   WorkdayAlertKindSchema,
   SECURITY_KIND_LABELS,
   SecurityAlertKindSchema,
@@ -124,7 +124,7 @@ export function alertPushPayload(alert: Alert, url = '/owner/alerts'): PushPaylo
   return {
     title:
       alert.kind === 'WORKDAY' && workday.success
-        ? WORKDAY_ALERT_TITLES[workday.data]
+        ? workdayAlertTitle(workday.data, alert.workdayTargetMinutes)
         : titles[alert.kind],
     body,
     url,

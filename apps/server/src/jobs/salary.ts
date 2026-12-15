@@ -6,7 +6,7 @@ const CHECK_INTERVAL_MS = 60_000;
 
 /**
  * Phase 17 (every minute, and at start-up): last month's salary slips and statements are made as
- * drafts from 00:00 IST on the 10th and published from 00:00 IST on the 12th, each step once.
+ * drafts from 00:00 IST on the 1st and published from 00:00 IST on the 12th, each step once.
  * Counts only in the log, never amounts.
  */
 export function startSalaryJob(ctx: ServiceContext, log: FastifyBaseLogger): () => void {

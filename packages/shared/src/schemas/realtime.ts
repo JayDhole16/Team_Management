@@ -52,6 +52,8 @@ export const WorkdayAlertEventSchema = z.object({
   name: z.string().max(200),
   workdayKind: WorkdayAlertKindSchema,
   minutes: z.number().int().nullable(),
+  /** DAY_SHORT: the employee's daily target; DAY_OVER_9H: their at-work limit (null = full time). */
+  targetMinutes: z.number().int().nullable().optional(),
   at: z.iso.datetime(),
 });
 

@@ -1,4 +1,4 @@
-import type { CodeListItem } from '@lk/shared';
+import { scheduleLabel, type CodeListItem } from '@lk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { serverNow } from '../../api/clock';
@@ -14,6 +14,7 @@ import {
   roleLabel,
   WORK_TYPE_LABEL,
 } from '../../lib/labels';
+import { formatRupees } from '../../lib/tasks';
 import { formatCountdown, formatDateTime } from '../../lib/time';
 import { remainingSec } from '../../lib/timer';
 import { AddEmployeeModal } from './AddEmployeeModal';
@@ -86,6 +87,9 @@ export function InvitesPage() {
                     code.deviceMode &&
                     DEVICE_MODE_LABEL[code.deviceMode],
                   code.presetJobRoleId && roleLabel(roles.data, code.presetJobRoleId),
+                  code.workType !== 'FREELANCER' && code.schedule && scheduleLabel(code.schedule),
+                  code.monthlySalary !== null &&
+                    `salary ${formatRupees(code.monthlySalary)} a month`,
                   `created ${formatDateTime(code.createdAt)}`,
                 ]
                   .filter(Boolean)

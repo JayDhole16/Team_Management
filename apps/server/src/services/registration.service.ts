@@ -1,4 +1,5 @@
 import {
+  FULL_TIME,
   checkPassword,
   CONSENT_TEXT,
   CONSENT_VERSION,
@@ -18,6 +19,7 @@ import { isUniqueViolation } from '../repositories';
 import { hashCode } from './access-code.service';
 import { assertCodeAttemptAllowed, failCodeAttempt, type CodeFlow } from './code-attempts';
 import type { ServiceContext } from './context';
+import { scheduleColumns, scheduleOf } from './schedule';
 import {
   assertCurrentFaceModel,
   alertDuplicateFace,
@@ -138,6 +140,16 @@ export async function complete(
   const deviceMode = code.deviceMode;
   // Phase 15: an invite from before work types is an office worker.
   const workType = code.workType ?? 'OFFICE';
+  // 2026-12-15: the owner's terms from the invite (older invites: full time, no salary).
+  // Freelancers have neither; the invite schema already refuses them.
+  const schedule = workType === 'FREELANCER' ? FULL_TIME : scheduleOf(code);
+  const salary =
+    workType !== 'FREELANCER' && code.monthlySalary !== null
+      ? {
+          monthlyRupees: code.monthlySalary,
+          kmRatePaise: workType === 'FIELD' ? (code.kmRatePaise ?? 0) : null,
+        }
+      : null;
 
   const result = await ctx.data
     .transaction(async (repos) => {
@@ -184,6 +196,7 @@ export async function complete(
         // Always the owner's choice from the code; the request cannot carry these fields.
         deviceMode,
         workType,
+        ...scheduleColumns(schedule),
         ...(face
           ? {
               faceTemplate: encryptFaceTemplate(ctx.env.FACE_ENCRYPTION_KEY, userId, face),
@@ -206,6 +219,24 @@ export async function complete(
         consentVersion: body.consentVersion,
         acceptedAt: now,
       });
+      if (salary) {
+        // Entered by the owner with the invite; the owner stays the one who set it.
+        await repos.salaries.upsert(user.id, salary, code.createdById);
+        await repos.audit.record({
+          actorUserId: code.createdById,
+          action: 'salary.changed',
+          entity: 'user',
+          entityId: user.id,
+          // Never the amounts.
+          meta: {
+            hadSalary: false,
+            hasSalary: true,
+            hasKmRate: salary.kmRatePaise !== null,
+            fromInvite: code.id,
+          },
+          at: now,
+        });
+      }
       await repos.accessCodes.setRegisteredUser(code.id, user.id);
       await repos.audit.record({
         actorUserId: user.id,
@@ -223,6 +254,7 @@ export async function complete(
           jobRoleId: body.jobRoleId,
           deviceMode,
           workType,
+          employmentType: schedule.employmentType,
           faceEnrolled: Boolean(face),
           faceLooks: face?.descriptors.length ?? 0,
           consentVersion: body.consentVersion,

@@ -5,15 +5,16 @@
 // - No choice fits: the breaks are over (End day, or an extra break the owner approves).
 // - No day rules on Sundays, company holidays, the employee's paid leave, or for freelancers.
 // - The rule times are divided by WORKDAY_TEST_SCALE (1 in production) so testers need not wait.
+// - 2026-12-15: a part-time employee's own day plan (shared dayPlanFor): their number of Lunch
+//   and Tea breaks and their daily hours; full time keeps the plan above.
 import {
   BREAK_CHOICE_MIN,
   BREAK_OVERRUN_GRACE_MIN,
-  DAY_BREAK_ALLOWANCE_MIN,
-  DAY_MAX_HOURS,
-  DAY_TARGET_HOURS,
-  TEA_BREAKS_PER_DAY,
+  dayPlanFor,
+  FULL_TIME,
   type BreakChoice,
   type BreakKind,
+  type DayPlan,
   type DayStatus,
   type WorkdayOffReason,
   type WorkType,
@@ -80,21 +81,28 @@ export interface BreakSummary {
   breaksOver: boolean;
 }
 
-/** Today's break choices from today's breaks (a running one counts up to `now`). */
+const FULL_TIME_PLAN = dayPlanFor(FULL_TIME);
+
+/**
+ * Today's break choices from today's breaks (a running one counts up to `now`): each kind while
+ * the employee's plan has one left and it fits in the break time left.
+ */
 export function breakSummary(
   breaks: readonly BreakSpan[],
   day: Range,
   now: Date,
   scale: number,
+  plan: DayPlan = FULL_TIME_PLAN,
 ): BreakSummary {
   const usedMs = breakUsedMs(breaks, day, now);
-  const leftMs = Math.max(0, ruleMs(DAY_BREAK_ALLOWANCE_MIN, scale) - usedMs);
-  const lunchTaken = breaks.some((b) => b.kind === 'LUNCH');
+  const leftMs = Math.max(0, ruleMs(plan.allowanceMinutes, scale) - usedMs);
+  const lunchesTaken = breaks.filter((b) => b.kind === 'LUNCH').length;
+  const lunchTaken = lunchesTaken > 0;
   const teasTaken = breaks.filter((b) => b.kind === 'TEA').length;
   const fits = (choice: BreakChoice) => ruleMs(BREAK_CHOICE_MIN[choice], scale) <= leftMs;
   const choices: BreakChoice[] = [];
-  if (!lunchTaken && fits('LUNCH')) choices.push('LUNCH');
-  if (teasTaken < TEA_BREAKS_PER_DAY && fits('TEA')) choices.push('TEA');
+  if (lunchesTaken < plan.lunchBreaks && fits('LUNCH')) choices.push('LUNCH');
+  if (teasTaken < plan.teaBreaks && fits('TEA')) choices.push('TEA');
   return { usedMs, leftMs, lunchTaken, teasTaken, choices, breaksOver: choices.length === 0 };
 }
 
@@ -192,26 +200,33 @@ export interface DayCheckInput {
   eightHoursAt: Date | null;
   overNineAt: Date | null;
   scale: number;
+  /** The employee's day (default full time: 8 hours, 9 at work). */
+  plan?: DayPlan;
 }
 
 /**
- * "Your 8 hours are done" once a day; DAY_OVER_9H once a day after 9 hours at work while the day
- * is not ended.
+ * "Your N hours are done" once a day (8 for full time); DAY_OVER_9H once a day after the plan's
+ * time at work (9 hours, or a part-timer's hours + 1) while the day is not ended.
  */
 export function dueDayChecks(input: DayCheckInput): { eightHours: boolean; overNine: boolean } {
+  const plan = input.plan ?? FULL_TIME_PLAN;
   const eightHours =
-    input.eightHoursAt === null && input.countedMs >= ruleMs(DAY_TARGET_HOURS * 60, input.scale);
+    input.eightHoursAt === null && input.countedMs >= ruleMs(plan.targetMinutes, input.scale);
   const overNine =
     input.overNineAt === null &&
     input.status !== 'ENDED' &&
     input.status !== 'NOT_STARTED' &&
-    input.atWorkMs >= ruleMs(DAY_MAX_HOURS * 60, input.scale);
+    input.atWorkMs >= ruleMs(plan.maxMinutes, input.scale);
   return { eightHours, overNine };
 }
 
-/** Under 8 counted hours: a short day. */
-export function isShortDay(countedMs: number, scale: number): boolean {
-  return countedMs < ruleMs(DAY_TARGET_HOURS * 60, scale);
+/** Under the day's target (8 counted hours, or a part-timer's own): a short day. */
+export function isShortDay(
+  countedMs: number,
+  scale: number,
+  plan: DayPlan = FULL_TIME_PLAN,
+): boolean {
+  return countedMs < ruleMs(plan.targetMinutes, scale);
 }
 
 /** 'YYYY-MM-DD' one day earlier. */

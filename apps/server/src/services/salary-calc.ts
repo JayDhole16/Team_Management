@@ -58,12 +58,15 @@ export interface SalaryInput {
   kmByDay: readonly { date: string; km: number }[] | null;
   /** Field workers: the company rate per km in paise. */
   kmRatePaise: number | null;
+  /** Expected work per working day in minutes: 480 full time, a part-timer's own hours. */
+  dayMinutes?: number;
 }
 
 /**
  * Working days = Mon-Sat of the month minus holidays; employed days = working days between joining
  * and removal; day rate = salary / working days;
- * pay = day rate x leave days + day rate x (employed - leave) x min(1, hours / ((employed - leave) x 8));
+ * pay = day rate x leave days + day rate x (employed - leave) x min(1, hours / ((employed - leave) x
+ * the hours a day: 8, or a part-timer's own since 2026-12-15));
  * field workers add km x rate. Hours worked are all counted hours in the employed range, Sundays
  * and holidays included (decided 2026-12-11), so they can make up a short weekday but never pay
  * above the salary. Leave pay and work pay are rounded as one sum (a full month pays exactly the
@@ -86,7 +89,8 @@ export function calculateSalary(input: SalaryInput): SalaryDetails | null {
     input.dailyWorkedSec.filter((d) => inRange(d.date)).reduce((s, d) => s + d.workedSec, 0),
   );
   const daysToWork = employed.length - leaveDays;
-  const expectedSec = daysToWork * SALARY_HOURS_PER_DAY * 3600;
+  const dayMinutes = input.dayMinutes ?? SALARY_HOURS_PER_DAY * 60;
+  const expectedSec = daysToWork * dayMinutes * 60;
   const dayRate = workingDays > 0 ? input.monthlySalary / workingDays : 0;
   const share = expectedSec > 0 ? Math.min(1, workedSec / expectedSec) : 0;
   const leaveExact = dayRate * leaveDays;
@@ -112,6 +116,7 @@ export function calculateSalary(input: SalaryInput): SalaryDetails | null {
     leaveDays,
     workedSec,
     expectedSec,
+    dayMinutes,
     dayRate,
     leavePay,
     workPay,
@@ -151,7 +156,7 @@ export function slipTotal(
 
 /**
  * The automatic steps due now for the month before the current IST month: drafts from 00:00 IST
- * on the 10th, publishing from 00:00 IST on the 12th, each only if it has not happened yet. A
+ * on the 1st (the 10th until 2026-12-15), publishing from 00:00 IST on the 12th, each only if it has not happened yet. A
  * server that was off catches up at its next check.
  */
 export function salaryStepsDue(
@@ -168,7 +173,7 @@ export function salaryStepsDue(
   };
 }
 
-/** 'YYYY-MM' -> the dates its drafts are made and published on (the next month's 10th and 12th). */
+/** 'YYYY-MM' -> the dates its drafts are made and published on (the next month's 1st and 12th). */
 export function scheduleFor(month: string): { draftOn: string; publishOn: string } {
   const next = shiftMonth(month, 1);
   const pad = (n: number) => String(n).padStart(2, '0');

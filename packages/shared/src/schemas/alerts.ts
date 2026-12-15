@@ -126,6 +126,11 @@ export const AlertSchema = z.object({
   workdayKind: z.string().nullable(),
   /** WORKDAY: minutes asked for, a break's planned length, or the minutes worked. */
   workdayMinutes: z.number().int().nullable(),
+  /**
+   * WORKDAY (2026-12-15): the employee's own figure when it was raised: DAY_SHORT their daily
+   * target, DAY_OVER_9H their time-at-work limit (a part-timer's own); null = full time (8 / 9 h).
+   */
+  workdayTargetMinutes: z.number().int().nullable(),
   /** BREAK_REQUEST (owner only): the request and its answer. */
   breakRequest: AlertBreakRequestSchema.nullable(),
   /** SECURITY: written by the server. TAMPER: a short detail from the agent (plain text). */
@@ -200,11 +205,16 @@ export function describeAlert(alert: {
   tamperKind?: string | null;
   workdayKind?: string | null;
   workdayMinutes?: number | null;
+  workdayTargetMinutes?: number | null;
 }): string {
   if (alert.kind === 'WORKDAY') {
     const parsed = WorkdayAlertKindSchema.safeParse(alert.workdayKind);
     const what = parsed.success
-      ? workdayAlertText(parsed.data, alert.workdayMinutes ?? null)
+      ? workdayAlertText(
+          parsed.data,
+          alert.workdayMinutes ?? null,
+          alert.workdayTargetMinutes ?? null,
+        )
       : 'working hours alert';
     return `${alert.employeeName ?? 'An employee'}: ${what}`;
   }

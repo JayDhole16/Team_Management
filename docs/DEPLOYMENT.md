@@ -58,7 +58,7 @@ Tick each item on-site.
 > **The PC must stay on day and night, not only in office hours (PRD Q17).**
 > - Field workers and late workers use it outside office hours.
 > - The "day ended short" check runs at 00:05.
-> - Salary slips are made at 00:00 on the 10th and published at 00:00 on the 12th.
+> - Salary slips are made at 00:00 on the 1st and published at 00:00 on the 12th.
 > - While the PC is off, the desktop agents only queue their data. Nobody can log in.
 
 ## 3. Install the programs

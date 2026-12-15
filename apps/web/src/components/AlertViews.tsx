@@ -4,9 +4,9 @@ import {
   quietReason,
   TAMPER_KIND_LABELS,
   TamperKindSchema,
-  WORKDAY_ALERT_TITLES,
   WorkdayAlertKindSchema,
   workdayAlertText,
+  workdayAlertTitle,
   type Alert,
   type AlertKind,
 } from '@lk/shared';
@@ -96,8 +96,9 @@ function alertDetail(alert: Alert): string {
     const kind = WorkdayAlertKindSchema.safeParse(alert.workdayKind);
     if (kind.success) {
       // e.g. "Break ran over: still on a 30 min break 5 min after it should have ended".
-      const text = workdayAlertText(kind.data, alert.workdayMinutes);
-      return `${WORKDAY_ALERT_TITLES[kind.data]}: ${text}`;
+      // A part-timer's own day: "Day past 5 hours: more than 5 hours at work…".
+      const text = workdayAlertText(kind.data, alert.workdayMinutes, alert.workdayTargetMinutes);
+      return `${workdayAlertTitle(kind.data, alert.workdayTargetMinutes)}: ${text}`;
     }
   }
   return describeAlert(alert);

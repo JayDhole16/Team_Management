@@ -32,6 +32,7 @@ const salarySlip = (over: Partial<PaySlip> = {}): PaySlip => ({
     leaveDays: 1,
     workedSec: 44 * 3600,
     expectedSec: 88 * 3600,
+    dayMinutes: 480,
     dayRate: 25_000 / 24,
     leavePay: 1_042,
     workPay: 5_729,
@@ -95,6 +96,15 @@ describe('salary texts', () => {
     expect(rows.at(-1)?.strong).toBe(true);
   });
 
+  it("a part-timer's slip names their own hours a day", () => {
+    const slip = salarySlip();
+    if (slip.details.kind !== 'SALARY') throw new Error('salary slip');
+    const rows = breakdownRows({ ...slip, details: { ...slip.details, dayMinutes: 270 } });
+    expect(rows.map((r) => r.label)).toContain('Hours worked / expected (4h 30m a day)');
+    const four = breakdownRows({ ...slip, details: { ...slip.details, dayMinutes: 240 } });
+    expect(four.map((r) => r.label)).toContain('Hours worked / expected (4 h a day)');
+  });
+
   it('a statement lists tasks, unpriced as "No price set", in IST dates', () => {
     const rows = breakdownRows(
       salarySlip({
@@ -145,8 +155,8 @@ describe('salary texts', () => {
   });
 
   it('the month note says what happens next', () => {
-    expect(payMonthNote(month({ ended: false, month: '2026-12', draftOn: '2027-01-10' }))).toBe(
-      'December 2026 is not over yet. Draft slips are made on Sun, 10 Jan 2027 at midnight.',
+    expect(payMonthNote(month({ ended: false, month: '2026-12', draftOn: '2027-01-01' }))).toBe(
+      'December 2026 is not over yet. Draft slips are made on Fri, 1 Jan 2027 at midnight.',
     );
     expect(payMonthNote(month())).toContain('You can make them now.');
     expect(payMonthNote(month({ slips: [summary('DRAFT')] }))).toBe(

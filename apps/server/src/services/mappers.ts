@@ -19,6 +19,7 @@ import type { AlertRow } from '../repositories/alert.repository';
 import type { ProgressUpdateRow } from '../repositories/progress-update.repository';
 import type { ProjectRow } from '../repositories/project.repository';
 import type { TaskRow } from '../repositories/task.repository';
+import { scheduleOf } from './schedule';
 import { mayReadOriginal, type TaskViewer } from './viewer';
 
 // Explicit field lists: password hashes, code hashes and face templates can never leak
@@ -53,6 +54,7 @@ export function toEmployee(user: User, managedDepartmentIds: readonly string[]):
     jobRoleId: user.jobRoleId,
     deviceMode: user.deviceMode,
     workType: user.workType,
+    schedule: scheduleOf(user),
     idleIntervalMin: user.idleIntervalMin,
     faceEnrolled: user.faceTemplate !== null,
     faceModelVersion: user.faceModelVersion,
@@ -81,6 +83,10 @@ export function toCodeListItem(code: AccessCode, now: Date): CodeListItem {
     status: effectiveCodeStatus(code, now),
     deviceMode: code.deviceMode,
     workType: code.workType,
+    // Owner-only list. Only invites carry these; null on reset and re-scan codes.
+    schedule: code.purpose === 'INVITE' ? scheduleOf(code) : null,
+    monthlySalary: code.monthlySalary,
+    kmRatePaise: code.kmRatePaise,
     presetJobRoleId: code.presetJobRoleId,
     note: code.note,
     targetUserId: code.targetUserId,
@@ -212,6 +218,7 @@ export function toAlert(alert: AlertRow): Alert {
     deviceId: alert.deviceId,
     workdayKind: alert.workdayKind,
     workdayMinutes: alert.workdayMinutes,
+    workdayTargetMinutes: alert.workdayTargetMinutes,
     breakRequest: alert.breakRequest
       ? {
           id: alert.breakRequest.id,

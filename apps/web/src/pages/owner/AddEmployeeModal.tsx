@@ -1,11 +1,13 @@
-import type { DeviceMode, WorkType } from '@lk/shared';
+import { FULL_TIME, type DeviceMode, type WorkSchedule, type WorkType } from '@lk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { createInvite, revokeCode } from '../../api/codes';
 import { listJobRoles } from '../../api/jobRoles';
 import { CodePanel } from '../../components/CodePanel';
+import { ScheduleFields } from '../../components/ScheduleFields';
 import { Button, ErrorBox, Field, Modal, SelectField } from '../../components/ui';
 import { DEVICE_MODE_LABEL, WORK_TYPE_HELP, WORK_TYPE_LABEL } from '../../lib/labels';
+import { parseKmRate, parseSalary } from '../../lib/salary';
 
 const DEVICE_HELP: Record<DeviceMode, string> = {
   COMPANY_MACBOOK:
@@ -19,7 +21,10 @@ const WORK_TYPES: WorkType[] = ['OFFICE', 'FIELD', 'FREELANCER'];
 /**
  * "Add new employee": the owner sets the work type (Office pre-selected), the device mode
  * (required, no default; not asked for a field worker, who has no desktop agent), an optional
- * job role (locked for the employee) and a note, then gets a one-time code.
+ * job role (locked for the employee) and a note, then gets a one-time code. Since 2026-12-15 also
+ * full time or part time (hours a day and the breaks) and an optional monthly salary (with the rate
+ * per km for a field worker); a freelancer is paid per task, so neither is asked. The employee
+ * never sees or sets these: they are copied from the code when the account is made.
  */
 export function AddEmployeeModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const queryClient = useQueryClient();
@@ -29,6 +34,14 @@ export function AddEmployeeModal({ open, onClose }: { open: boolean; onClose: ()
   const needsDevice = workType !== 'FIELD';
   const [roleId, setRoleId] = useState('');
   const [note, setNote] = useState('');
+  const [schedule, setSchedule] = useState<WorkSchedule>(FULL_TIME);
+  const [salaryText, setSalaryText] = useState('');
+  const [rateText, setRateText] = useState('');
+  const paid = workType !== 'FREELANCER';
+  const salary = parseSalary(salaryText);
+  const rate = parseKmRate(rateText);
+  // A field worker's salary needs a rate (0 if none), as on the Salary card.
+  const rateNeeded = workType === 'FIELD' && salary.ok && salary.rupees !== null;
   const [showError, setShowError] = useState(false);
   // gcTime 0: the plain code is not kept in the mutation cache after this modal closes.
   const invite = useMutation({ mutationFn: createInvite, gcTime: 0 });
@@ -41,6 +54,9 @@ export function AddEmployeeModal({ open, onClose }: { open: boolean; onClose: ()
     setDeviceMode(null);
     setRoleId('');
     setNote('');
+    setSchedule(FULL_TIME);
+    setSalaryText('');
+    setRateText('');
     setShowError(false);
     void queryClient.invalidateQueries({ queryKey: ['codes'] });
     onClose();
@@ -48,13 +64,16 @@ export function AddEmployeeModal({ open, onClose }: { open: boolean; onClose: ()
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (needsDevice && !deviceMode) {
+    if ((needsDevice && !deviceMode) || (paid && !salary.ok) || (rateNeeded && !rate.ok)) {
       setShowError(true);
       return;
     }
     invite.mutate({
       workType,
       ...(needsDevice && deviceMode ? { deviceMode } : {}),
+      ...(paid ? { schedule } : {}),
+      ...(paid && salary.ok && salary.rupees !== null ? { monthlySalary: salary.rupees } : {}),
+      ...(rateNeeded && rate.ok ? { kmRatePaise: rate.paise } : {}),
       ...(roleId ? { presetJobRoleId: roleId } : {}),
       ...(note.trim() ? { note: note.trim() } : {}),
     });
@@ -121,6 +140,35 @@ export function AddEmployeeModal({ open, onClose }: { open: boolean; onClose: ()
                 </p>
               )}
             </fieldset>
+          )}
+          {paid && <ScheduleFields name="inviteSchedule" value={schedule} onChange={setSchedule} />}
+          {paid && (
+            <Field
+              label="Monthly salary (₹, optional)"
+              inputMode="numeric"
+              placeholder="e.g. 25,000"
+              value={salaryText}
+              onChange={(e) => setSalaryText(e.target.value)}
+              error={showError && !salary.ok ? 'Whole rupees, up to ₹1,00,00,000' : undefined}
+              hint="Only you see this. Empty: set it later on their page (no slip until then)."
+            />
+          )}
+          {rateNeeded && (
+            <Field
+              label="Travelling allowance per km (₹)"
+              inputMode="decimal"
+              placeholder="e.g. 3.50"
+              value={rateText}
+              onChange={(e) => setRateText(e.target.value)}
+              error={
+                showError && !rate.ok
+                  ? rateText.trim() === ''
+                    ? 'Enter the rate per km (0 if none)'
+                    : 'Use a number like 3.50 (at most ₹1,000)'
+                  : undefined
+              }
+              hint="Paid on top of the salary for straight-line km (as on Field visits)."
+            />
           )}
           <SelectField
             label="Job role (optional)"

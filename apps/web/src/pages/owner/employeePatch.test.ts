@@ -26,6 +26,7 @@ const emp: Employee = {
   createdAt: '2026-10-18T10:00:00.000Z',
   deactivatedAt: null,
   managedDepartmentIds: [],
+  schedule: { employmentType: 'FULL_TIME' },
 };
 
 const unchanged: SettingsForm = {
@@ -34,7 +35,15 @@ const unchanged: SettingsForm = {
   deviceMode: 'PERSONAL',
   idle: '20',
   joiningDate: '2026-10-18',
+  schedule: { employmentType: 'FULL_TIME' },
 };
+
+const PART = {
+  employmentType: 'PART_TIME',
+  dayMinutes: 270,
+  lunchBreaks: 1,
+  teaBreaks: 2,
+} as const;
 
 describe('buildEmployeePatch', () => {
   it('no changes gives an empty body', () => {
@@ -68,6 +77,24 @@ describe('buildEmployeePatch', () => {
         deviceMode: 'COMPANY_MACBOOK',
       }),
     ).toEqual({ ok: true, body: { workType: 'FIELD' } });
+  });
+
+  it('sends a changed schedule, never one for a freelancer', () => {
+    expect(buildEmployeePatch(emp, { ...unchanged, schedule: PART })).toEqual({
+      ok: true,
+      body: { schedule: PART },
+    });
+    const partEmp: Employee = { ...emp, schedule: PART };
+    expect(buildEmployeePatch(partEmp, { ...unchanged, schedule: PART })).toEqual({
+      ok: true,
+      body: {},
+    });
+    expect(
+      buildEmployeePatch(partEmp, { ...unchanged, schedule: { ...PART, teaBreaks: 1 } }),
+    ).toEqual({ ok: true, body: { schedule: { ...PART, teaBreaks: 1 } } });
+    expect(
+      buildEmployeePatch(emp, { ...unchanged, workType: 'FREELANCER', schedule: PART }),
+    ).toEqual({ ok: true, body: { workType: 'FREELANCER' } });
   });
 
   it('clearing the role sends null', () => {

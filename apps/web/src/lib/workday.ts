@@ -4,6 +4,7 @@ import {
   BREAK_KIND_LABELS,
   breakLabel,
   formatMinutes,
+  hoursWords,
   type BreakChoice,
   type BreakRequestView,
   type CurrentBreak,
@@ -20,10 +21,16 @@ import { formatTime } from './time';
 export const choiceLabel = (choice: BreakChoice): string =>
   `${BREAK_KIND_LABELS[choice]} · ${BREAK_CHOICE_MIN[choice]} min`;
 
-/** "45 min of your 1 hour break left", "No break time left". Rounded down to whole minutes. */
-export function breakLeftText(breakLeftSec: number): string {
+/**
+ * "45m of your 1 hour break left", "No break time left". Rounded down to whole minutes. The day's
+ * break time is the employee's own (a part-timer's breaks add up to it); 1 hour when unknown.
+ */
+export function breakLeftText(breakLeftSec: number, breakAllowanceSec = 3600): string {
   const min = Math.floor(Math.max(0, breakLeftSec) / 60);
-  return min > 0 ? `${formatMinutes(min)} of your 1 hour break left` : 'No break time left';
+  const allowance = Math.max(1, Math.round(breakAllowanceSec / 60));
+  return min > 0
+    ? `${formatMinutes(min)} of your ${hoursWords(allowance)} break left`
+    : 'No break time left';
 }
 
 /** Why there are no day rules today, or null when they apply. */

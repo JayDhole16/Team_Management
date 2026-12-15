@@ -40,7 +40,7 @@ function actionResultText(r: PayMonthActionResult): string {
 
 /**
  * Phase 17, owner only: salary slips and freelancer statements of a month. Drafts appear on the
- * 10th of the next month (only the owner sees them) and are published to employees on the 12th.
+ * 1st of the next month (2026-12-15: was the 10th) (only the owner sees them) and are published to employees on the 12th.
  */
 export function SalaryPage() {
   const thisMonth = istMonth(serverNow());
@@ -68,9 +68,10 @@ export function SalaryPage() {
       <PageHeader title="Salary" />
       <p className="text-sm text-gray-700 md:max-w-2xl">
         Pay = monthly salary for the working days (Mon-Sat without holidays), paid leave in full,
-        and the other days by the share of 8 hours a day worked (never more than the salary). Field
-        workers also get km × their own rate per km (set with the salary on their page). Freelancers
-        get a statement of their completed tasks. Only you see salaries.
+        and the other days by the share of 8 hours a day worked (a part-timer's own hours a day;
+        never more than the salary). Field workers also get km × their own rate per km (set with the
+        salary on their page). Freelancers get a statement of their completed tasks. Only you see
+        salaries.
       </p>
       <MonthPicker
         month={month}

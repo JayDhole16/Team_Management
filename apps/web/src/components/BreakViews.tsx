@@ -71,8 +71,8 @@ export function BreakPickerModal({
         {view.kind === 'choices' && (
           <>
             <p className="text-sm text-gray-700" data-testid="break-left">
-              {breakLeftText(state.breakLeftSec)}. Your time stops counting while you are on a
-              break.
+              {breakLeftText(state.breakLeftSec, state.breakAllowanceSec)}. Your time stops counting
+              while you are on a break.
             </p>
             <ErrorBox error={stopError} />
             <div className="flex flex-col gap-2">

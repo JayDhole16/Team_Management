@@ -35,6 +35,7 @@ import type { MergePlan, MergeSession } from './heartbeat-merge';
 import { istDayRange } from './hours';
 import { toAlert } from './mappers';
 import { countedOnDay } from './report.service';
+import { planOf } from './schedule';
 import {
   atWorkMs,
   breakSummary,
@@ -47,7 +48,10 @@ import {
   type BreakSpan,
 } from './workday-rules';
 
-type RuleUser = Pick<User, 'id' | 'workType'>;
+type RuleUser = Pick<
+  User,
+  'id' | 'workType' | 'employmentType' | 'partTimeDayMinutes' | 'lunchBreaks' | 'teaBreaks'
+>;
 
 const minutesOf = (ms: number) => Math.floor(ms / 60_000);
 
@@ -57,7 +61,7 @@ export const BREAKS_OVER_MESSAGE =
 /** Whether the day rules apply to this employee on `day` (and the holiday's name). */
 export async function rulesOffFor(
   repos: Repos,
-  user: RuleUser,
+  user: Pick<User, 'id' | 'workType'>,
   day: string,
 ): Promise<{ off: WorkdayOffReason | null; holidayName: string | null }> {
   // One after the other: inside a transaction the queries share one connection anyway.
@@ -105,7 +109,8 @@ export async function workdayState(
   const requests = await repos.breakRequests.listForDay(user.id, day);
   const marks = await repos.dayMarks.find(user.id, day);
 
-  const summary = breakSummary(breaks.map(toSpan), range, now, scale);
+  const plan = planOf(user);
+  const summary = breakSummary(breaks.map(toSpan), range, now, scale, plan);
   const current = breaks.find((b) => b.endedAt === null) ?? null;
   const rulesOn = off === null;
   const openRequest = requests.find(isOpenRequest) ?? null;
@@ -116,8 +121,13 @@ export async function workdayState(
   for (const b of breaks) {
     if (b.remindedAt) notice(`break-time-up:${b.id}`, 'BREAK_TIME_UP', b.remindedAt, b.plannedMin);
   }
-  if (marks?.eightHoursAt) notice(`eight-hours:${day}`, 'EIGHT_HOURS', marks.eightHoursAt, null);
-  if (marks?.overNineAt) notice(`day-over-9h:${day}`, 'DAY_OVER_9H', marks.overNineAt, null);
+  // The employee's own hours (2026-12-15): "Your N hours are done", "passed N+1 hours".
+  if (marks?.eightHoursAt) {
+    notice(`eight-hours:${day}`, 'EIGHT_HOURS', marks.eightHoursAt, plan.targetMinutes);
+  }
+  if (marks?.overNineAt) {
+    notice(`day-over-9h:${day}`, 'DAY_OVER_9H', marks.overNineAt, plan.maxMinutes);
+  }
   for (const r of requests) {
     if (!r.decidedAt) continue;
     // A decided request that was later used, cancelled or expired had been approved.
@@ -135,6 +145,7 @@ export async function workdayState(
     holidayName,
     breakUsedSec: Math.floor(summary.usedMs / 1000),
     breakLeftSec: Math.floor(summary.leftMs / 1000),
+    breakAllowanceSec: Math.round((plan.allowanceMinutes * 60) / Math.max(1, scale)),
     lunchTaken: summary.lunchTaken,
     teasTaken: summary.teasTaken,
     choices: rulesOn && !current ? summary.choices : [],
@@ -186,11 +197,13 @@ export async function planBreak(
   awayReason: AwayReason = 'QUIT',
 ): Promise<BreakPlan | null> {
   const day = istDateString(now);
-  const workType = await lockedWorkType(repos, user);
-  const { off } = await rulesOffFor(repos, { id: user.id, workType }, day);
+  // Read again under the caller's lock: the owner may have just changed the work type or the
+  // schedule (security review 2026-12-15).
+  const fresh = (await repos.users.findById(user.id)) ?? user;
+  const { off } = await rulesOffFor(repos, { id: user.id, workType: fresh.workType }, day);
   if (off) return null;
   const breaks = await repos.breaks.listForDay(user.id, day);
-  const summary = breakSummary(breaks.map(toSpan), istDayRange(day), now, scale);
+  const summary = breakSummary(breaks.map(toSpan), istDayRange(day), now, scale, planOf(fresh));
   const open = await repos.breakRequests.findOpen(user.id);
   const approved =
     open && open.status === 'APPROVED' && dbDateToString(open.day) === day ? open : null;
@@ -328,6 +341,7 @@ async function raiseUnapprovedAlert(
     userId,
     'BREAK_UNAPPROVED',
     minutes,
+    null,
     at,
     async () => true,
     undefined,
@@ -355,7 +369,15 @@ export function announceClosedSilentBreak(ctx: ServiceContext, closed: WorkBreak
       (b) => b.id !== closed.id && b.startedAt < closed.startedAt,
     );
     const scale = ctx.env.WORKDAY_TEST_SCALE;
-    const atStart = breakSummary(before.map(toSpan), istDayRange(day), closed.startedAt, scale);
+    const user = await ctx.data.repos.users.findById(closed.userId);
+    if (!user) return;
+    const atStart = breakSummary(
+      before.map(toSpan),
+      istDayRange(day),
+      closed.startedAt,
+      scale,
+      planOf(user),
+    );
     if (!atStart.breaksOver) return;
     await raiseUnapprovedAlert(ctx, closed.userId, closed.plannedMin, ctx.clock());
   });
@@ -485,6 +507,8 @@ async function raiseWorkdayAlert(
   userId: string,
   kind: WorkdayAlertKind,
   minutes: number | null,
+  /** DAY_SHORT: their daily target; DAY_OVER_9H: their at-work limit (minutes); else null. */
+  targetMinutes: number | null,
   at: Date,
   claim: (repos: Repos) => Promise<boolean>,
   /** Same transaction, after the insert (e.g. the break keeps its overrun alert). */
@@ -501,6 +525,7 @@ async function raiseWorkdayAlert(
       userId,
       workdayKind: kind,
       workdayMinutes: minutes,
+      workdayTargetMinutes: targetMinutes,
       at,
       receivedAt: at,
       notified: loud ? await loud(repos) : true,
@@ -523,7 +548,7 @@ function notify(
   ctx.bus.emit('workday:notice', { userId, kind, minutes, at: at.toISOString() });
 }
 
-/** After End day: under 8 counted hours raises DAY_SHORT (once a day). */
+/** After End day: under the day's target (8 counted hours, or a part-timer's own) raises DAY_SHORT (once a day). */
 export async function checkShortDayAtEnd(
   ctx: ServiceContext,
   user: RuleUser,
@@ -537,9 +562,16 @@ export async function checkShortDayAtEnd(
   // End day after midnight with no work started today: the time belongs to yesterday's work,
   // not a short day today (code review 2026-12-10).
   if (dayStart(sessions, istDayRange(day)) === null) return;
-  if (!isShortDay(countedMs, ctx.env.WORKDAY_TEST_SCALE)) return;
-  await raiseWorkdayAlert(ctx, user.id, 'DAY_SHORT', minutesOf(countedMs), now, (r) =>
-    r.dayMarks.claim(user.id, day, 'shortAlertedAt', now),
+  const plan = planOf(fresh);
+  if (!isShortDay(countedMs, ctx.env.WORKDAY_TEST_SCALE, plan)) return;
+  await raiseWorkdayAlert(
+    ctx,
+    user.id,
+    'DAY_SHORT',
+    minutesOf(countedMs),
+    plan.targetMinutes,
+    now,
+    (r) => r.dayMarks.claim(user.id, day, 'shortAlertedAt', now),
   );
 }
 
@@ -572,7 +604,8 @@ export async function requestExtraBreak(
         throw conflict('You can ask for an extra break while you are working.', 'NOT_WORKING');
       }
       const breaks = await repos.breaks.listForDay(user.id, day);
-      if (!breakSummary(breaks.map(toSpan), istDayRange(day), now, scale).breaksOver) {
+      const plan = planOf((await repos.users.findById(user.id)) ?? user);
+      if (!breakSummary(breaks.map(toSpan), istDayRange(day), now, scale, plan).breaksOver) {
         throw conflict('You still have a break left today: take that one.', 'BREAK_CHOICES_LEFT');
       }
       if (await repos.breakRequests.findOpen(user.id)) {
@@ -778,6 +811,7 @@ export async function runWorkdayChecks(ctx: ServiceContext): Promise<WorkdayChec
         b.userId,
         'BREAK_OVERRUN',
         b.plannedMin,
+        null,
         now,
         // Under the user's lock and on a fresh read (code review 2026-12-11): saved heartbeats
         // may have just removed the break or moved its start.
@@ -812,6 +846,10 @@ export async function runWorkdayChecks(ctx: ServiceContext): Promise<WorkdayChec
     const startedAt = dayStart(sessions, range);
     const breaks = startedAt ? await repos.breaks.listForDay(userId, today) : [];
     const atWork = startedAt ? atWorkMs([...sessions, ...breaks], startedAt, now) : 0;
+    // The employee's own day (2026-12-15): a part-timer's limit comes before 9 hours.
+    const user = await repos.users.findById(userId);
+    if (!isActiveEmployee(user)) continue;
+    const plan = planOf(user);
     const nineDue = dueDayChecks({
       status,
       countedMs: 0,
@@ -819,10 +857,10 @@ export async function runWorkdayChecks(ctx: ServiceContext): Promise<WorkdayChec
       eightHoursAt: now,
       overNineAt: marks?.overNineAt ?? null,
       scale,
+      plan,
     }).overNine;
     if (marks?.eightHoursAt && !nineDue) continue;
-    const user = await repos.users.findById(userId);
-    if (!isActiveEmployee(user) || (await rulesOffFor(repos, user, today)).off) continue;
+    if ((await rulesOffFor(repos, user, today)).off) continue;
     const { countedMs } = await countedOnDay(ctx, userId, today, now);
     const due = dueDayChecks({
       status,
@@ -831,18 +869,25 @@ export async function runWorkdayChecks(ctx: ServiceContext): Promise<WorkdayChec
       eightHoursAt: marks?.eightHoursAt ?? null,
       overNineAt: marks?.overNineAt ?? null,
       scale,
+      plan,
     });
     if (due.eightHours && (await repos.dayMarks.claim(userId, today, 'eightHoursAt', now))) {
-      notify(ctx, userId, 'EIGHT_HOURS', minutesOf(countedMs), now);
+      notify(ctx, userId, 'EIGHT_HOURS', plan.targetMinutes, now);
       result.eightHours += 1;
     }
     if (
       due.overNine &&
-      (await raiseWorkdayAlert(ctx, userId, 'DAY_OVER_9H', minutesOf(countedMs), now, (r) =>
-        r.dayMarks.claim(userId, today, 'overNineAt', now),
+      (await raiseWorkdayAlert(
+        ctx,
+        userId,
+        'DAY_OVER_9H',
+        minutesOf(countedMs),
+        plan.maxMinutes,
+        now,
+        (r) => r.dayMarks.claim(userId, today, 'overNineAt', now),
       ))
     ) {
-      notify(ctx, userId, 'DAY_OVER_9H', minutesOf(countedMs), now);
+      notify(ctx, userId, 'DAY_OVER_9H', plan.maxMinutes, now);
       result.overNine += 1;
     }
   }
@@ -866,12 +911,14 @@ export async function sweepShortDays(ctx: ServiceContext, day: string): Promise<
     const { countedMs, sessions } = await countedOnDay(ctx, userId, day, now);
     // Still working in a session from that day (past midnight): their day is not over yet.
     if (sessions.some((s) => s.endedAt === null)) continue;
-    if (!isShortDay(countedMs, ctx.env.WORKDAY_TEST_SCALE)) continue;
+    const plan = planOf(user);
+    if (!isShortDay(countedMs, ctx.env.WORKDAY_TEST_SCALE, plan)) continue;
     const claimed = await raiseWorkdayAlert(
       ctx,
       userId,
       'DAY_SHORT',
       minutesOf(countedMs),
+      plan.targetMinutes,
       now,
       (r) => r.dayMarks.claim(userId, day, 'shortAlertedAt', now),
     );

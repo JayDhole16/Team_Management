@@ -15,7 +15,9 @@ import { bearer, createHarness, EMPLOYEE_PASSWORD, type Harness } from '../test/
 
 // November 2026: Sundays 1, 8, 15, 22, 29 -> 25 working days. Salary 25,000 = 1,000 a day.
 const MONTH = '2026-11';
-const DRAFT_AT = '2026-12-09T18:30:00.000Z'; // 00:00 IST on 10 December
+const DRAFT_AT = '2026-11-30T18:30:00.000Z'; // 00:00 IST on 1 December (the 10th until 2026-12-15)
+/** A day after the drafts were due, for tests where the owner acted before the job ran. */
+const LATE_RUN_AT = '2026-12-06T06:00:00.000Z';
 const PUBLISH_AT = '2026-12-11T18:30:00.000Z'; // 00:00 IST on 12 December
 
 describe('salary slips (Phase 17)', () => {
@@ -96,7 +98,7 @@ describe('salary slips (Phase 17)', () => {
     owner = await h.ownerToken();
   });
 
-  it('drafts on the 10th for the owner only, published and locked on the 12th, jobs idempotent', async () => {
+  it('drafts on the 1st for the owner only, published and locked on the 12th, jobs idempotent', async () => {
     const published: string[] = [];
     h.app.serviceContext.bus.on('salary:published', (e) =>
       published.push(`${e.userId} ${e.month}`),
@@ -104,10 +106,14 @@ describe('salary slips (Phase 17)', () => {
     expect((await setSalary(rahul.userId, 25_000)).statusCode).toBe(200);
     await work(rahul.userId, '2026-11-01', '2026-11-30', 8);
 
-    // 23:59 IST on the 9th: nothing yet.
-    await jump('2026-12-09T18:29:00.000Z');
-    expect(await run()).toMatchObject({ month: MONTH, created: 0, published: 0 });
-    expect((await overview()).slips).toEqual([]);
+    // 23:59 IST on 30 November: November is not over (October was done on time).
+    const octDone = new Date('2026-10-31T18:30:00.000Z');
+    await h.db.payMonth.create({
+      data: { month: '2026-10', draftedAt: octDone, publishedAt: octDone },
+    });
+    await jump('2026-11-30T18:29:00.000Z');
+    expect(await run()).toMatchObject({ month: '2026-10', created: 0, published: 0 });
+    expect(await overview()).toMatchObject({ ended: false, slips: [] });
 
     await jump(DRAFT_AT);
     expect(await run()).toMatchObject({ created: 1, published: 0 });
@@ -115,7 +121,7 @@ describe('salary slips (Phase 17)', () => {
     expect(await h.db.paySlip.count()).toBe(1);
 
     const month = await overview();
-    expect(month).toMatchObject({ ended: true, total: 25_000, draftOn: '2026-12-10' });
+    expect(month).toMatchObject({ ended: true, total: 25_000, draftOn: '2026-12-01' });
     expect(month.slips).toHaveLength(1);
     expect(month.slips[0]).toMatchObject({ status: 'DRAFT', kind: 'SALARY', name: 'Rahul Verma' });
     const draft = await slipOf(rahul.userId);
@@ -471,7 +477,7 @@ describe('salary slips (Phase 17)', () => {
     expect(notEnded.statusCode).toBe(409);
     expect(code(notEnded)).toBe('MONTH_NOT_ENDED');
 
-    // Before the 10th the owner may make them by hand. Rahul has no salary yet.
+    // Before the job runs the owner may make them by hand. Rahul has no salary yet.
     const made = await call('POST', `/api/v1/salary/months/${MONTH}/drafts`, owner);
     expect(made.json()).toEqual({
       data: { created: 0, recalculated: 0, published: 0, skipped: [] },
@@ -513,8 +519,8 @@ describe('salary slips (Phase 17)', () => {
     expect(del.statusCode, del.body).toBe(200);
     expect((await overview()).slips).toEqual([]);
 
-    // The 10th's job makes it again, the owner publishes everything by hand.
-    await jump(DRAFT_AT);
+    // The job (late, e.g. the server was off) makes it again; the owner publishes by hand.
+    await jump(LATE_RUN_AT);
     expect(await run()).toMatchObject({ created: 1 });
     const pub = await call('POST', `/api/v1/salary/months/${MONTH}/publish`, owner);
     expect(pub.json()).toEqual({
@@ -525,14 +531,14 @@ describe('salary slips (Phase 17)', () => {
     expect(await run()).toMatchObject({ published: 0 });
   });
 
-  it('"Publish all" before the 10th does not stop the 12th; removing a bonus never goes below 0', async () => {
+  it('"Publish all" before the drafts does not stop the 12th; removing a bonus never goes below 0', async () => {
     await setSalary(rahul.userId, 25_000);
     await jump('2026-12-05T06:00:00.000Z');
     const early = await call('POST', `/api/v1/salary/months/${MONTH}/publish`, owner);
     expect(early.json()).toEqual({
       data: { created: 0, recalculated: 0, published: 0, skipped: [] },
     });
-    await jump(DRAFT_AT);
+    await jump(LATE_RUN_AT);
     expect(await run()).toMatchObject({ created: 1 });
     const slip = await slipOf(rahul.userId);
     expect(slip.total).toBe(0); // no hours

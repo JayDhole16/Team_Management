@@ -3,7 +3,9 @@ import {
   formatCode,
   type CodeCreated,
   type CodeListItem,
+  FULL_TIME,
   type InviteBody,
+  type WorkSchedule,
   type WorkType,
 } from '@lk/shared';
 import type { CodePurpose } from '../generated/prisma/client';
@@ -13,6 +15,7 @@ import { keyedHash } from '../lib/crypto';
 import { AppError, badRequest, notFound } from '../lib/errors';
 import { isUniqueViolation, type Repos } from '../repositories';
 import type { ServiceContext } from './context';
+import { scheduleColumns } from './schedule';
 import { toCodeListItem } from './mappers';
 
 /** Finished codes stay in the owner's list for this long. */
@@ -30,7 +33,15 @@ interface NewCode {
   presetJobRoleId?: string;
   deviceMode?: InviteBody['deviceMode'];
   workType?: WorkType;
+  /** INVITE only (2026-12-15): the owner's terms, copied to the employee at registration. */
+  terms?: InviteTerms;
   note?: string;
+}
+
+interface InviteTerms {
+  schedule: WorkSchedule;
+  monthlySalary: number | null;
+  kmRatePaise: number | null;
 }
 
 /** Creates the code row plus an audit entry. The plain code is returned once and never stored. */
@@ -50,6 +61,13 @@ async function createCode(ctx: ServiceContext, input: NewCode): Promise<CodeCrea
           presetJobRoleId: input.presetJobRoleId ?? null,
           deviceMode: input.deviceMode ?? null,
           workType: input.workType ?? null,
+          ...(input.terms
+            ? {
+                ...scheduleColumns(input.terms.schedule),
+                monthlySalary: input.terms.monthlySalary,
+                kmRatePaise: input.terms.kmRatePaise,
+              }
+            : {}),
           note: input.note ?? null,
           expiresAt,
           createdAt: now,
@@ -63,6 +81,13 @@ async function createCode(ctx: ServiceContext, input: NewCode): Promise<CodeCrea
             purpose: input.purpose,
             deviceMode: input.deviceMode ?? null,
             workType: input.workType ?? null,
+            // Never the amounts (audit rule of Phase 17): only whether they were given.
+            ...(input.terms
+              ? {
+                  employmentType: input.terms.schedule.employmentType,
+                  hasSalary: input.terms.monthlySalary !== null,
+                }
+              : {}),
             presetJobRoleId: input.presetJobRoleId ?? null,
             targetUserId: input.targetUserId ?? null,
           },
@@ -96,6 +121,13 @@ export async function issueInvite(
     purpose: 'INVITE',
     createdById: ownerId,
     workType,
+    // The schema refuses part time and a salary for a freelancer, and a rate per km for anyone
+    // but a field worker; a field worker's salary always comes with their rate.
+    terms: {
+      schedule: body.schedule ?? FULL_TIME,
+      monthlySalary: body.monthlySalary ?? null,
+      kmRatePaise: workType === 'FIELD' ? (body.kmRatePaise ?? null) : null,
+    },
     // Phase 15: a field worker has no desktop agent; PERSONAL keeps every employee's device
     // mode set (the owner changes it if they later work in the office).
     deviceMode: workType === 'FIELD' ? 'PERSONAL' : body.deviceMode,

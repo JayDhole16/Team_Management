@@ -191,6 +191,7 @@ describe('Socket.IO realtime', () => {
         ackByName: null,
         workdayKind: null,
         workdayMinutes: null,
+        workdayTargetMinutes: null,
         breakRequest: null,
       },
     });

@@ -1,8 +1,8 @@
 import {
   IDLE_REASON_LABELS,
   TAMPER_KIND_LABELS,
-  WORKDAY_ALERT_TITLES,
   workdayAlertText,
+  workdayAlertTitle,
   workdayNoticeText,
   type WorkdayNoticeKind,
   type EmployeeSocketEventMap,
@@ -36,8 +36,8 @@ function workdayToast(
   link: { to: string; label: string },
 ): ToastSpec {
   return {
-    title: WORKDAY_ALERT_TITLES[p.workdayKind],
-    body: `${p.name}: ${workdayAlertText(p.workdayKind, p.minutes)}`,
+    title: workdayAlertTitle(p.workdayKind, p.targetMinutes ?? null),
+    body: `${p.name}: ${workdayAlertText(p.workdayKind, p.minutes, p.targetMinutes ?? null)}`,
     tone: 'alert',
     link,
     sticky: true,

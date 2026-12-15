@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DateOnlySchema, IdSchema, safeText, WorkTypeSchema } from './common';
 import { MonthSchema } from './reports';
+import { formatMinutes } from './workday';
 
 /**
  * Phase 17: salary slips (Office and Field workers) and monthly statements (freelancers).
@@ -17,10 +18,13 @@ export const PAY_LINE_MAX = 10_000_000;
 export const PAY_LINES_MAX = 20;
 /** A slip's total may not exceed 100 crore (the database column is a 32-bit integer). */
 export const PAY_TOTAL_MAX = 1_000_000_000;
-/** Expected hours on each working day (Mon-Sat, not a holiday). */
+/** Expected hours on each working day (Mon-Sat, not a holiday) for a full-time employee. */
 export const SALARY_HOURS_PER_DAY = 8;
-/** At 00:00 IST on this day of the month the previous month's drafts are made (owner only). */
-export const SALARY_DRAFT_DAY = 10;
+/**
+ * At 00:00 IST on this day of the month the previous month's drafts are made (owner only).
+ * The 1st since 2026-12-15 (was the 10th): the owner has until the 12th to check them.
+ */
+export const SALARY_DRAFT_DAY = 1;
 /** At 00:00 IST on this day they are published (the employee sees them) and locked. */
 export const SALARY_PUBLISH_DAY = 12;
 
@@ -76,8 +80,18 @@ export const SalaryDetailsSchema = z.object({
   leaveDays: z.number().int().min(0),
   /** Counted hours (services/hours.ts) on every day from employedFrom to employedTo. */
   workedSec: z.number().int().min(0),
-  /** (employedDays - leaveDays) x 8 h. */
+  /** (employedDays - leaveDays) x the hours a day below. */
   expectedSec: z.number().int().min(0),
+  /**
+   * Expected work a day in minutes: 480 for full time, a part-timer's own hours (2026-12-15).
+   * Slips made before then have none: they were all full time.
+   */
+  dayMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(1440)
+    .default(SALARY_HOURS_PER_DAY * 60),
   /** monthlySalary / workingDays, not rounded. */
   dayRate: z.number().min(0),
   leavePay: Rupees,
@@ -88,6 +102,12 @@ export const SalaryDetailsSchema = z.object({
   travelPay: Rupees,
 });
 export type SalaryDetails = z.infer<typeof SalaryDetailsSchema>;
+
+/** The slip's hours line: "Hours worked / expected (8 h a day)", or "(4h 30m a day)" part time. */
+export function expectedHoursLabel(dayMinutes: number): string {
+  const perDay = dayMinutes % 60 === 0 ? `${dayMinutes / 60} h` : formatMinutes(dayMinutes);
+  return `Hours worked / expected (${perDay} a day)`;
+}
 
 export const StatementTaskSchema = z.object({
   taskId: IdSchema,

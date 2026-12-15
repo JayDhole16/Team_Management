@@ -128,7 +128,7 @@ export function SalaryCard({ userId, workType }: { userId: string; workType: Wor
       {slips.data &&
         (slips.data.length === 0 ? (
           <p className="text-sm text-gray-600">
-            No slips yet. They are made on the 10th of each month.
+            No slips yet. They are made on the 1st of each month.
           </p>
         ) : (
           <ul className="divide-y divide-gray-200" data-testid="employee-slips">

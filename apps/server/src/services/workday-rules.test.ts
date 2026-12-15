@@ -1,3 +1,4 @@
+import { dayPlanFor } from '@lk/shared';
 import { describe, expect, it } from 'vitest';
 import { istDayRange } from './hours';
 import {
@@ -289,5 +290,79 @@ describe('isShortDay and dates', () => {
       '2027-01-02',
     ]);
     expect(daysBetween('2026-10-19', '2026-10-19')).toEqual(['2026-10-19']);
+  });
+});
+
+describe('part time (2026-12-15)', () => {
+  // 4h 30m a day with 1 Lunch and 2 Tea breaks: 1 hour of breaks, a day past 5h 30m.
+  const part = dayPlanFor({
+    employmentType: 'PART_TIME',
+    dayMinutes: 270,
+    lunchBreaks: 1,
+    teaBreaks: 2,
+  });
+  const now = ist('16:00');
+
+  it('offers only the breaks the owner gave, within their minutes', () => {
+    const teaOnly = dayPlanFor({
+      employmentType: 'PART_TIME',
+      dayMinutes: 240,
+      lunchBreaks: 0,
+      teaBreaks: 1,
+    });
+    const s = breakSummary([], RANGE, now, 1, teaOnly);
+    expect(s.choices).toEqual(['TEA']);
+    expect(s.leftMs).toBe(15 * MIN);
+    const after = breakSummary([brk('TEA', '12:00', '12:15')], RANGE, now, 1, teaOnly);
+    expect(after.choices).toEqual([]);
+    expect(after.breaksOver).toBe(true);
+  });
+
+  it('two Lunch breaks when the owner gives two', () => {
+    const twoLunches = dayPlanFor({
+      employmentType: 'PART_TIME',
+      dayMinutes: 420,
+      lunchBreaks: 2,
+      teaBreaks: 0,
+    });
+    const s = breakSummary([brk('LUNCH', '12:00', '12:30')], RANGE, now, 1, twoLunches);
+    expect(s.choices).toEqual(['LUNCH']);
+    expect(s.leftMs).toBe(30 * MIN);
+  });
+
+  it('no breaks: the breaks are over from the start', () => {
+    const none = dayPlanFor({
+      employmentType: 'PART_TIME',
+      dayMinutes: 180,
+      lunchBreaks: 0,
+      teaBreaks: 0,
+    });
+    const s = breakSummary([], RANGE, now, 1, none);
+    expect(s.choices).toEqual([]);
+    expect(s.leftMs).toBe(0);
+    expect(s.breaksOver).toBe(true);
+  });
+
+  it('their hours are done at their target; the day is past at target + 1 hour', () => {
+    const base = {
+      status: 'WORKING' as const,
+      countedMs: 270 * MIN - 1,
+      atWorkMs: 330 * MIN - 1,
+      eightHoursAt: null,
+      overNineAt: null,
+      scale: 1,
+      plan: part,
+    };
+    expect(dueDayChecks(base)).toEqual({ eightHours: false, overNine: false });
+    expect(dueDayChecks({ ...base, countedMs: 270 * MIN, atWorkMs: 330 * MIN })).toEqual({
+      eightHours: true,
+      overNine: true,
+    });
+  });
+
+  it('a short day is under their own hours', () => {
+    expect(isShortDay(270 * MIN - 1, 1, part)).toBe(true);
+    expect(isShortDay(270 * MIN, 1, part)).toBe(false);
+    expect(isShortDay(5 * 60 * MIN, 1, part)).toBe(false);
   });
 });

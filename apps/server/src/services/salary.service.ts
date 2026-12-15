@@ -22,6 +22,7 @@ import { AppError, conflict, notFound } from '../lib/errors';
 import { isUniqueViolation, type Repos } from '../repositories';
 import type { PaySlipRow } from '../repositories/salary.repository';
 import type { ServiceContext } from './context';
+import { planOf } from './schedule';
 import { monthKmDays } from './field.service';
 import { istDayRange, istMonthRange, istMonthString } from './hours';
 import { monthDayTotals } from './report.service';
@@ -230,6 +231,9 @@ async function compute(ctx: ServiceContext, user: Employee, month: string): Prom
     dailyWorkedSec: daily,
     kmByDay: kmDays ? kmDays.map((d) => ({ date: d.date, km: d.km })) : null,
     kmRatePaise: field ? (user.salary.kmRatePaise ?? 0) : null,
+    // A part-timer's own hours a day (2026-12-15); the setting when the slip is made or
+    // recalculated, for the whole month.
+    dayMinutes: planOf(user).targetMinutes,
   });
   if (!details) return 'NOT_EMPLOYED';
   return detailsPay(details) > PAY_TOTAL_MAX ? 'TOO_LARGE' : details;
@@ -365,7 +369,7 @@ export async function payMonthOverview(ctx: ServiceContext, month: string): Prom
   };
 }
 
-/** "Make draft slips" (the owner, any month that has ended; also the job on the 10th). */
+/** "Make draft slips" (the owner, any month that has ended; also the job on the 1st). */
 export async function makeDrafts(
   ctx: ServiceContext,
   actorId: string | null,
@@ -442,8 +446,8 @@ export async function publishMonth(
   const now = ctx.clock();
   const userIds = await ctx.data.transaction(async (repos) => {
     const published = await publishDrafts(repos, month, now);
-    // After the 10th's drafts, the 12th's automatic step has nothing left to do. Before them it
-    // must still run (the drafts the 10th makes would otherwise never be published).
+    // After the 1st's drafts, the 12th's automatic step has nothing left to do. Before them it
+    // must still run (the drafts the 1st makes would otherwise never be published).
     if ((await repos.payMonths.find(month))?.draftedAt) {
       await repos.payMonths.claim(month, 'publishedAt', now);
     }
@@ -461,7 +465,7 @@ export async function publishMonth(
 }
 
 /**
- * The salary job (every minute): for last month, drafts from 00:00 IST on the 10th and
+ * The salary job (every minute): for last month, drafts from 00:00 IST on the 1st and
  * publishing from 00:00 IST on the 12th, each once (pay_months). Safe to run twice or in
  * parallel: slips are unique per employee and month, and each step is claimed in the database.
  */

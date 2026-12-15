@@ -4,6 +4,8 @@ import {
   type DeviceMode,
   type Employee,
   type EmployeePatchBody,
+  scheduleLabel,
+  type WorkSchedule,
   type WorkType,
 } from '@lk/shared';
 
@@ -16,6 +18,8 @@ export interface SettingsForm {
   /** As typed in the number field. */
   idle: string;
   joiningDate: string;
+  /** Not shown for a freelancer (always full time), so never sent for one. */
+  schedule: WorkSchedule;
 }
 
 export type PatchResult = { ok: true; body: EmployeePatchBody } | { ok: false; idleError: string };
@@ -39,6 +43,12 @@ export function buildEmployeePatch(emp: Employee, form: SettingsForm): PatchResu
   if (form.workType !== emp.workType) body.workType = form.workType;
   if (form.workType !== 'FIELD' && form.deviceMode && form.deviceMode !== emp.deviceMode)
     body.deviceMode = form.deviceMode;
+  // The label names every part of a schedule, so equal labels mean the same schedule.
+  if (
+    form.workType !== 'FREELANCER' &&
+    scheduleLabel(form.schedule) !== scheduleLabel(emp.schedule)
+  )
+    body.schedule = form.schedule;
   if (idle !== emp.idleIntervalMin) body.idleIntervalMin = idle;
   if (form.joiningDate && form.joiningDate !== emp.joiningDate) body.joiningDate = form.joiningDate;
   return { ok: true, body };

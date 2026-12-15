@@ -49,6 +49,9 @@ describe('break picker texts', () => {
     expect(breakLeftText(45 * 60 + 59)).toBe('45m of your 1 hour break left');
     expect(breakLeftText(59)).toBe('No break time left');
     expect(breakLeftText(0)).toBe('No break time left');
+    // A part-timer's own break time: 1 Lunch + 1 Tea = 45 minutes.
+    expect(breakLeftText(30 * 60, 45 * 60)).toBe('30m of your 45m break left');
+    expect(breakLeftText(90 * 60, 90 * 60)).toBe('1h 30m of your 1h 30m break left');
   });
 
   it('says why the rules are off', () => {

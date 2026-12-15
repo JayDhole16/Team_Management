@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { DeviceModeSchema, IdSchema, WorkTypeSchema } from './common';
+import { KM_RATE_MAX_PAISE, SALARY_MAX } from './salary';
+import { WorkScheduleSchema } from './workday';
 
 /** No 0/O and no 1/I/L: easy to read aloud and type. 31 symbols. */
 export const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -39,6 +41,15 @@ export const InviteBodySchema = z
     deviceMode: DeviceModeSchema.optional(),
     presetJobRoleId: IdSchema.optional(),
     note: z.string().trim().max(120).optional(),
+    /**
+     * 2026-12-15: full time (default) or part time with their own hours and breaks. Office and
+     * Field workers only. Copied to the employee at registration; they never see or send it.
+     */
+    schedule: WorkScheduleSchema.optional(),
+    /** 2026-12-15: the monthly salary in whole rupees (optional; also set later on their page). */
+    monthlySalary: z.number().int().min(0).max(SALARY_MAX).optional(),
+    /** Field workers, with a salary: travelling allowance per km in paise (0 if none). */
+    kmRatePaise: z.number().int().min(0).max(KM_RATE_MAX_PAISE).optional(),
   })
   .strict()
   .refine((b) => b.workType !== 'FIELD' || b.deviceMode === undefined, {
@@ -48,7 +59,24 @@ export const InviteBodySchema = z
   .refine((b) => b.workType === 'FIELD' || b.deviceMode !== undefined, {
     message: 'Choose the device type',
     path: ['deviceMode'],
-  });
+  })
+  .refine((b) => b.workType !== 'FREELANCER' || b.schedule?.employmentType !== 'PART_TIME', {
+    message: 'A freelancer is paid per task: full or part time does not apply',
+    path: ['schedule'],
+  })
+  .refine((b) => b.workType !== 'FREELANCER' || b.monthlySalary === undefined, {
+    message: 'A freelancer is paid per task, not a monthly salary',
+    path: ['monthlySalary'],
+  })
+  .refine((b) => b.workType === 'FIELD' || b.kmRatePaise === undefined, {
+    message: 'Only field workers have a rate per km',
+    path: ['kmRatePaise'],
+  })
+  .refine(
+    (b) =>
+      b.workType !== 'FIELD' || (b.monthlySalary === undefined) === (b.kmRatePaise === undefined),
+    { message: 'Enter the rate per km (0 if none) with the salary', path: ['kmRatePaise'] },
+  );
 export type InviteBody = z.infer<typeof InviteBodySchema>;
 
 /** Returned once, at creation. The plain code is never stored or shown again. */
@@ -67,6 +95,10 @@ export const CodeListItemSchema = z.object({
   deviceMode: DeviceModeSchema.nullable(),
   /** INVITE only (Phase 15). */
   workType: WorkTypeSchema.nullable(),
+  /** INVITE only (2026-12-15; owner-only list): null on other codes. */
+  schedule: WorkScheduleSchema.nullable(),
+  monthlySalary: z.number().int().min(0).nullable(),
+  kmRatePaise: z.number().int().min(0).nullable(),
   presetJobRoleId: IdSchema.nullable(),
   note: z.string().nullable(),
   targetUserId: IdSchema.nullable(),

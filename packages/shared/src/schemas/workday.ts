@@ -35,6 +35,98 @@ export const EXTRA_BREAK_MAX_MINUTES = 60;
 /** At most this many extra-break requests a day (stops a loop flooding the owner). */
 export const BREAK_REQUESTS_PER_DAY = 10;
 
+// --- Full time and part time (client change of 2026-12-15) ---
+//
+// The owner sets each Office or Field worker as full time (the fixed day above) or part time:
+// their own hours a day, not counting breaks, and their own number of Lunch (30 min) and Tea
+// (15 min) breaks. The day's break time is what those breaks add up to. The working-hours
+// notices and alerts move to their hours: "Your N hours are done", "Day ended short" under N,
+// "Day past N+1 hours". Freelancers have no day rules either way.
+
+export const EmploymentTypeSchema = z.enum(['FULL_TIME', 'PART_TIME']);
+export type EmploymentType = z.infer<typeof EmploymentTypeSchema>;
+
+export const PART_TIME_MIN_MINUTES = 60;
+/** Under the full-time 8 hours. */
+export const PART_TIME_MAX_MINUTES = 465;
+export const PART_TIME_STEP_MINUTES = 15;
+export const PART_TIME_LUNCH_MAX = 2;
+export const PART_TIME_TEA_MAX = 4;
+
+export const WorkScheduleSchema = z.discriminatedUnion('employmentType', [
+  z.object({ employmentType: z.literal('FULL_TIME') }).strict(),
+  z
+    .object({
+      employmentType: z.literal('PART_TIME'),
+      /** Hours a day, not counting breaks, in minutes. */
+      dayMinutes: z
+        .number()
+        .int()
+        .min(PART_TIME_MIN_MINUTES, 'At least 1 hour a day')
+        .max(PART_TIME_MAX_MINUTES, 'Under 8 hours a day (8 hours is full time)')
+        .multipleOf(PART_TIME_STEP_MINUTES, 'In steps of 15 minutes'),
+      lunchBreaks: z.number().int().min(0).max(PART_TIME_LUNCH_MAX),
+      teaBreaks: z.number().int().min(0).max(PART_TIME_TEA_MAX),
+    })
+    .strict(),
+]);
+export type WorkSchedule = z.infer<typeof WorkScheduleSchema>;
+
+export const FULL_TIME: WorkSchedule = { employmentType: 'FULL_TIME' };
+
+/** What one employee's working day allows and expects. */
+export interface DayPlan {
+  /** "Your N hours are done"; under this at End day is a short day (counted work). */
+  targetMinutes: number;
+  /** "Day past N hours": time at work, breaks included, from the first Start day. */
+  maxMinutes: number;
+  lunchBreaks: number;
+  teaBreaks: number;
+  /** The day's break time: what the breaks add up to. */
+  allowanceMinutes: number;
+}
+
+export function dayPlanFor(schedule: WorkSchedule): DayPlan {
+  if (schedule.employmentType === 'PART_TIME') {
+    const allowance = schedule.lunchBreaks * LUNCH_BREAK_MIN + schedule.teaBreaks * TEA_BREAK_MIN;
+    return {
+      targetMinutes: schedule.dayMinutes,
+      // An hour more than their hours, or their break time if that is longer
+      // (security review 2026-12-15: 2 Lunch + 4 Tea is 2 hours).
+      maxMinutes: schedule.dayMinutes + Math.max(60, allowance),
+      lunchBreaks: schedule.lunchBreaks,
+      teaBreaks: schedule.teaBreaks,
+      allowanceMinutes: allowance,
+    };
+  }
+  return {
+    targetMinutes: DAY_TARGET_HOURS * 60,
+    maxMinutes: DAY_MAX_HOURS * 60,
+    lunchBreaks: 1,
+    teaBreaks: TEA_BREAKS_PER_DAY,
+    allowanceMinutes: DAY_BREAK_ALLOWANCE_MIN,
+  };
+}
+
+/** "8 hours", "1 hour", "4h 30m". */
+export function hoursWords(minutes: number): string {
+  if (minutes % 60 !== 0) return formatMinutes(minutes);
+  const h = minutes / 60;
+  return h === 1 ? '1 hour' : `${h} hours`;
+}
+
+/** "Full time", or "Part time, 4h 30m a day · 1 Lunch break and 2 Tea breaks". */
+export function scheduleLabel(schedule: WorkSchedule): string {
+  if (schedule.employmentType === 'FULL_TIME') return 'Full time';
+  const count = (n: number, name: string) =>
+    n > 0 ? `${n} ${name} break${n > 1 ? 's' : ''}` : null;
+  const breaks = [count(schedule.lunchBreaks, 'Lunch'), count(schedule.teaBreaks, 'Tea')].filter(
+    (b) => b !== null,
+  );
+  const breakText = breaks.length > 0 ? breaks.join(' and ') : 'no breaks';
+  return `Part time, ${formatMinutes(schedule.dayMinutes)} a day · ${breakText}`;
+}
+
 /** The planned length of an Away break (quit, sign-out, the agent went silent). */
 export const AWAY_BREAK_MIN = 15;
 /**
@@ -164,7 +256,10 @@ export const WorkdayNoticeSchema = z.object({
   key: z.string().max(120),
   kind: WorkdayNoticeKindSchema,
   at: z.iso.datetime(),
-  /** BREAK_TIME_UP: the break's length; BREAK_APPROVED / BREAK_REJECTED: the minutes asked. */
+  /**
+   * BREAK_TIME_UP: the break's length; BREAK_APPROVED / BREAK_REJECTED: the minutes asked;
+   * EIGHT_HOURS: the employee's daily target; DAY_OVER_9H: their time-at-work limit.
+   */
   minutes: z.number().int().nullable(),
 });
 export type WorkdayNotice = z.infer<typeof WorkdayNoticeSchema>;
@@ -191,6 +286,8 @@ export const WorkdayStateSchema = z.object({
   holidayName: z.string().nullable(),
   breakUsedSec: z.number().int().min(0),
   breakLeftSec: z.number().int().min(0),
+  /** The day's break time (2026-12-15: a part-timer's own); optional for older servers. */
+  breakAllowanceSec: z.number().int().min(0).optional(),
   lunchTaken: z.boolean(),
   teasTaken: z.number().int().min(0),
   /** What the picker offers now (empty while on a break). */
@@ -233,22 +330,35 @@ export function formatMinutes(total: number): string {
   return rest === 0 ? `${h}h` : `${h}h ${rest}m`;
 }
 
-/** One line for the owner (alert card, toast, push), after the employee's name. */
-export function workdayAlertText(kind: WorkdayAlertKind, minutes: number | null): string {
+const FULL_TIME_TARGET_MIN = DAY_TARGET_HOURS * 60;
+
+/**
+ * One line for the owner (alert card, toast, push), after the employee's name. `hoursMinutes`:
+ * the employee's own figure when the alert was raised: DAY_SHORT their day's target, DAY_OVER_9H
+ * their time-at-work limit (the plan's maxMinutes); null = full time (8 and 9 hours).
+ */
+export function workdayAlertText(
+  kind: WorkdayAlertKind,
+  minutes: number | null,
+  hoursMinutes: number | null = null,
+): string {
+  const target = hoursMinutes ?? FULL_TIME_TARGET_MIN;
+  const limit = hoursMinutes ?? DAY_MAX_HOURS * 60;
   switch (kind) {
     case 'BREAK_REQUEST':
       return `asks for an extra break${minutes !== null ? ` (${minutes} min)` : ''}`;
     case 'BREAK_OVERRUN':
       return `break ran over: still on a${minutes !== null ? ` ${minutes} min` : ''} break ${BREAK_OVERRUN_GRACE_MIN} min after it should have ended`;
     case 'DAY_SHORT':
-      return `day ended short: ${minutes !== null ? formatMinutes(minutes) : 'less than 8h'} worked (under ${DAY_TARGET_HOURS}h)`;
+      return `day ended short: ${minutes !== null ? formatMinutes(minutes) : `less than ${formatMinutes(target)}`} worked (under ${formatMinutes(target)})`;
     case 'DAY_OVER_9H':
-      return `more than ${DAY_MAX_HOURS} hours at work today (breaks included) without End day${minutes !== null ? ` (${formatMinutes(minutes)} worked)` : ''}`;
+      return `more than ${hoursWords(limit)} at work today (breaks included) without End day${minutes !== null ? ` (${formatMinutes(minutes)} worked)` : ''}`;
     case 'BREAK_UNAPPROVED':
       return `left work with no breaks left, without your approval${minutes !== null ? ` (counted as a ${minutes} min break)` : ''}`;
   }
 }
 
+/** Full-time titles; use `workdayAlertTitle` where the employee's own hours are known. */
 export const WORKDAY_ALERT_TITLES: Record<WorkdayAlertKind, string> = {
   BREAK_REQUEST: 'Extra break request',
   BREAK_OVERRUN: 'Break ran over',
@@ -257,7 +367,21 @@ export const WORKDAY_ALERT_TITLES: Record<WorkdayAlertKind, string> = {
   BREAK_UNAPPROVED: 'Break without approval',
 };
 
-/** What the employee is told. */
+/** `hoursMinutes` as in `workdayAlertText` (for DAY_OVER_9H: the limit, "Day past 5h 30m"). */
+export function workdayAlertTitle(
+  kind: WorkdayAlertKind,
+  hoursMinutes: number | null = null,
+): string {
+  if (kind === 'DAY_OVER_9H' && hoursMinutes !== null) {
+    return `Day past ${hoursWords(hoursMinutes)}`;
+  }
+  return WORKDAY_ALERT_TITLES[kind];
+}
+
+/**
+ * What the employee is told. EIGHT_HOURS carries their daily target in `minutes` and DAY_OVER_9H
+ * the time-at-work limit (2026-12-15, part time); null on older servers = full time.
+ */
 export function workdayNoticeText(notice: Pick<WorkdayNotice, 'kind' | 'minutes'>): {
   title: string;
   body: string;
@@ -268,13 +392,17 @@ export function workdayNoticeText(notice: Pick<WorkdayNotice, 'kind' | 'minutes'
         title: 'Your break time is up',
         body: 'Please resume work. The owner is told if the break runs 5 more minutes.',
       };
-    case 'EIGHT_HOURS':
-      return { title: 'Your 8 hours are done', body: 'You have worked 8 hours today.' };
-    case 'DAY_OVER_9H':
+    case 'EIGHT_HOURS': {
+      const hours = hoursWords(notice.minutes ?? FULL_TIME_TARGET_MIN);
+      return { title: `Your ${hours} are done`, body: `You have worked ${hours} today.` };
+    }
+    case 'DAY_OVER_9H': {
+      const hours = hoursWords(notice.minutes ?? DAY_MAX_HOURS * 60);
       return {
-        title: 'Your day has passed 9 hours',
-        body: 'You have been at work for more than 9 hours today, breaks included. Remember to press End day.',
+        title: `Your day has passed ${hours}`,
+        body: `You have been at work for more than ${hours} today, breaks included. Remember to press End day.`,
       };
+    }
     case 'BREAK_APPROVED':
       return {
         title: 'Extra break approved',

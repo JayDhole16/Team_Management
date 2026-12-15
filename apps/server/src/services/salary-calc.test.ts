@@ -226,16 +226,43 @@ describe('statement and total', () => {
   });
 });
 
+describe('part time (2026-12-15)', () => {
+  it("expects the part-timer's own hours a day: 4 h a day worked is a full month", () => {
+    const d = calculateSalary(
+      base({ dayMinutes: 240, dailyWorkedSec: workdays('2027-02-01', '2027-02-28', 4) }),
+    );
+    expect(d).toMatchObject({ dayMinutes: 240, expectedSec: 24 * 4 * H, workPay: 24_000 });
+  });
+
+  it('half their hours is half the work pay; more never pays more than the salary', () => {
+    const half = base({ dayMinutes: 240, dailyWorkedSec: workdays('2027-02-01', '2027-02-28', 2) });
+    expect(total(half)).toBe(12_000);
+    const more = base({ dayMinutes: 240, dailyWorkedSec: workdays('2027-02-01', '2027-02-28', 6) });
+    expect(total(more)).toBe(24_000);
+  });
+
+  it('full time stays 8 hours a day', () => {
+    expect(calculateSalary(base())).toMatchObject({ dayMinutes: 480 });
+  });
+});
+
 describe('salaryStepsDue', () => {
-  it('drafts from 00:00 IST on the 10th, publishes from 00:00 IST on the 12th', () => {
-    // 23:59:59 IST on 9 December.
-    expect(salaryStepsDue(new Date('2026-12-09T18:29:59.000Z'), null)).toEqual({
+  it('drafts from 00:00 IST on the 1st, publishes from 00:00 IST on the 12th', () => {
+    // 23:59:59 IST on 30 November: November is not over, October's drafts are long made.
+    expect(
+      salaryStepsDue(new Date('2026-11-30T18:29:59.000Z'), {
+        draftedAt: new Date('2026-11-01T00:00:00Z'),
+        publishedAt: new Date('2026-11-12T00:00:00Z'),
+      }),
+    ).toEqual({ month: '2026-10', draft: false, publish: false });
+    // 00:00 IST on 1 December: November's drafts.
+    expect(salaryStepsDue(new Date('2026-11-30T18:30:00.000Z'), null)).toEqual({
       month: '2026-11',
-      draft: false,
+      draft: true,
       publish: false,
     });
-    // 00:00 IST on 10 December.
-    expect(salaryStepsDue(new Date('2026-12-09T18:30:00.000Z'), null)).toMatchObject({
+    // 23:59:59 IST on 11 December: drafts only.
+    expect(salaryStepsDue(new Date('2026-12-11T18:29:59.000Z'), null)).toMatchObject({
       draft: true,
       publish: false,
     });
@@ -257,8 +284,8 @@ describe('salaryStepsDue', () => {
   });
 
   it('January works on December of the year before', () => {
-    expect(salaryStepsDue(new Date('2027-01-10T00:00:00.000Z'), null).month).toBe('2026-12');
+    expect(salaryStepsDue(new Date('2026-12-31T18:30:00.000Z'), null).month).toBe('2026-12');
     expect(shiftMonth('2027-01', -1)).toBe('2026-12');
-    expect(scheduleFor('2026-12')).toEqual({ draftOn: '2027-01-10', publishOn: '2027-01-12' });
+    expect(scheduleFor('2026-12')).toEqual({ draftOn: '2027-01-01', publishOn: '2027-01-12' });
   });
 });

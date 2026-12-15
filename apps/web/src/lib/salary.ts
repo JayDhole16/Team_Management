@@ -1,4 +1,5 @@
 import {
+  expectedHoursLabel,
   KM_RATE_MAX_PAISE,
   SALARY_MAX,
   type PayMonth,
@@ -111,7 +112,7 @@ export function breakdownRows(slip: PaySlip): BreakdownRow[] {
       },
       { label: 'Paid leave days', value: String(d.leaveDays) },
       {
-        label: 'Hours worked / expected (8 h a day)',
+        label: expectedHoursLabel(d.dayMinutes),
         value: `${formatHours(d.workedSec)} / ${formatHours(d.expectedSec)} (${share}%)`,
       },
       { label: `Paid leave (${d.leaveDays} × day rate)`, value: formatRupees(d.leavePay) },
