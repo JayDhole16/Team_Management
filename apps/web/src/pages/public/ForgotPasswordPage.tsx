@@ -47,7 +47,7 @@ export function ForgotPasswordPage() {
           </p>
           <Link
             to="/login"
-            className="flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-4 text-sm font-medium text-white"
+            className="flex min-h-11 items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 shadow-sm px-4 text-sm font-medium text-white"
           >
             Log in
           </Link>

@@ -9,20 +9,24 @@ export function MenuList({ items }: { items: NavItem[] }) {
       {groupBySection(items).map((group) => (
         <section key={group.section ?? group.items[0]?.to} className="space-y-1">
           {group.section && (
-            <h2 className="px-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+            <h2 className="flex items-center gap-2 px-1 text-xs font-extrabold tracking-wider text-blue-950 uppercase">
+              <span
+                aria-hidden
+                className="h-3 w-1 rounded-full bg-gradient-to-b from-blue-600 to-violet-500"
+              />
               {group.section}
             </h2>
           )}
-          <ul className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white">
+          <ul className="divide-y divide-gray-100 overflow-hidden rounded-2xl border border-gray-200/80 bg-white/95 shadow-sm">
             {group.items.map((item) => (
               <li key={item.to}>
                 <Link
                   to={item.to}
-                  className="flex min-h-12 items-center gap-2 px-4 text-sm text-gray-900 hover:bg-gray-50"
+                  className="flex min-h-12 items-center gap-2 px-4 text-sm font-medium text-gray-900 hover:bg-blue-50/60"
                 >
                   <span className="flex-1">{item.label}</span>
                   <CountBadge count={item.badge} tone={item.badgeTone ?? 'blue'} />
-                  <span aria-hidden className="text-gray-400">
+                  <span aria-hidden className="text-blue-400">
                     ›
                   </span>
                 </Link>

@@ -1,1 +1,42 @@
 @import 'tailwindcss';
+
+/*
+ * Theme (2026-12-16). The colour meanings stay (docs/SCREENS.md, "Colours and layout"): red needs
+ * you now, green is new to read or all clear, amber is waiting, and the brand colour is
+ * information and actions. The brand colour is an indigo-violet: the `blue-*` palette is remapped
+ * to it here, so every `blue-*` class in the app (buttons, links, On break, In progress) uses it.
+ */
+@theme {
+  --color-blue-50: oklch(0.962 0.018 272.3);
+  --color-blue-100: oklch(0.93 0.034 272.8);
+  --color-blue-200: oklch(0.87 0.065 274);
+  --color-blue-300: oklch(0.785 0.115 274.7);
+  --color-blue-400: oklch(0.673 0.182 276.9);
+  --color-blue-500: oklch(0.585 0.233 277.1);
+  --color-blue-600: oklch(0.511 0.262 276.97);
+  --color-blue-700: oklch(0.457 0.24 277.02);
+  --color-blue-800: oklch(0.398 0.195 277.37);
+  --color-blue-900: oklch(0.359 0.144 278.7);
+  --color-blue-950: oklch(0.257 0.09 281.29);
+}
+
+@layer base {
+  /* A soft, fixed wash of brand colour behind everything ("ambient"); content stays on white. */
+  body {
+    background-color: var(--color-slate-50);
+    background-image:
+      radial-gradient(60rem 40rem at -10% -10%, oklch(0.88 0.09 280 / 0.8), transparent 60%),
+      radial-gradient(50rem 36rem at 110% 0%, oklch(0.9 0.085 325 / 0.65), transparent 60%),
+      radial-gradient(60rem 40rem at 50% 120%, oklch(0.9 0.08 215 / 0.65), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

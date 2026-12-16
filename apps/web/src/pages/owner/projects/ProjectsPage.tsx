@@ -8,7 +8,7 @@ import { formatDateTime } from '../../../lib/time';
 import { workBase, type WorkScope } from '../../../lib/workScope';
 
 export const NEW_PROJECT_LINK_CLASS =
-  'inline-flex min-h-11 items-center rounded-lg bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800';
+  'inline-flex min-h-11 items-center rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 shadow-sm px-4 text-sm font-medium text-white hover:from-blue-700 hover:to-violet-700';
 
 /** The owner's projects, or (Phase 14) the projects a sub-admin runs. */
 export function ProjectsPage({ scope = 'owner' }: { scope?: WorkScope }) {

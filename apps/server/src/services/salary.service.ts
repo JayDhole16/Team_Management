@@ -716,9 +716,18 @@ export async function unlockSlip(
   return getSlip(ctx, id);
 }
 
+/** The PDF with the employee's department (read now: the slip itself does not store it). */
+async function pdfOf(ctx: ServiceContext, slip: PaySlip) {
+  const department = await ctx.data.repos.users.departmentNameOf(slip.userId);
+  return {
+    bytes: await renderSlipPdf(slip, ctx.clock(), { department }),
+    fileName: slipFileName(slip),
+  };
+}
+
 export async function slipPdf(ctx: ServiceContext, id: string) {
   const slip = await getSlip(ctx, id);
-  return { bytes: await renderSlipPdf(slip, ctx.clock()), fileName: slipFileName(slip) };
+  return pdfOf(ctx, slip);
 }
 
 // ---- Employee: My salary ------------------------------------------------------------------------
@@ -749,5 +758,5 @@ export const mySalarySlip = myPublished;
 
 export async function mySalaryPdf(ctx: ServiceContext, user: User, id: string) {
   const slip = await myPublished(ctx, user, id);
-  return { bytes: await renderSlipPdf(slip, ctx.clock()), fileName: slipFileName(slip) };
+  return pdfOf(ctx, slip);
 }

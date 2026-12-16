@@ -1154,6 +1154,11 @@ The user asked for alerts in red until acknowledged, green for updates and messa
 - Updates and chats: unread updates green in the owner's inbox, Overview and employee page; unread chats green with a green count; a green "New update" pop-up for the owner (ids only on the socket, so no name or text); pop-ups have a coloured edge (red alert, green message, blue info).
 - Layout: `AppShell` top bar with the LK mark, name and role; grouped, scrolling side menu with coloured badges and an active edge; phone tabs with an active bar. `layouts/ownerMenu.ts` holds the owner's menu once, for the side menu, the tabs and More (`MenuList`, also on the employee More). Overview rebuilt around "Needs your attention"; Live status tiles and cards tinted by status; task tiles by status; descriptions on Overview, Live status, Alerts, Updates, Chats, Tasks, Employees and Clients.
 
+**Follow-up the same day** (the user: "more colourful and ambient", bold group names, a better colour scheme, and a salary slip PDF like a payslip they supplied):
+- Theme: brand indigo-violet (the `blue-*` palette remapped in `index.css`), an ambient background wash, frosted top bar and menus with a brand stripe, gradient LK mark, buttons and active tab, bold group headings and section titles with a brand bar, gradient-tinted tiles with a coloured dot, softer cards and dialogs; login pages restyled. Colour meanings unchanged.
+- Salary slip PDF (`services/salary-pdf.ts`) laid out like a standard payslip: details box, Earnings (Master / Actual) beside Deductions, totals, net pay in figures and words (Indian system, `rupeesInWords`), small-print workings, "system generated" and the print date. `slipTables` builds the columns (pure, tested); the employee's department is read when the PDF is made (`users.departmentNameOf`). Bank account, PAN and UAN are not shown: the app does not store them.
+- Tests: `salary-pdf.test.ts` +3 (amount in words and print date, Master / Actual columns adding up to the net pay, a statement's task rows).
+
 **Tests**: `layouts/ownerMenu.test.ts` (3: badge colours, groups, grouping), `effects.test.ts` (green update and accepted-request pop-ups). The browser tests keep their hooks (`nav-badge`, `tab-bar`, `toast`, `count-*`); one link name changed (More: "Access rules").
 
 ## Phase 19 — Clients (done 2026-12-16)

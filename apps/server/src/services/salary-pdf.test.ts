@@ -6,9 +6,12 @@ import {
   pdfMonth,
   pdfRupees,
   pdfRupeesExact,
+  pdfPrintDate,
   pdfSafe,
   renderSlipPdf,
+  rupeesInWords,
   slipFileName,
+  slipTables,
 } from './salary-pdf';
 
 const slip = (over: Partial<PaySlip> = {}): PaySlip => ({
@@ -109,5 +112,84 @@ describe('salary PDF', () => {
     expect(slipFileName({ kind: 'STATEMENT', month: '2026-11', name: 'राहुल' })).toBe(
       'statement-2026-11-employee.pdf',
     );
+  });
+
+  it('net pay in words, Indian system (like the payslip format)', () => {
+    expect(rupeesInWords(35_000)).toBe('Rupees Thirty Five Thousand Only');
+    expect(rupeesInWords(24_543)).toBe('Rupees Twenty Four Thousand Five Hundred Forty Three Only');
+    expect(rupeesInWords(0)).toBe('Rupees Zero Only');
+    expect(rupeesInWords(1_05_00_011)).toBe('Rupees One Crore Five Lakh Eleven Only');
+    expect(rupeesInWords(100)).toBe('Rupees One Hundred Only');
+    expect(rupeesInWords(1_00_00_00_000)).toBe('Rupees One Hundred Crore Only');
+    expect(pdfPrintDate(new Date('2026-10-12T05:20:00Z'))).toBe('12 Oct 2026, 10:50 AM');
+  });
+
+  it('earnings (Master / Actual) and deductions add up to the net pay', () => {
+    const t = slipTables(
+      slip({
+        lines: [
+          {
+            id: '00000000-0000-4000-8000-000000000003',
+            kind: 'DEDUCTION',
+            label: 'Advance',
+            amount: 500,
+          },
+          {
+            id: '00000000-0000-4000-8000-000000000004',
+            kind: 'BONUS',
+            label: 'Diwali',
+            amount: 1000,
+          },
+        ],
+        total: 25_543,
+      }),
+    );
+    expect(t.earnings).toEqual([
+      { label: 'Salary for days worked', master: 23_958, actual: 23_958 },
+      { label: 'Paid leave (1 day)', master: 1_042, actual: 1_042 },
+      { label: 'Travelling allowance', master: null, actual: 43 },
+      { label: 'Bonus: Diwali', master: null, actual: 1000 },
+    ]);
+    // Master = day rate x days employed: the full month here.
+    expect(t.totalMaster).toBe(25_000);
+    expect(t.deductions).toEqual([{ label: 'Advance', amount: 500 }]);
+    expect(t.totalEarnings - t.totalDeductions).toBe(t.netPay);
+  });
+
+  it('a statement lists each task; one with no price has no amount', () => {
+    const t = slipTables(
+      slip({
+        kind: 'STATEMENT',
+        workType: 'FREELANCER',
+        details: {
+          kind: 'STATEMENT',
+          tasks: [
+            {
+              taskId: '00000000-0000-4000-8000-000000000010',
+              title: 'Logo',
+              completedAt: '2026-11-05T09:00:00.000Z',
+              price: 2000,
+              trackedMs: 0,
+            },
+            {
+              taskId: '00000000-0000-4000-8000-000000000011',
+              title: 'Banner',
+              completedAt: '2026-11-06T09:00:00.000Z',
+              price: null,
+              trackedMs: 0,
+            },
+          ],
+          tasksPay: 2000,
+        },
+        lines: [],
+        total: 2000,
+      }),
+    );
+    expect(t.totalMaster).toBeNull();
+    expect(t.earnings.map((e) => [e.label, e.actual])).toEqual([
+      ['5 Nov 2026 - Logo', 2000],
+      ['6 Nov 2026 - Banner', null],
+    ]);
+    expect(t.totalEarnings).toBe(2000);
   });
 });

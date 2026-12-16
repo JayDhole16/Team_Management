@@ -14,10 +14,12 @@ import { errorMessage } from '../api/errors';
 type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
 const buttonVariants: Record<ButtonVariant, string> = {
-  primary: 'bg-blue-700 text-white hover:bg-blue-800 disabled:bg-blue-300',
+  primary:
+    'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-sm shadow-blue-600/30 hover:from-blue-700 hover:to-violet-700 hover:shadow-md disabled:from-blue-300 disabled:to-violet-300 disabled:shadow-none',
   secondary:
-    'border border-gray-300 bg-white text-gray-900 hover:bg-gray-50 disabled:text-gray-400',
-  danger: 'bg-red-700 text-white hover:bg-red-800 disabled:bg-red-300',
+    'border border-gray-300 bg-white text-gray-900 shadow-sm hover:border-blue-300 hover:bg-blue-50/50 disabled:text-gray-400',
+  danger:
+    'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-sm shadow-red-600/30 hover:from-red-700 hover:to-rose-700 disabled:from-red-300 disabled:to-rose-300',
   ghost: 'text-blue-800 hover:bg-blue-50 disabled:text-gray-400',
 };
 
@@ -40,7 +42,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed ${buttonVariants[variant]} ${className}`}
+      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed ${buttonVariants[variant]} ${className}`}
       {...rest}
     >
       {loading && <Spinner small />}
@@ -147,7 +149,9 @@ export function SelectField({
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-xl border border-gray-200 bg-white p-4 shadow-sm ${className}`}>
+    <section
+      className={`rounded-2xl border border-gray-200/80 bg-white/95 p-4 shadow-[0_1px_2px_rgb(15_23_42/0.04),0_4px_16px_-4px_rgb(79_70_229/0.10)] ${className}`}
+    >
       {children}
     </section>
   );
@@ -214,11 +218,19 @@ export function CountBadge({
 
 /** Tinted tiles: the colour says whether the number needs attention. */
 const tileTones: Record<Tone, string> = {
-  green: 'border-green-200 bg-green-50',
-  amber: 'border-amber-300 bg-amber-50',
-  blue: 'border-blue-200 bg-blue-50',
-  grey: 'border-gray-200 bg-white',
-  red: 'border-red-300 bg-red-50',
+  green: 'border-green-200 bg-gradient-to-br from-green-50 to-emerald-100/70',
+  amber: 'border-amber-300 bg-gradient-to-br from-amber-50 to-orange-100/70',
+  blue: 'border-blue-200 bg-gradient-to-br from-blue-50 to-violet-100/70',
+  grey: 'border-gray-200/80 bg-white/90',
+  red: 'border-red-300 bg-gradient-to-br from-red-50 to-rose-100/80 ring-1 ring-red-200',
+};
+/** The small dot beside a tile's label: its colour repeats the meaning. */
+const tileDots: Record<Tone, string> = {
+  green: 'bg-green-500',
+  amber: 'bg-amber-500',
+  blue: 'bg-blue-500',
+  grey: 'bg-gray-300',
+  red: 'bg-red-600 animate-pulse',
 };
 const tileValueTones: Record<Tone, string> = {
   green: 'text-green-800',
@@ -249,19 +261,28 @@ export function StatTile({
 }) {
   const body = (
     <>
-      <dt className="text-xs font-medium text-gray-700">{label}</dt>
-      <dd className={`mt-1 text-2xl font-semibold ${tileValueTones[tone]}`} data-testid={testId}>
+      <dt className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+        <span
+          aria-hidden
+          className={`inline-block h-2 w-2 shrink-0 rounded-full ${tileDots[tone]}`}
+        />
+        {label}
+      </dt>
+      <dd
+        className={`mt-1 text-2xl font-bold tracking-tight tabular-nums ${tileValueTones[tone]}`}
+        data-testid={testId}
+      >
         {value}
       </dd>
       {hint && <dd className="mt-0.5 text-xs text-gray-600">{hint}</dd>}
     </>
   );
-  const box = `block rounded-xl border p-3 ${tileTones[tone]}`;
+  const box = `block rounded-2xl border p-3 shadow-sm ${tileTones[tone]}`;
   return to ? (
     <div>
       <Link
         to={to}
-        className={`${box} min-h-11 transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-blue-700`}
+        className={`${box} min-h-11 transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-blue-700`}
       >
         {body}
       </Link>
@@ -295,7 +316,7 @@ export function Spinner({ small = false, label }: { small?: boolean; label?: str
 
 export function FullPageSpinner() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-100">
+    <div className="flex min-h-screen items-center justify-center">
       <Spinner label="Loading…" />
     </div>
   );
@@ -325,10 +346,23 @@ export function Notice({ children, tone = 'blue' }: { children: ReactNode; tone?
 
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-gray-300 bg-white p-6 text-center">
+    <div className="rounded-2xl border border-dashed border-blue-200 bg-white/80 p-6 text-center">
       <p className="font-medium text-gray-900">{title}</p>
       {children && <div className="mt-2 text-sm text-gray-600">{children}</div>}
     </div>
+  );
+}
+
+/** A section title inside a page ("Needs your attention"): bold, with the brand bar. */
+export function SectionTitle({ id, children }: { id?: string; children: ReactNode }) {
+  return (
+    <h2 id={id} className="flex items-center gap-2 text-base font-bold text-gray-900">
+      <span
+        aria-hidden
+        className="h-4 w-1 rounded-full bg-gradient-to-b from-blue-600 to-violet-500"
+      />
+      {children}
+    </h2>
   );
 }
 
@@ -345,7 +379,7 @@ export function PageHeader({
   return (
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold text-gray-900 md:text-2xl">{title}</h1>
+        <h1 className="text-xl font-bold tracking-tight text-gray-900 md:text-2xl">{title}</h1>
         {description && <p className="mt-1 text-sm text-gray-600">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -390,7 +424,7 @@ export function Modal({
       onClose={() => {
         if (open) onClose();
       }}
-      className="m-0 h-full max-h-none w-full max-w-none bg-white p-0 backdrop:bg-black/40 md:m-auto md:h-auto md:max-h-[90vh] md:max-w-lg md:rounded-xl"
+      className="m-0 h-full max-h-none w-full max-w-none bg-white p-0 backdrop:bg-slate-900/40 backdrop:backdrop-blur-sm md:m-auto md:h-auto md:max-h-[90vh] md:max-w-lg md:rounded-2xl md:shadow-2xl"
     >
       {open && (
         <div className="flex h-full flex-col">

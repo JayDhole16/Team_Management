@@ -23,7 +23,7 @@ export function AttentionBar({
     <div
       role="status"
       data-testid="attention-bar"
-      className="flex items-center justify-between gap-3 border-t border-red-800 bg-red-700 px-4 py-1.5 text-sm text-white"
+      className="flex items-center justify-between gap-3 bg-gradient-to-r from-red-700 via-red-600 to-rose-600 px-4 py-1 text-sm text-white shadow-inner"
     >
       <span className="flex min-w-0 items-center gap-2 font-medium">
         <span
@@ -34,7 +34,7 @@ export function AttentionBar({
       </span>
       <Link
         to={to}
-        className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 font-semibold underline underline-offset-2 hover:bg-red-800"
+        className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 font-bold underline underline-offset-2 hover:bg-white/15"
       >
         Open alerts
       </Link>

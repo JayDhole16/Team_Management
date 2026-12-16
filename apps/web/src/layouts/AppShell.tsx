@@ -63,23 +63,30 @@ export function AppShell({
 }) {
   const user = useUser();
   return (
-    <div className="min-h-screen bg-gray-100 text-gray-900">
-      <header className="sticky top-0 z-20 border-b border-gray-200 bg-white">
-        <div className="flex h-14 items-center justify-between px-4">
-          <span className="flex shrink-0 items-center gap-2 font-semibold">
-            <span
-              aria-hidden
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-blue-700 text-sm font-bold text-white"
-            >
-              LK
+    <div className="min-h-screen text-gray-900">
+      <header className="sticky top-0 z-20 border-b border-white/60 bg-white/75 shadow-[0_1px_0_rgb(79_70_229/0.08)] backdrop-blur-md">
+        {/* A thin brand stripe along the very top. */}
+        <div
+          aria-hidden
+          className="h-1 bg-gradient-to-r from-blue-600 via-violet-500 to-fuchsia-500"
+        />
+        <div className="flex h-13 items-center justify-between px-4">
+          <span className="flex shrink-0 items-center gap-2.5">
+            <BrandMark />
+            <span className="hidden text-base font-bold tracking-tight sm:inline">
+              Leaders{' '}
+              <span className="bg-gradient-to-r from-blue-600 to-violet-600 bg-clip-text text-transparent">
+                Key
+              </span>
             </span>
-            <span className="hidden sm:inline">Leaders Key</span>
           </span>
           <span className="flex min-w-0 items-center gap-3 pl-4">
             {headerExtra}
             <span className={`min-w-0 text-right ${headerExtra ? 'hidden sm:block' : ''}`}>
               <span className="block truncate text-sm font-medium text-gray-900">{user.name}</span>
-              <span className="block text-xs text-gray-600">{ROLE_LABEL[user.role] ?? ''}</span>
+              <span className="block text-xs font-medium text-blue-700">
+                {ROLE_LABEL[user.role] ?? ''}
+              </span>
             </span>
           </span>
         </div>
@@ -88,23 +95,19 @@ export function AppShell({
       <div className="mx-auto flex max-w-7xl">
         <nav
           aria-label="Main"
-          className="sticky top-14 hidden max-h-[calc(100vh-3.5rem)] w-60 shrink-0 flex-col self-start overflow-y-auto border-r border-gray-200 bg-white p-3 md:flex md:min-h-[calc(100vh-3.5rem)]"
+          className="sticky top-14 hidden max-h-[calc(100vh-3.5rem)] w-60 shrink-0 flex-col self-start overflow-y-auto border-r border-white/70 bg-white/70 p-3 backdrop-blur-md md:flex md:min-h-[calc(100vh-3.5rem)]"
         >
-          <div className="flex-1 space-y-4">
+          <div className="flex-1 space-y-5">
             {groupBySection(nav).map((group) => (
               <div key={group.section ?? group.items[0]?.to} className="space-y-1">
-                {group.section && (
-                  <p className="px-3 pt-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
-                    {group.section}
-                  </p>
-                )}
+                {group.section && <SectionHeading>{group.section}</SectionHeading>}
                 {group.items.map((item) => (
                   <SideLink key={item.to} item={item} />
                 ))}
               </div>
             ))}
           </div>
-          <div className="mt-4 border-t border-gray-200 pt-3">
+          <div className="mt-4 border-t border-blue-100 pt-3">
             <LogoutButton warning={logoutWarning} />
           </div>
         </nav>
@@ -114,7 +117,7 @@ export function AppShell({
       </div>
       <nav
         aria-label="Tabs"
-        className="fixed inset-x-0 bottom-0 z-10 grid border-t border-gray-200 bg-white md:hidden"
+        className="fixed inset-x-0 bottom-0 z-10 grid border-t border-white/70 bg-white/85 shadow-[0_-4px_16px_-6px_rgb(79_70_229/0.15)] backdrop-blur-md md:hidden"
         style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
         data-testid="tab-bar"
       >
@@ -124,7 +127,7 @@ export function AppShell({
             to={item.to}
             end={item.end ?? false}
             className={({ isActive }) =>
-              `flex min-h-14 items-center justify-center gap-1 border-t-4 px-1 text-sm ${isActive ? 'border-blue-700 bg-blue-50 font-semibold text-blue-800' : 'border-transparent text-gray-600'}`
+              `flex min-h-14 items-center justify-center gap-1 border-t-4 px-1 text-sm transition-colors ${isActive ? 'border-blue-600 bg-gradient-to-b from-blue-50 to-violet-50/60 font-bold text-blue-800' : 'border-transparent text-gray-600'}`
             }
           >
             {item.label}
@@ -136,13 +139,38 @@ export function AppShell({
   );
 }
 
+/** The LK mark: brand gradient square (also on the login pages and the salary slip PDF). */
+export function BrandMark({ size = 'md' }: { size?: 'md' | 'lg' }) {
+  return (
+    <span
+      aria-hidden
+      className={`inline-flex shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-violet-600 to-fuchsia-500 font-extrabold text-white shadow-md shadow-violet-500/30 ${size === 'lg' ? 'h-12 w-12 text-lg' : 'h-9 w-9 text-sm'}`}
+    >
+      LK
+    </span>
+  );
+}
+
+/** A menu group's heading ("TODAY", "PEOPLE"): bold, with a brand-coloured bar. */
+function SectionHeading({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-center gap-2 px-3 pt-1 text-xs font-extrabold tracking-wider text-blue-950 uppercase">
+      <span
+        aria-hidden
+        className="h-3 w-1 rounded-full bg-gradient-to-b from-blue-600 to-violet-500"
+      />
+      {children}
+    </p>
+  );
+}
+
 function SideLink({ item }: { item: NavItem }) {
   return (
     <NavLink
       to={item.to}
       end={item.end ?? false}
       className={({ isActive }) =>
-        `flex min-h-11 items-center rounded-lg border-l-4 px-3 text-sm ${isActive ? 'border-blue-700 bg-blue-50 font-semibold text-blue-800' : 'border-transparent text-gray-700 hover:bg-gray-50'}`
+        `flex min-h-11 items-center rounded-xl border-l-4 px-3 text-sm transition-colors ${isActive ? 'border-blue-600 bg-gradient-to-r from-blue-100/80 to-violet-50 font-semibold text-blue-900 shadow-sm' : 'border-transparent text-gray-700 hover:bg-blue-50/60 hover:text-blue-900'}`
       }
     >
       {item.label}

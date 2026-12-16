@@ -41,7 +41,7 @@ export function HealthPage() {
     hint = 'The database is not reachable. Is Docker running? Try "docker compose up -d db".';
 
   return (
-    <main className="min-h-screen bg-gray-100 px-4 py-8 text-gray-900">
+    <main className="min-h-screen px-4 py-8 text-gray-900">
       <div className="mx-auto max-w-md space-y-4 rounded-xl bg-white p-6 shadow-sm">
         <h1 className="text-xl font-semibold">Leaders Key Workforce</h1>
         <p className="text-sm text-gray-600">System status</p>

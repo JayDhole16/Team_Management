@@ -56,6 +56,15 @@ export function createUserRepository(db: Db) {
     findEmployeeRow: (id: string): Promise<EmployeeRow | null> =>
       db.user.findUnique({ where: { id }, include: employeeInclude }),
 
+    /** The department of a user's job role (the salary slip PDF), or null. */
+    departmentNameOf: async (id: string): Promise<string | null> =>
+      (
+        await db.user.findUnique({
+          where: { id },
+          select: { jobRole: { select: { department: { select: { name: true } } } } },
+        })
+      )?.jobRole?.department?.name ?? null,
+
     /** Phase 13: active employees of these departments, for a sub-admin. */
     listTeamMembers: (departmentIds: readonly string[], departmentId?: string) =>
       db.user.findMany({

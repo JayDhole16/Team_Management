@@ -11,7 +11,7 @@ import { useUser } from '../../auth/AuthProvider';
 import { AlertCard, useLive, useOpenAlertCount } from '../../components/AlertViews';
 import { Stat } from '../../components/HoursViews';
 import { InboxLink, RecentUpdates, useUnreadUpdates } from '../../components/UpdateViews';
-import { Button, Card, ErrorBox, PageHeader, TONE_FOR } from '../../components/ui';
+import { Button, Card, ErrorBox, PageHeader, SectionTitle, TONE_FOR } from '../../components/ui';
 import { useOwnerCounts } from '../../layouts/ownerMenu';
 import { useNow } from '../../hooks/useNow';
 import { TASK_STATUS } from '../../lib/labels';
@@ -90,9 +90,7 @@ export function OverviewPage() {
 
       {/* Red: needs you now. Green: new to read. Amber: waiting for an answer. */}
       <section aria-labelledby="attention-heading" className="space-y-2">
-        <h2 id="attention-heading" className="font-semibold text-gray-900">
-          Needs your attention
-        </h2>
+        <SectionTitle id="attention-heading">Needs your attention</SectionTitle>
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           <Stat
             label="Open alerts"
@@ -129,11 +127,11 @@ export function OverviewPage() {
       </section>
 
       <section aria-labelledby="live-heading" className="space-y-2">
-        <h2 id="live-heading" className="font-semibold">
+        <SectionTitle id="live-heading">
           <Link to="/owner/live" className="text-blue-800 underline-offset-2 hover:underline">
             Live status
           </Link>
-        </h2>
+        </SectionTitle>
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           {LIVE_STATUS_ORDER.map((status) => (
             <Stat
@@ -158,11 +156,11 @@ export function OverviewPage() {
       </section>
 
       <section aria-labelledby="tasks-heading" className="space-y-2">
-        <h2 id="tasks-heading" className="font-semibold">
+        <SectionTitle id="tasks-heading">
           <Link to="/owner/tasks" className="text-blue-800 underline-offset-2 hover:underline">
             Tasks
           </Link>
-        </h2>
+        </SectionTitle>
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {TASK_STATUSES.map((status) => {
             const count = tasks.data?.filter((t) => t.status === status).length;

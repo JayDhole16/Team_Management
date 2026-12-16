@@ -68,7 +68,7 @@ export function DownloadsPage() {
   const version = files[0]?.version;
 
   return (
-    <main className="min-h-screen bg-gray-100 px-4 py-8 text-gray-900">
+    <main className="min-h-screen px-4 py-8 text-gray-900">
       <div className="mx-auto max-w-2xl space-y-4">
         <div>
           <h1 className="text-xl font-semibold">Leaders Key desktop agent</h1>
