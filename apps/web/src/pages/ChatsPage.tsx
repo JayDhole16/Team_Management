@@ -65,7 +65,10 @@ export function ChatsPage({ base }: { base: Base }) {
   if (needsConsent(chats.error)) {
     return (
       <div className="space-y-4">
-        <PageHeader title="Chats" />
+        <PageHeader
+          title="Chats"
+          description="Chats with new messages are green until you open them."
+        />
         <FieldConsentCard
           title="Chat: please accept the updated terms"
           intro="The terms now cover chat: the people in a chat see its messages, and the owner can read every chat. Please read them and agree to use chat."
@@ -147,13 +150,13 @@ function ChatListItem({ chat, active, to }: { chat: ChatSummary; active: boolean
     <Link
       to={to}
       aria-current={active ? 'page' : undefined}
-      className={`block min-h-11 rounded-lg border px-3 py-2 ${active ? 'border-blue-600 bg-blue-50' : 'border-gray-200 bg-white'}`}
+      className={`block min-h-11 rounded-lg border px-3 py-2 ${active ? 'border-blue-600 bg-blue-50' : chat.unread > 0 ? 'border-green-300 border-l-4 border-l-green-600 bg-green-50' : 'border-gray-200 bg-white'}`}
     >
       <span className="flex items-center justify-between gap-2">
         <span className="truncate font-medium">{chatTitle(chat)}</span>
         {chat.unread > 0 && (
           <span
-            className="rounded-full bg-blue-600 px-2 text-xs font-semibold text-white"
+            className="rounded-full bg-green-700 px-2 text-xs font-semibold text-white"
             aria-label={unreadText(chat.unread)}
           >
             {chat.unread}

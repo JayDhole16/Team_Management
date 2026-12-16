@@ -64,6 +64,7 @@ export function AlertsPage() {
     <div className="space-y-4">
       <PageHeader
         title={openCount.data ? `Alerts (${openCount.data.count} open)` : 'Alerts'}
+        description="Red alerts need you: they stay red until you acknowledge them, then turn green."
         actions={
           newestOpen &&
           !filter.employeeId &&

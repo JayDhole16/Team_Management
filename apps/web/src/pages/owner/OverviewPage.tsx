@@ -11,7 +11,8 @@ import { useUser } from '../../auth/AuthProvider';
 import { AlertCard, useLive, useOpenAlertCount } from '../../components/AlertViews';
 import { Stat } from '../../components/HoursViews';
 import { InboxLink, RecentUpdates, useUnreadUpdates } from '../../components/UpdateViews';
-import { Button, Card, ErrorBox, PageHeader } from '../../components/ui';
+import { Button, Card, ErrorBox, PageHeader, TONE_FOR } from '../../components/ui';
+import { useOwnerCounts } from '../../layouts/ownerMenu';
 import { useNow } from '../../hooks/useNow';
 import { TASK_STATUS } from '../../lib/labels';
 import {
@@ -37,7 +38,8 @@ export function OverviewPage() {
     queryFn: () => listAlerts({ limit: 3 }),
   });
   const now = useNow(30_000);
-  const counts = live.data ? countByStatus(live.data.employees) : null;
+  const liveCounts = live.data ? countByStatus(live.data.employees) : null;
+  const counts = useOwnerCounts();
   const teamToday = live.data
     ? teamTodaySec(
         live.data.employees,
@@ -65,72 +67,144 @@ export function OverviewPage() {
     refetchInterval: 30_000,
   });
 
+  const alertCount = openAlerts.data?.count;
+  const updateCount = unread.data?.count;
+  const n = (v: number | undefined) => (v === undefined ? '…' : String(v));
+
   return (
-    <div>
-      <PageHeader title={`Hello, ${user.name}`} />
-      <h2 className="mb-2 font-semibold">
-        <Link to="/owner/live" className="text-blue-800 underline-offset-2 hover:underline">
-          Live status
-        </Link>
-      </h2>
-      <dl className="mb-4 grid grid-cols-2 gap-3 md:max-w-3xl md:grid-cols-5">
-        {LIVE_STATUS_ORDER.map((status) => (
+    <div className="space-y-6">
+      <PageHeader
+        title={`Hello, ${user.name}`}
+        description="What needs you first, then how the team is doing today."
+        actions={
+          <>
+            <Link to="/owner/projects/new" className={NEW_PROJECT_LINK_CLASS}>
+              New project
+            </Link>
+            <Button variant="secondary" onClick={() => setAdding(true)}>
+              Add new employee
+            </Button>
+          </>
+        }
+      />
+
+      {/* Red: needs you now. Green: new to read. Amber: waiting for an answer. */}
+      <section aria-labelledby="attention-heading" className="space-y-2">
+        <h2 id="attention-heading" className="font-semibold text-gray-900">
+          Needs your attention
+        </h2>
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           <Stat
-            key={status}
-            label={LIVE_STATUS[status].label}
-            value={counts ? String(counts[status]) : '…'}
-          />
-        ))}
-      </dl>
-      <dl className="mb-4 grid grid-cols-2 gap-3 md:max-w-3xl md:grid-cols-5">
-        <Stat label="Team hours today" value={teamToday === null ? '…' : formatHours(teamToday)} />
-        <Stat label="Open alerts" value={openAlerts.data ? String(openAlerts.data.count) : '…'} />
-        <Stat
-          label="Active employees"
-          value={employees.data ? String(employees.data.length) : '…'}
-        />
-        <Stat label="Invites waiting" value={waiting === undefined ? '…' : String(waiting)} />
-        <Stat label="Unread updates" value={unread.data ? String(unread.data.count) : '…'} />
-      </dl>
-      <h2 className="mb-2 font-semibold">
-        <Link to="/owner/tasks" className="text-blue-800 underline-offset-2 hover:underline">
-          Tasks
-        </Link>
-      </h2>
-      <dl className="mb-4 grid grid-cols-2 gap-3 md:max-w-2xl md:grid-cols-4">
-        {TASK_STATUSES.map((status) => (
-          <Stat
-            key={status}
-            label={TASK_STATUS[status].label}
-            value={tasks.data ? String(tasks.data.filter((t) => t.status === status).length) : '…'}
-          />
-        ))}
-      </dl>
-      {recentAlerts.data && recentAlerts.data.items.length > 0 && (
-        <Card className="mb-4 space-y-2 md:max-w-2xl">
-          <h2 className="font-semibold">Recent alerts</h2>
-          <ul className="space-y-2">
-            {recentAlerts.data.items.map((a) => (
-              <li key={a.id}>
-                <AlertCard alert={a} />
-              </li>
-            ))}
-          </ul>
-          <Link
+            label="Open alerts"
+            value={n(alertCount)}
+            tone={alertCount === undefined ? 'grey' : alertCount > 0 ? TONE_FOR.alert : 'green'}
+            hint={alertCount === 0 ? 'All clear' : 'Acknowledge them on Alerts'}
             to="/owner/alerts"
-            className="inline-flex min-h-11 items-center text-sm text-blue-800"
-          >
-            Open alerts
+          />
+          <Stat
+            label="Unread updates"
+            value={n(updateCount)}
+            tone={updateCount ? TONE_FOR.newMessage : 'grey'}
+            to="/owner/updates"
+          />
+          <Stat
+            label="Unread messages"
+            value={n(counts.unreadChats)}
+            tone={counts.unreadChats ? TONE_FOR.newMessage : 'grey'}
+            to="/owner/chats"
+          />
+          <Stat
+            label="Client requests waiting"
+            value={n(counts.pendingRequests)}
+            tone={counts.pendingRequests ? TONE_FOR.waiting : 'grey'}
+            to="/owner/clients"
+          />
+          <Stat
+            label="Invites waiting"
+            value={n(waiting)}
+            tone={waiting ? TONE_FOR.info : 'grey'}
+            to="/owner/invites"
+          />
+        </dl>
+      </section>
+
+      <section aria-labelledby="live-heading" className="space-y-2">
+        <h2 id="live-heading" className="font-semibold">
+          <Link to="/owner/live" className="text-blue-800 underline-offset-2 hover:underline">
+            Live status
           </Link>
-        </Card>
-      )}
-      {recent.data && recent.data.items.length > 0 && (
-        <Card className="mb-4 md:max-w-2xl">
-          <h2 className="font-semibold">Recent updates</h2>
-          <RecentUpdates updates={recent.data.items} showName />
-          <InboxLink>Open updates</InboxLink>
-        </Card>
-      )}
+        </h2>
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+          {LIVE_STATUS_ORDER.map((status) => (
+            <Stat
+              key={status}
+              label={LIVE_STATUS[status].label}
+              value={liveCounts ? String(liveCounts[status]) : '…'}
+              tone={liveCounts && liveCounts[status] > 0 ? LIVE_STATUS[status].tone : 'grey'}
+            />
+          ))}
+        </dl>
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+          <Stat
+            label="Team hours today"
+            value={teamToday === null ? '…' : formatHours(teamToday)}
+          />
+          <Stat
+            label="Active employees"
+            value={employees.data ? String(employees.data.length) : '…'}
+            to="/owner/employees"
+          />
+        </dl>
+      </section>
+
+      <section aria-labelledby="tasks-heading" className="space-y-2">
+        <h2 id="tasks-heading" className="font-semibold">
+          <Link to="/owner/tasks" className="text-blue-800 underline-offset-2 hover:underline">
+            Tasks
+          </Link>
+        </h2>
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {TASK_STATUSES.map((status) => {
+            const count = tasks.data?.filter((t) => t.status === status).length;
+            return (
+              <Stat
+                key={status}
+                label={TASK_STATUS[status].label}
+                value={n(count)}
+                tone={count ? TASK_STATUS[status].tone : 'grey'}
+              />
+            );
+          })}
+        </dl>
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {recentAlerts.data && recentAlerts.data.items.length > 0 && (
+          <Card className="space-y-2">
+            <h2 className="font-semibold">Recent alerts</h2>
+            <ul className="space-y-2">
+              {recentAlerts.data.items.map((a) => (
+                <li key={a.id}>
+                  <AlertCard alert={a} />
+                </li>
+              ))}
+            </ul>
+            <Link
+              to="/owner/alerts"
+              className="inline-flex min-h-11 items-center text-sm text-blue-800"
+            >
+              Open alerts
+            </Link>
+          </Card>
+        )}
+        {recent.data && recent.data.items.length > 0 && (
+          <Card>
+            <h2 className="font-semibold">Recent updates</h2>
+            <RecentUpdates updates={recent.data.items} showName />
+            <InboxLink>Open updates</InboxLink>
+          </Card>
+        )}
+      </div>
       <ErrorBox
         error={
           live.error ??
@@ -143,20 +217,12 @@ export function OverviewPage() {
           unread.error
         }
       />
-      <div className="flex flex-wrap gap-2">
-        <Link to="/owner/projects/new" className={NEW_PROJECT_LINK_CLASS}>
-          New project
-        </Link>
-        <Button variant="secondary" onClick={() => setAdding(true)}>
-          Add new employee
-        </Button>
-        <Link
-          to="/owner/employees"
-          className="inline-flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium"
-        >
-          See employees
-        </Link>
-      </div>
+      <Link
+        to="/owner/employees"
+        className="inline-flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium"
+      >
+        See employees
+      </Link>
       <AddEmployeeModal open={adding} onClose={() => setAdding(false)} />
     </div>
   );

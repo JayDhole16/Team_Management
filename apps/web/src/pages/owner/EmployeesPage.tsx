@@ -47,6 +47,7 @@ export function EmployeesPage() {
     <div>
       <PageHeader
         title="Employees"
+        description="Everyone on the team: role, device, status and hours. Tap a name for details."
         actions={
           <>
             <Link

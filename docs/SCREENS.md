@@ -2,6 +2,16 @@
 
 Build the pages that exist in each phase; later phases fill in the rest. Status badges: Working (green), Idle (amber), On break (blue), Day ended (grey), Offline (grey), Agent not running (red outline, shown when a session is open but no agent heartbeat arrives).
 
+## Colours and layout (2026-12-16)
+Every colour means one thing on every page (`TONE_FOR` and `Tone` in `apps/web/src/components/ui.tsx`):
+- **Red: needs you now.** An open alert is a red card (red edge, light red background, red badges with its kind and "Not acknowledged" or "Waiting for your answer") until someone acknowledges it; then it is a plain card with a green edge and **✓ Acknowledged**. Also red: the Alerts and Team alerts menu badges, alert pop-ups, the Overview "Open alerts" tile while any are open, Blocked tasks, and "Agent not running". While alerts are open, a **red bar** under the top bar on every owner page says "2 alerts need your attention" with **Open alerts** (a sub-admin's says "team alert"); it is hidden on the alerts page itself.
+- **Green: something new to read, or all clear.** Unread updates in the owner's inbox and lists (green edge and background, green "Unread"), chats with unread messages (green row and count), the Updates and Chats menu badges, the "New update" pop-up, the client's "Request accepted" pop-up, Working, Completed, and "Open alerts: 0 · All clear".
+- **Amber: waiting or a warning.** Idle, blockers, client requests waiting for an answer (Clients badge and tile).
+- **Blue: information and actions** (buttons, In progress, On break, Invites waiting). **Grey:** past or inactive (Read, Day ended, Offline, a tile with 0).
+Count bubbles are solid (white text on red, green or blue; dark text on amber) so they pass contrast checks.
+
+Layout: the top bar shows the LK mark, the person's name and role (Owner, Employee, Client). The side menu (from 768 px) is grouped under headings and scrolls on short screens: owner **Today** (Overview, Live status, Alerts, Chats, Updates), **Work** (Projects, Tasks, Completion, Clients), **People** (Employees, Departments, Field visits, Invites and codes), **Pay and time off** (Salary, Holidays), **Setup** (Access rules, Agent downloads); employees **My work**, **Me** and, for sub-admins, **My team**. The active item has a blue edge. On a phone the active tab has a blue bar on top, and More lists the rest in the same groups as tappable rows with their badges (More's own badge: green for unread updates, amber while a client request waits). Main pages have one plain sentence under the title saying what the page is for and what the colours mean. Overview: **Needs your attention** first (Open alerts, Unread updates, Unread messages, Client requests waiting, Invites waiting; each tile opens its page), then Live status tiles tinted by status, Team hours today, Active employees, task tiles tinted by status, and Recent alerts and Recent updates side by side on wide screens. Live cards have a left edge in their status colour.
+
 ## 0. Public pages (before login)
 **Login page**, one page with three links: Login | Register with a code | Forgot password ("Register as employee" until Phase 19).
 - Login: email, password. Owner, employees and clients use the same form; the role decides where they land.

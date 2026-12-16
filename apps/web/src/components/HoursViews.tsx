@@ -13,7 +13,7 @@ import {
   istMonth,
   shiftMonth,
 } from '../lib/time';
-import { Button, Card, EmptyState, ErrorBox } from './ui';
+import { Button, Card, EmptyState, ErrorBox, StatTile, type Tone } from './ui';
 
 export function MonthPicker({
   month,
@@ -116,13 +116,20 @@ export function SessionList({ data }: { data: MonthHours }) {
   );
 }
 
-export function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border border-gray-200 bg-white p-3">
-      <dt className="text-xs text-gray-600">{label}</dt>
-      <dd className="mt-1 text-lg font-semibold text-gray-900">{value}</dd>
-    </div>
-  );
+export function Stat({
+  label,
+  value,
+  tone,
+  to,
+  hint,
+}: {
+  label: string;
+  value: string;
+  tone?: Tone;
+  to?: string;
+  hint?: string;
+}) {
+  return <StatTile label={label} value={value} tone={tone} to={to} hint={hint} />;
 }
 
 /**

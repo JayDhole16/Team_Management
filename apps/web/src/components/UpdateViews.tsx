@@ -88,22 +88,30 @@ export function UpdateText({
   );
 }
 
-export function ReadBadge({ readAt }: { readAt: string | null }) {
-  return readAt ? <Badge tone="grey">Read</Badge> : <Badge tone="blue">Unread</Badge>;
+/**
+ * Whether the owner has read an update. In the owner's own lists an unread update is green (new
+ * to read); on the employee's page it is blue (just information: not read yet).
+ */
+export function ReadBadge({ readAt, owner = false }: { readAt: string | null; owner?: boolean }) {
+  if (readAt) return <Badge tone="grey">Read</Badge>;
+  return <Badge tone={owner ? 'green' : 'blue'}>Unread</Badge>;
 }
 
-/** A short list for the Overview and the employee page; the full text is in the inbox. */
+/** A short list for the owner's Overview and employee page (unread in green); the full text is in the inbox. */
 export function RecentUpdates({ updates, showName }: { updates: Update[]; showName: boolean }) {
   return (
     <ul className="divide-y divide-gray-100">
       {updates.map((u) => (
-        <li key={u.id} className="space-y-1 py-2">
+        <li
+          key={u.id}
+          className={`space-y-1 py-2 ${u.readByOwnerAt === null ? '-mx-2 rounded-lg bg-green-50 px-2' : ''}`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
             <span>
               {showName && <span className="font-medium text-gray-900">{u.employeeName} · </span>}
               {formatDateTime(u.createdAt)}
             </span>
-            <ReadBadge readAt={u.readByOwnerAt} />
+            <ReadBadge readAt={u.readByOwnerAt} owner />
           </div>
           {u.textPlain === null && (
             <p className="text-xs text-gray-500">{NO_PLAIN_VERSION_MESSAGE}</p>

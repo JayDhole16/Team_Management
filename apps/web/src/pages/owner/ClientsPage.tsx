@@ -61,6 +61,7 @@ export function ClientsPage() {
     <div className="space-y-4">
       <PageHeader
         title="Clients"
+        description="Project requests from clients (amber while they wait for your answer) and client accounts."
         actions={<Button onClick={() => setAdding(true)}>Add new client</Button>}
       />
       <div role="tablist" aria-label="Clients" className="flex gap-2">

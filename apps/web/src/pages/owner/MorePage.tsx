@@ -1,13 +1,13 @@
-import { Link } from 'react-router';
 import { useUser } from '../../auth/AuthProvider';
-import { useUnreadUpdates } from '../../components/UpdateViews';
+import { MenuList } from '../../components/MenuList';
 import { Card, PageHeader } from '../../components/ui';
 import { LogoutButton } from '../../layouts/AppShell';
+import { OWNER_TAB_PATHS, ownerMenu, useOwnerCounts } from '../../layouts/ownerMenu';
 
-/** The phone tab bar's "More": account and links that do not fit in the tab bar. */
+/** The phone tab bar's "More": the rest of the owner's menu, in the same groups as the side menu. */
 export function MorePage() {
   const user = useUser();
-  const unread = useUnreadUpdates().data?.count ?? 0;
+  const items = ownerMenu(useOwnerCounts()).filter((i) => !OWNER_TAB_PATHS.includes(i.to));
   return (
     <div className="space-y-4">
       <PageHeader title="More" />
@@ -15,40 +15,7 @@ export function MorePage() {
         <p className="font-medium">{user.name}</p>
         <p className="text-sm text-gray-600">{user.email}</p>
       </Card>
-      {[
-        { to: '/owner/tasks', label: 'Tasks' },
-        { to: '/owner/updates', label: unread > 0 ? `Updates (${unread} unread)` : 'Updates' },
-        { to: '/owner/employees', label: 'Employees' },
-        { to: '/owner/clients', label: 'Clients and project requests' },
-        { to: '/owner/field-visits', label: 'Field visits' },
-        { to: '/owner/departments', label: 'Departments' },
-        { to: '/owner/holidays', label: 'Holidays' },
-        { to: '/owner/salary', label: 'Salary' },
-        { to: '/owner/projects', label: 'Projects' },
-        { to: '/owner/completion', label: 'Completion' },
-        { to: '/owner/invites', label: 'Invites and codes' },
-        { to: '/owner/access-rules', label: 'Access rules (restricted mode)' },
-      ].map((item) => (
-        <Link
-          key={item.to}
-          to={item.to}
-          className="flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm"
-        >
-          {item.label}
-        </Link>
-      ))}
-      <Link
-        to="/downloads"
-        className="flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm"
-      >
-        Desktop agent downloads
-      </Link>
-      <Link
-        to="/status"
-        className="flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm"
-      >
-        System status
-      </Link>
+      <MenuList items={[...items, { section: 'Setup', to: '/status', label: 'System status' }]} />
       <div className="md:hidden">
         <LogoutButton />
       </div>

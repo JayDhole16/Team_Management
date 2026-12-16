@@ -82,10 +82,14 @@ describe('owner realtime effects', () => {
         payload: { userId: ID, status: 'IDLE', agentRunning: true, at: AT },
       }),
     ).toEqual({ invalidate: ['live'], toast: null, beep: false });
-    expect(
-      ownerEffects({ event: 'update:new', payload: { updateId: ID, employeeId: ID, at: AT } })
-        .invalidate,
-    ).toEqual(['updates', 'updates-unread']);
+    const update = ownerEffects({
+      event: 'update:new',
+      payload: { updateId: ID, employeeId: ID, at: AT },
+    });
+    expect(update.invalidate).toEqual(['updates', 'updates-unread']);
+    // Green, gone after a few seconds, no beep (only alerts beep).
+    expect(update.toast).toMatchObject({ title: 'New update', tone: 'message', sticky: false });
+    expect(update.beep).toBe(false);
     expect(
       ownerEffects({ event: 'task:status-changed', payload: { taskId: ID, at: AT } }).toast,
     ).toBeNull();
@@ -362,6 +366,7 @@ describe('clients (Phase 19)', () => {
     });
     expect(fx.invalidate).toEqual(['client-requests']);
     expect(fx.toast?.title).toBe('Request accepted');
+    expect(fx.toast?.tone).toBe('message');
     expect(reconnectKeys('CLIENT')).toEqual(['chats', 'client-requests']);
     expect(reconnectKeys('OWNER')).toEqual(expect.arrayContaining(['clients', 'project-requests']));
   });

@@ -19,7 +19,10 @@ export function LivePage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Live status" />
+      <PageHeader
+        title="Live status"
+        description="Who is working right now. Idle people are amber and listed first."
+      />
       <LiveBoard
         live={live}
         cardHref={(userId) => `/owner/employees/${userId}`}

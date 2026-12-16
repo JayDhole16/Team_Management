@@ -13,7 +13,8 @@ import { Link } from 'react-router';
 export interface ToastSpec {
   title: string;
   body: string;
-  tone: 'alert' | 'info';
+  /** alert: red (needs you now); message: green (something new to read); info: white. */
+  tone: 'alert' | 'message' | 'info';
   link?: { to: string; label: string } | undefined;
   /** Stays until closed (alerts); others disappear after 8 s. */
   sticky: boolean;
@@ -26,6 +27,12 @@ interface Toast extends ToastSpec {
 interface ToastApi {
   show(toast: ToastSpec): void;
 }
+
+const TOAST_TONES: Record<ToastSpec['tone'], string> = {
+  alert: 'border-red-300 border-l-red-600 bg-red-50',
+  message: 'border-green-200 border-l-green-600 bg-green-50',
+  info: 'border-gray-200 border-l-blue-600 bg-white',
+};
 
 const ToastContext = createContext<ToastApi | null>(null);
 const AUTO_CLOSE_MS = 8000;
@@ -87,7 +94,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={t.id}
             role={t.tone === 'alert' ? 'alert' : 'status'}
             data-testid="toast"
-            className={`pointer-events-auto w-full max-w-md rounded-xl border p-3 shadow-lg ${t.tone === 'alert' ? 'border-amber-400 bg-amber-50' : 'border-gray-200 bg-white'}`}
+            data-tone={t.tone}
+            className={`pointer-events-auto w-full max-w-md rounded-xl border border-l-8 p-3 shadow-lg ${TOAST_TONES[t.tone]}`}
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">

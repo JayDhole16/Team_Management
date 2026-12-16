@@ -104,7 +104,7 @@ async function openAccessRules(page: Page, phone: boolean) {
   await loginAs(page, E2E_OWNER.email, E2E_OWNER.password, '/owner');
   if (phone) {
     await page.getByTestId('tab-bar').getByRole('link', { name: 'More' }).click();
-    await page.getByRole('link', { name: 'Access rules (restricted mode)' }).click();
+    await page.getByRole('link', { name: 'Access rules' }).click();
   } else {
     await page
       .getByRole('navigation', { name: 'Main' })

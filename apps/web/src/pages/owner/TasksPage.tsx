@@ -89,6 +89,7 @@ export function TasksPage({ scope = 'owner' }: { scope?: WorkScope }) {
     <div>
       <PageHeader
         title={scope === 'team' ? 'Team tasks' : 'Tasks'}
+        description="Every task by status. Blocked tasks are red: someone is stuck."
         actions={<Button onClick={() => setDirect(true)}>Direct task</Button>}
       />
       <ScopeNav scope={scope} />

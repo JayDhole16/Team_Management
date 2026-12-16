@@ -125,7 +125,18 @@ export function ownerEffects(e: OwnerEvent): RealtimeEffects {
         beep: false,
       };
     case 'update:new':
-      return none('updates', 'updates-unread');
+      // Green: something new to read (ids only on the socket, so no name or text here).
+      return {
+        invalidate: ['updates', 'updates-unread'],
+        toast: {
+          title: 'New update',
+          body: 'An employee sent an update.',
+          tone: 'message',
+          link: { to: '/owner/updates', label: 'Open updates' },
+          sticky: false,
+        },
+        beep: false,
+      };
     // Phase 19: a client's project request (ids only) and a new client account.
     case 'request:new':
       return {
@@ -188,11 +199,12 @@ export function clientEffects(e: ClientEvent): RealtimeEffects {
         invalidate: ['client-requests'],
         toast: {
           title: e.payload.status === 'ACCEPTED' ? 'Request accepted' : 'Request declined',
+          // Green for good news; a declined request is plain information.
           body:
             e.payload.status === 'ACCEPTED'
               ? 'Leaders Key accepted your project request.'
               : 'Leaders Key answered your project request.',
-          tone: 'info',
+          tone: e.payload.status === 'ACCEPTED' ? 'message' : 'info',
           link: { to: '/client', label: 'See requests' },
           sticky: false,
         },

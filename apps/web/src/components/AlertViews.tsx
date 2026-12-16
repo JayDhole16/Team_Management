@@ -180,10 +180,15 @@ export function AlertCard({ alert, scope = 'owner' }: { alert: Alert; scope?: Al
   // A waiting extra-break request is answered with Approve or Reject, not acknowledged.
   const waitingRequest = alert.breakRequest?.status === 'PENDING';
   return (
-    <Card className={`space-y-2 ${open ? 'border-l-4 border-l-amber-500' : ''}`}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
+    // Red until acknowledged (needs you now); afterwards a plain card with a green "Acknowledged".
+    <Card
+      className={`space-y-2 border-l-4 ${open ? 'border-red-300 border-l-red-600 bg-red-50' : 'border-l-green-600'}`}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2" data-alert-open={open}>
         <div className="min-w-0">
-          <p className="font-semibold break-words text-gray-900">{alertHeadline(alert)}</p>
+          <p className={`font-semibold break-words ${open ? 'text-red-900' : 'text-gray-900'}`}>
+            {alertHeadline(alert)}
+          </p>
           <p className="text-sm break-words text-gray-800">{alertDetail(alert)}</p>
           <p className="text-xs text-gray-600">{formatDateTime(alert.at)}</p>
           {quietReason(alert) && <p className="text-xs text-gray-600">{quietReason(alert)}</p>}
@@ -200,15 +205,20 @@ export function AlertCard({ alert, scope = 'owner' }: { alert: Alert; scope?: Al
           )}
         </div>
         {open ? (
-          <Badge tone="amber">{ALERT_KIND_BADGE[alert.kind]}</Badge>
+          <span className="flex flex-wrap items-center gap-1">
+            <Badge tone="red">{ALERT_KIND_BADGE[alert.kind]}</Badge>
+            <Badge tone="red">
+              {waitingRequest ? 'Waiting for your answer' : 'Not acknowledged'}
+            </Badge>
+          </span>
         ) : (
-          <Badge tone="grey">Acknowledged</Badge>
+          <Badge tone="green">✓ Acknowledged</Badge>
         )}
       </div>
       {alert.breakRequest && <BreakRequestActions alert={alert} scope={scope} />}
       <ErrorBox error={ack.error} />
       {open && !waitingRequest && (
-        <Button variant="secondary" loading={ack.isPending} onClick={() => ack.mutate()}>
+        <Button loading={ack.isPending} onClick={() => ack.mutate()}>
           Acknowledge
         </Button>
       )}

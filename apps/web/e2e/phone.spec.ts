@@ -16,8 +16,8 @@ test('owner pages work at phone width with the bottom tab bar', async ({ page, b
   await loginAs(page, E2E_OWNER.email, E2E_OWNER.password, '/owner');
   const tabs = page.getByTestId('tab-bar');
   await expect(tabs).toBeVisible();
-  // docs/SCREENS.md: Overview, Live, Alerts, Tasks, More.
-  for (const name of ['Overview', 'Live', 'Alerts', 'Tasks', 'More']) {
+  // docs/SCREENS.md: Overview, Live, Alerts, Chats, More (Chats took the Tasks tab in Phase 18).
+  for (const name of ['Overview', 'Live', 'Alerts', 'Chats', 'More']) {
     await expect(tabs.getByRole('link', { name })).toBeVisible();
   }
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
@@ -25,7 +25,7 @@ test('owner pages work at phone width with the bottom tab bar', async ({ page, b
   const headings: Record<string, RegExp> = {
     Live: /^Live status$/,
     Alerts: /^Alerts/,
-    Tasks: /^Tasks$/,
+    Chats: /^Chats$/,
     More: /^More$/,
     Overview: /^Hello, /,
   };
@@ -36,10 +36,12 @@ test('owner pages work at phone width with the bottom tab bar', async ({ page, b
     await expectNoSideScroll(page);
   }
 
-  // Updates, Employees, Departments, Holidays, Salary, Projects, Completion and Invites are under
-  // More.
+  // Tasks, Updates, Employees, Departments, Holidays, Salary, Projects, Completion, Invites and
+  // (Phase 19) Clients are under More, in groups.
   for (const [link, heading] of [
+    ['Tasks', /^Tasks$/],
     ['Updates', /^Updates/],
+    ['Clients', /^Clients$/],
     ['Employees', /^Employees$/],
     ['Departments', /^Departments$/],
     ['Holidays', /^Holidays$/],

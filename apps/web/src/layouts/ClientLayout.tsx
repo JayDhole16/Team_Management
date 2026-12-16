@@ -26,7 +26,7 @@ function ClientShell() {
   const nav: NavItem[] = [
     { to: '/client', label: 'My projects', end: true },
     { to: '/client/new', label: 'New request' },
-    { to: '/client/chats', label: 'Chat', badge: chatUnread },
+    { to: '/client/chats', label: 'Chat', badge: chatUnread, badgeTone: 'green' },
   ];
   return <AppShell nav={nav} tabs={nav} />;
 }

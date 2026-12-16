@@ -3,7 +3,8 @@ import { FACE_MODEL_VERSION } from '@lk/shared';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 export const E2E_API_PORT = 4100;
-export const E2E_WEB_PORT = 5174;
+/** 5174 unless E2E_WEB_PORT is set (a `pnpm dev` whose 5173 was busy takes 5174 itself). */
+export const E2E_WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 5174);
 export const E2E_FAKE_OLLAMA_PORT = 4101;
 
 /** Switch the fake Ollama (apps/server/src/test/fake-ollama.ts) off or on again. */

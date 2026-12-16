@@ -64,6 +64,7 @@ export function UpdatesPage() {
     <div className="space-y-4">
       <PageHeader
         title={unread.data ? `Updates (${unread.data.count} unread)` : 'Updates'}
+        description="Work updates from your team. New ones are green until you mark them as read."
         actions={
           newest &&
           unreadShown && (
@@ -132,13 +133,16 @@ function InboxCard({ update }: { update: Update }) {
   const read = useMutation({ mutationFn: () => markUpdateRead(update.id), onSuccess: invalidate });
   const isUnread = update.readByOwnerAt === null;
   return (
-    <Card className={`space-y-2 ${isUnread ? 'border-l-4 border-l-blue-700' : ''}`}>
+    // Green while unread (something new to read).
+    <Card
+      className={`space-y-2 border-l-4 ${isUnread ? 'border-green-200 border-l-green-600 bg-green-50' : 'border-l-gray-200'}`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-semibold break-words text-gray-900">{update.employeeName}</p>
           <p className="text-xs text-gray-600">{formatDateTime(update.createdAt)}</p>
         </div>
-        <ReadBadge readAt={update.readByOwnerAt} />
+        <ReadBadge readAt={update.readByOwnerAt} owner />
       </div>
       {update.task && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-gray-700">

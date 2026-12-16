@@ -17,7 +17,7 @@ import { elapsedSec, serverNowFrom } from '../lib/timer';
 import { formatClock, formatHours, formatTime } from '../lib/time';
 import { WORK_TYPE_BADGE } from '../lib/labels';
 import { useRealtimeConnected } from '../realtime/RealtimeProvider';
-import { Badge, ErrorBox, Notice, Spinner } from './ui';
+import { Badge, ErrorBox, Notice, Spinner, StatTile, type Tone } from './ui';
 
 /**
  * The counts by status and one card per employee (owner: everyone; a sub-admin: their
@@ -52,16 +52,16 @@ export function LiveBoard({
         className="grid grid-cols-2 gap-2 sm:grid-cols-5 md:max-w-3xl"
         aria-label="Employees by status"
       >
+        {/* Tinted like the status badges when anyone is in that status (Idle amber, Working
+            green, On break blue). */}
         {LIVE_STATUS_ORDER.map((status) => (
-          <div key={status} className="rounded-lg border border-gray-200 bg-white p-3">
-            <dt className="text-xs text-gray-600">{LIVE_STATUS[status].label}</dt>
-            <dd
-              className="mt-1 text-lg font-semibold text-gray-900"
-              data-testid={`count-${status}`}
-            >
-              {live.data ? counts[status] : '…'}
-            </dd>
-          </div>
+          <StatTile
+            key={status}
+            label={LIVE_STATUS[status].label}
+            value={live.data ? String(counts[status]) : '…'}
+            tone={live.data && counts[status] > 0 ? LIVE_STATUS[status].tone : 'grey'}
+            testId={`count-${status}`}
+          />
         ))}
       </dl>
       {children}
@@ -85,6 +85,15 @@ export function LiveBoard({
   );
 }
 
+/** The card's left edge in the status colour (Working green, Idle amber, On break blue). */
+const STATUS_EDGE: Record<Tone, string> = {
+  green: 'border-l-green-600',
+  amber: 'border-l-amber-500',
+  blue: 'border-l-blue-600',
+  grey: 'border-l-gray-300',
+  red: 'border-l-red-600',
+};
+
 function LiveCard({
   employee: e,
   to,
@@ -105,7 +114,7 @@ function LiveCard({
       to={to}
       data-testid="live-card"
       data-status={e.status}
-      className={`block rounded-xl border bg-white p-3 shadow-sm ${missing ? 'border-red-400 ring-1 ring-red-400' : 'border-gray-200'}`}
+      className={`block rounded-xl border border-l-4 bg-white p-3 shadow-sm transition-shadow hover:shadow-md ${STATUS_EDGE[status.tone]} ${missing ? 'border-red-400 ring-1 ring-red-400' : 'border-gray-200'}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">

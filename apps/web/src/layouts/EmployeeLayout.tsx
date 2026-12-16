@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useUser } from '../auth/AuthProvider';
 import { SoundButton } from '../components/AlertViews';
+import { AttentionBar } from '../components/AttentionBar';
 import { useTeamAccess, useTeamOpenAlertCount } from '../components/TeamViews';
 import { useChatUnread } from '../pages/ChatsPage';
 import { ToastProvider } from '../components/Toasts';
@@ -15,15 +16,33 @@ import { AppShell, type NavItem } from './AppShell';
  * My tasks and My hours.
  */
 const ownNav: NavItem[] = [
-  { to: '/me', label: 'My Day', end: true },
-  { to: '/me/tasks', label: 'My tasks' },
-  { to: '/me/completion', label: 'Completion' },
-  { to: '/me/updates', label: 'Updates' },
-  { to: '/me/chats', label: 'Chats' },
-  { to: '/me/hours', label: 'My hours' },
-  { to: '/me/salary', label: 'My salary' },
-  { to: '/me/profile', label: 'Profile' },
+  { section: 'My work', to: '/me', label: 'My Day', end: true },
+  { section: 'My work', to: '/me/tasks', label: 'My tasks' },
+  { section: 'My work', to: '/me/completion', label: 'Completion' },
+  { section: 'My work', to: '/me/updates', label: 'Updates' },
+  { section: 'My work', to: '/me/chats', label: 'Chats' },
+  { section: 'Me', to: '/me/hours', label: 'My hours' },
+  { section: 'Me', to: '/me/salary', label: 'My salary' },
+  { section: 'Me', to: '/me/profile', label: 'Profile' },
 ];
+
+/** Phase 13/14: a sub-admin's team pages; red badge for open team alerts. */
+export function teamNav(openAlerts: number | undefined): NavItem[] {
+  return [
+    { section: 'My team', to: '/me/team', label: 'Team live', end: true },
+    {
+      section: 'My team',
+      to: '/me/team/alerts',
+      label: 'Team alerts',
+      badge: openAlerts,
+      badgeTone: 'red',
+    },
+    { section: 'My team', to: '/me/team/hours', label: 'Team hours' },
+    { section: 'My team', to: '/me/team/projects', label: 'Team projects' },
+    { section: 'My team', to: '/me/team/tasks', label: 'Team tasks' },
+    { section: 'My team', to: '/me/team/field-visits', label: 'Team field visits' },
+  ];
+}
 
 export function EmployeeLayout() {
   return (
@@ -51,13 +70,22 @@ function EmployeeShell() {
   const chatUnread = useChatUnread().data?.count;
   // Phone notifications (team alerts, Phase 18: chat messages) need the service worker.
   useEffect(() => registerServiceWorker(), []);
-  const chats: NavItem = { to: '/me/chats', label: 'Chats', badge: chatUnread };
+  // Green: new messages to read.
+  const chats: NavItem = {
+    section: 'My work',
+    to: '/me/chats',
+    label: 'Chats',
+    badge: chatUnread,
+    badgeTone: 'green',
+  };
 
   // 2026-12-11: a field worker's own travel (on a phone: the link on My Day).
   const own: NavItem[] = (
     user.workType === 'FIELD'
       ? ownNav.flatMap((item) =>
-          item.to === '/me/hours' ? [item, { to: '/me/travel', label: 'My travel' }] : [item],
+          item.to === '/me/hours'
+            ? [item, { section: 'Me', to: '/me/travel', label: 'My travel' }]
+            : [item],
         )
       : ownNav
   ).map((item) => (item.to === '/me/chats' ? chats : item));
@@ -73,21 +101,13 @@ function EmployeeShell() {
   if (!subAdmin) {
     return <AppShell nav={own} tabs={ownTabs} logoutWarning={employeeLogoutWarning} />;
   }
-  const nav: NavItem[] = [
-    ...own,
-    { to: '/me/team', label: 'Team live', end: true },
-    { to: '/me/team/alerts', label: 'Team alerts', badge: open },
-    { to: '/me/team/hours', label: 'Team hours' },
-    { to: '/me/team/projects', label: 'Team projects' },
-    { to: '/me/team/tasks', label: 'Team tasks' },
-    { to: '/me/team/field-visits', label: 'Team field visits' },
-  ];
+  const nav: NavItem[] = [...own, ...teamNav(open)];
   // Phase 18: Chats took the Updates tab (Updates is under More).
   const tabs: NavItem[] = [
     { to: '/me', label: 'My Day', end: true },
     { to: '/me/tasks', label: 'My tasks' },
     chats,
-    { to: '/me/team', label: 'Team', badge: open },
+    { to: '/me/team', label: 'Team', badge: open, badgeTone: 'red' },
     { to: '/me/more', label: 'More' },
   ];
   return (
@@ -96,6 +116,7 @@ function EmployeeShell() {
       tabs={tabs}
       logoutWarning={employeeLogoutWarning}
       headerExtra={<SoundButton compact />}
+      banner={<AttentionBar count={open} to="/me/team/alerts" what="team alert" />}
     />
   );
 }

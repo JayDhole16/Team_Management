@@ -1,14 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { PROJECT_REQUESTS_KEY, fetchPendingRequestCount } from '../api/clients';
-import { SoundButton, useOpenAlertCount } from '../components/AlertViews';
+import { AttentionBar } from '../components/AttentionBar';
+import { SoundButton } from '../components/AlertViews';
 import { ToastProvider } from '../components/Toasts';
-import { useUnreadUpdates } from '../components/UpdateViews';
-import { useChatUnread } from '../pages/ChatsPage';
 import { registerServiceWorker } from '../lib/push';
 import { AlertSoundProvider } from '../realtime/AlertSoundProvider';
 import { RealtimeProvider } from '../realtime/RealtimeProvider';
 import { AppShell, type NavItem } from './AppShell';
+import { OWNER_TAB_PATHS, ownerMenu, useOwnerCounts } from './ownerMenu';
 
 export function OwnerLayout() {
   useEffect(() => registerServiceWorker(), []);
@@ -24,46 +22,36 @@ export function OwnerLayout() {
 }
 
 function OwnerShell() {
-  const unread = useUnreadUpdates().data?.count;
-  const open = useOpenAlertCount().data?.count;
-  const chatUnread = useChatUnread().data?.count;
-  // Phase 19: client project requests waiting for an answer (the socket refreshes it too).
-  const pendingRequests = useQuery({
-    queryKey: [...PROJECT_REQUESTS_KEY, 'pending-count'],
-    queryFn: fetchPendingRequestCount,
-    refetchInterval: 60_000,
-  }).data?.count;
-  const alerts: NavItem = { to: '/owner/alerts', label: 'Alerts', badge: open };
-  const chats: NavItem = { to: '/owner/chats', label: 'Chats', badge: chatUnread };
-  const nav: NavItem[] = [
-    { to: '/owner', label: 'Overview', end: true },
-    { to: '/owner/live', label: 'Live status' },
-    alerts,
-    chats,
-    { to: '/owner/projects', label: 'Projects' },
-    { to: '/owner/tasks', label: 'Tasks' },
-    { to: '/owner/completion', label: 'Completion' },
-    { to: '/owner/updates', label: 'Updates', badge: unread },
-    { to: '/owner/employees', label: 'Employees' },
-    { to: '/owner/clients', label: 'Clients', badge: pendingRequests },
-    { to: '/owner/field-visits', label: 'Field visits' },
-    { to: '/owner/departments', label: 'Departments' },
-    { to: '/owner/holidays', label: 'Holidays' },
-    { to: '/owner/salary', label: 'Salary' },
-    { to: '/owner/invites', label: 'Invites' },
-    { to: '/owner/access-rules', label: 'Access rules' },
-    { to: '/downloads', label: 'Agent downloads' },
-  ];
-  // Phone tab bar (docs/SCREENS.md): Tasks (Phase 18: Chats took its tab), Updates, Employees,
-  // Field visits, Departments, Holidays, Salary, Projects, Completion, Invites and Access rules
-  // (Phase 19: and Clients) are under More, whose badge counts unread updates and waiting client
-  // requests.
+  const counts = useOwnerCounts();
+  const nav = ownerMenu(counts);
+  const tab = (to: string, label: string): NavItem => {
+    const item = nav.find((i) => i.to === to);
+    return { ...(item ?? { to }), label };
+  };
+  // Phone tab bar (docs/SCREENS.md): Overview, Live, Alerts, Chats and More. More's badge counts
+  // what is under it that waits for the owner (unread updates and client requests), in green
+  // when it is only new reading, amber when a request waits.
+  const moreCount = nav
+    .filter((i) => !OWNER_TAB_PATHS.includes(i.to))
+    .reduce((sum, i) => sum + (i.badge ?? 0), 0);
   const tabs: NavItem[] = [
-    { to: '/owner', label: 'Overview', end: true },
-    { to: '/owner/live', label: 'Live' },
-    alerts,
-    chats,
-    { to: '/owner/more', label: 'More', badge: (unread ?? 0) + (pendingRequests ?? 0) },
+    tab('/owner', 'Overview'),
+    tab('/owner/live', 'Live'),
+    tab('/owner/alerts', 'Alerts'),
+    tab('/owner/chats', 'Chats'),
+    {
+      to: '/owner/more',
+      label: 'More',
+      badge: moreCount,
+      badgeTone: counts.pendingRequests ? 'amber' : 'green',
+    },
   ];
-  return <AppShell nav={nav} tabs={tabs} headerExtra={<SoundButton compact />} />;
+  return (
+    <AppShell
+      nav={nav}
+      tabs={tabs}
+      headerExtra={<SoundButton compact />}
+      banner={<AttentionBar count={counts.openAlerts} to="/owner/alerts" />}
+    />
+  );
 }

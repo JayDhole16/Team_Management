@@ -1145,6 +1145,17 @@ Client request: "while adding employee ask for full time and part time; part tim
 - **Security review** (2026-12-15): nothing critical or high; rules 8 and 9 hold, amounts are in no log, audit, socket or push. Fixed: (1) Medium: a part-timer's time-at-work limit is their hours + 1 hour, or + their break time if longer (2 Lunch + 4 Tea is 2 hours), and DAY_OVER_9H alerts store that limit in `workday_target_minutes`; (2) a finished code (used, revoked, expired) keeps no salary or rate (cleared in the same UPDATE; migration `20261215190000_part_time_checks` adds the check and clears old rows); (3) more database checks: 15-minute steps, terms only on invites, salary and rate limits, a rate only with a salary, a freelancer is always full time; (4) `planBreak` reads the work type and schedule again under the lock; (5) tests that sub-admins get 403 on the code list, invites, the schedule and the salary.
 - **Note:** the desktop agent builds its notice texts from the shared package: rebuild and reinstall the agents, or a part-timer's agent shows "Your 8 hours are done" at their own target time.
 
+## Change 2026-12-16: colours with one meaning, grouped menus, Overview "Needs your attention"
+The user asked for alerts in red until acknowledged, green for updates and messages, and a clearer layout. Rules in docs/SCREENS.md, "Colours and layout".
+
+**Built** (web only, no server change)
+- `components/ui.tsx`: the colour rules (`Tone`, `TONE_FOR`), `CountBadge` (solid, contrast-safe counts), `StatTile` (tinted number tiles, optionally a link), `PageHeader` with a one-line description. `Stat` uses `StatTile`.
+- Alerts: open cards red with "Not acknowledged" / "Waiting for your answer", acknowledged cards green "✓ Acknowledged"; Acknowledge is now a blue main button. `AttentionBar`: the red bar under the top bar while alerts are open (owner, and sub-admins for team alerts), hidden on the alerts page.
+- Updates and chats: unread updates green in the owner's inbox, Overview and employee page; unread chats green with a green count; a green "New update" pop-up for the owner (ids only on the socket, so no name or text); pop-ups have a coloured edge (red alert, green message, blue info).
+- Layout: `AppShell` top bar with the LK mark, name and role; grouped, scrolling side menu with coloured badges and an active edge; phone tabs with an active bar. `layouts/ownerMenu.ts` holds the owner's menu once, for the side menu, the tabs and More (`MenuList`, also on the employee More). Overview rebuilt around "Needs your attention"; Live status tiles and cards tinted by status; task tiles by status; descriptions on Overview, Live status, Alerts, Updates, Chats, Tasks, Employees and Clients.
+
+**Tests**: `layouts/ownerMenu.test.ts` (3: badge colours, groups, grouping), `effects.test.ts` (green update and accepted-request pop-ups). The browser tests keep their hooks (`nav-badge`, `tab-bar`, `toast`, `count-*`); one link name changed (More: "Access rules").
+
 ## Phase 19 — Clients (done 2026-12-16)
 Client request of 2026-12-15: "add one more option client so client can be added and client can only chat with the admin and give project to the admin". The user chose "Request + status" and approved the plan: clients see no employee names, a client can never become an employee, only the owner handles client requests.
 

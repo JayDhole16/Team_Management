@@ -8,6 +8,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
+import { Link } from 'react-router';
 import { errorMessage } from '../api/errors';
 
 type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
@@ -152,7 +153,22 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
   );
 }
 
+/**
+ * Colours mean the same thing on every page (docs/SCREENS.md, "Colours"):
+ * - red: needs you now (an open alert, until it is acknowledged);
+ * - green: something new to read (unread updates and messages), or done / all clear;
+ * - amber: waiting or a warning (idle, blockers, requests waiting for an answer);
+ * - blue: information and actions; grey: past or inactive.
+ */
 export type Tone = 'green' | 'amber' | 'blue' | 'grey' | 'red';
+
+/** What each kind of thing is shown in (one place, so pages stay consistent). */
+export const TONE_FOR = {
+  alert: 'red',
+  newMessage: 'green',
+  waiting: 'amber',
+  info: 'blue',
+} as const satisfies Record<string, Tone>;
 
 const badgeTones: Record<Tone, string> = {
   green: 'bg-green-50 text-green-800 border-green-200',
@@ -161,6 +177,99 @@ const badgeTones: Record<Tone, string> = {
   grey: 'bg-gray-100 text-gray-700 border-gray-200',
   red: 'bg-red-50 text-red-800 border-red-300',
 };
+
+/** Solid count bubbles (menu badges, unread chats): white text, AA contrast on every tone. */
+const countTones: Record<Tone, string> = {
+  green: 'bg-green-700 text-white',
+  amber: 'bg-amber-400 text-amber-950',
+  blue: 'bg-blue-700 text-white',
+  grey: 'bg-gray-500 text-white',
+  red: 'bg-red-700 text-white',
+};
+
+/** A small count, e.g. "3" unread; hidden when 0 or missing; "99+" above 99. */
+export function CountBadge({
+  count,
+  tone = 'blue',
+  label,
+  testId,
+}: {
+  count: number | undefined;
+  tone?: Tone;
+  /** Read by screen readers instead of the number, e.g. "3 new". */
+  label?: string;
+  testId?: string;
+}) {
+  if (!count) return null;
+  return (
+    <span
+      className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold ${countTones[tone]}`}
+      aria-label={label ?? `${count} new`}
+      data-testid={testId}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
+/** Tinted tiles: the colour says whether the number needs attention. */
+const tileTones: Record<Tone, string> = {
+  green: 'border-green-200 bg-green-50',
+  amber: 'border-amber-300 bg-amber-50',
+  blue: 'border-blue-200 bg-blue-50',
+  grey: 'border-gray-200 bg-white',
+  red: 'border-red-300 bg-red-50',
+};
+const tileValueTones: Record<Tone, string> = {
+  green: 'text-green-800',
+  amber: 'text-amber-900',
+  blue: 'text-blue-800',
+  grey: 'text-gray-900',
+  red: 'text-red-800',
+};
+
+/**
+ * A number with its label (use inside a <dl>). With `to` the whole tile is a link (at least
+ * 44 px tall); `hint` is a short line under the number ("Tap to see them").
+ */
+export function StatTile({
+  label,
+  value,
+  tone = 'grey',
+  to,
+  hint,
+  testId,
+}: {
+  label: string;
+  value: string;
+  tone?: Tone;
+  to?: string;
+  hint?: string;
+  testId?: string;
+}) {
+  const body = (
+    <>
+      <dt className="text-xs font-medium text-gray-700">{label}</dt>
+      <dd className={`mt-1 text-2xl font-semibold ${tileValueTones[tone]}`} data-testid={testId}>
+        {value}
+      </dd>
+      {hint && <dd className="mt-0.5 text-xs text-gray-600">{hint}</dd>}
+    </>
+  );
+  const box = `block rounded-xl border p-3 ${tileTones[tone]}`;
+  return to ? (
+    <div>
+      <Link
+        to={to}
+        className={`${box} min-h-11 transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-blue-700`}
+      >
+        {body}
+      </Link>
+    </div>
+  ) : (
+    <div className={box}>{body}</div>
+  );
+}
 
 export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
@@ -223,10 +332,22 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
   );
 }
 
-export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
+export function PageHeader({
+  title,
+  actions,
+  description,
+}: {
+  title: string;
+  actions?: ReactNode;
+  /** One plain sentence under the title saying what the page is for. */
+  description?: ReactNode;
+}) {
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-xl font-semibold text-gray-900">{title}</h1>
+    <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="text-xl font-semibold text-gray-900 md:text-2xl">{title}</h1>
+        {description && <p className="mt-1 text-sm text-gray-600">{description}</p>}
+      </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
   );
