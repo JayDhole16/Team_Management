@@ -1,5 +1,6 @@
 import {
   ApiErrorSchema,
+  CLIENT_TERMS_HISTORY,
   CLIENT_TERMS_VERSION,
   CONSENT_VERSION,
   ChatContactsSchema,
@@ -9,6 +10,7 @@ import {
   ClientSchema,
   ClientTermsSchema,
   DepartmentSchema,
+  ERASED_CLIENT_NAME,
   MeSchema,
   OwnerRequestSchema,
   PROJECT_REQUESTS_PENDING_MAX,
@@ -520,6 +522,144 @@ describe('clients (Phase 19)', () => {
     expect(t.h.logs.join('\n')).not.toContain('confidential');
     const audits = await t.h.db.auditLog.findMany();
     expect(JSON.stringify(audits)).not.toContain('confidential');
+  });
+
+  it('erase on request: only a removed client; wipes their details, requests and chats; projects stay', async () => {
+    const push = fakePushSender();
+    const t = await setup({ push, logs: true });
+    const { userId, token } = await t.registerClient();
+    const ownerId = (await t.h.db.user.findFirstOrThrow({ where: { role: 'OWNER' } })).id;
+    const chat = t.data(
+      await t.call('POST', '/api/v1/chats/direct', token, { userId: ownerId }),
+      ChatSummarySchema,
+    );
+    await t.call('POST', `/api/v1/chats/${chat.id}/messages`, token, { body: SECRET });
+    await t.call('POST', `/api/v1/chats/${chat.id}/messages`, t.owner, { body: 'Noted' });
+    const accepted = t.data(
+      await t.newRequest(token, { title: 'Acme website', description: SECRET }),
+      ClientRequestSchema,
+    );
+    const done = await t.accept(accepted.id);
+    expect(done.statusCode, done.body).toBe(200);
+    await t.newRequest(token, { title: 'Second idea' });
+    await t.call('POST', '/api/v1/push/subscribe', token, {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/anita',
+      keys: KEYS,
+      expirationTime: null,
+    });
+    const deleted: string[] = [];
+    t.h.app.serviceContext.bus.on('chat:deleted', (e) => deleted.push(e.chatId));
+
+    // Strict body, owner only, and only once the client is removed.
+    expect((await t.call('POST', `/api/v1/clients/${userId}/erase`, t.owner, {})).statusCode).toBe(
+      400,
+    );
+    const confirm = { confirm: true };
+    expect(
+      (await t.call('POST', `/api/v1/clients/${userId}/erase`, t.rahul.accessToken, confirm))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (await t.call('POST', `/api/v1/clients/${userId}/erase`, token, confirm)).statusCode,
+    ).toBe(403);
+    const early = await t.call('POST', `/api/v1/clients/${userId}/erase`, t.owner, confirm);
+    expect(early.statusCode).toBe(409);
+    expect(t.code(early)).toBe('CLIENT_NOT_REMOVED');
+    expect(
+      (await t.call('POST', `/api/v1/clients/${t.rahul.userId}/erase`, t.owner, confirm))
+        .statusCode,
+    ).toBe(404);
+
+    await t.call('POST', `/api/v1/clients/${userId}/deactivate`, t.owner);
+    const res = await t.call('POST', `/api/v1/clients/${userId}/erase`, t.owner, confirm);
+    expect(res.statusCode, res.body).toBe(200);
+    const erased = t.data(res, ClientSchema);
+    expect(erased).toMatchObject({
+      name: ERASED_CLIENT_NAME,
+      email: '',
+      phone: null,
+      companyName: null,
+      status: 'DEACTIVATED',
+    });
+    expect(erased.erasedAt).not.toBeNull();
+    expect(deleted).toEqual([chat.id]);
+
+    const row = await t.h.db.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(row.email).toBe(`erased-${userId}@erased.invalid`);
+    expect(JSON.stringify(row)).not.toMatch(/Anita|Acme|99887/);
+    expect(await t.h.db.projectRequest.count({ where: { clientId: userId } })).toBe(0);
+    expect(await t.h.db.chat.count({ where: { id: chat.id } })).toBe(0);
+    expect(await t.h.db.chatMessage.count()).toBe(0);
+    expect(await t.h.db.pushSubscription.count({ where: { userId } })).toBe(0);
+    expect(
+      await t.h.db.accessCode.count({ where: { registeredUserId: userId, note: { not: null } } }),
+    ).toBe(0);
+    // The project made from the request stays, for the team's work.
+    expect(await t.h.db.project.count({ where: { title: ACCEPT.title } })).toBe(1);
+
+    // The old email and password no longer sign in; a fresh client may use the email again.
+    const login = await t.h.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email: CLIENT_EMAIL, password: EMPLOYEE_PASSWORD },
+    });
+    expect(login.statusCode).toBe(401);
+    expect((await t.call('GET', '/api/v1/auth/me', token)).statusCode).toBe(401);
+
+    // Not undone: no Bring back, no reset code; erasing again changes nothing.
+    const back = await t.call('POST', `/api/v1/clients/${userId}/reactivate`, t.owner);
+    expect(t.code(back)).toBe('CLIENT_ERASED');
+    expect(
+      (await t.call('POST', `/api/v1/codes/password-reset/${userId}`, t.owner)).statusCode,
+    ).toBeGreaterThanOrEqual(400);
+    const twice = await t.call('POST', `/api/v1/clients/${userId}/erase`, t.owner, confirm);
+    expect(twice.statusCode).toBe(200);
+    expect(await t.h.db.auditLog.count({ where: { action: 'client.erased' } })).toBe(1);
+    const list = t.data(await t.call('GET', '/api/v1/clients', t.owner), ClientSchema.array());
+    expect(list.find((c) => c.id === userId)).toMatchObject({ name: ERASED_CLIENT_NAME });
+
+    // The audit row counts what went; nothing names the client or carries the text.
+    const audit = await t.h.db.auditLog.findFirstOrThrow({ where: { action: 'client.erased' } });
+    expect(audit.meta).toEqual({ requestsDeleted: 2, chatsDeleted: 1, messagesDeleted: 2 });
+    expect(JSON.stringify(audit)).not.toMatch(/Anita|Acme|anita@/);
+    expect(t.h.logs.join('\n')).not.toContain('confidential');
+
+    await t.registerClient(CLIENT_EMAIL, 'Anita Rao');
+  });
+
+  it('the database keeps an erased client empty', async () => {
+    const t = await setup();
+    const { userId } = await t.registerClient();
+    // Erased needs a removed client with no phone or company.
+    await expect(
+      t.h.db.user.update({ where: { id: userId }, data: { erasedAt: t.h.clock.now() } }),
+    ).rejects.toThrow();
+    await t.call('POST', `/api/v1/clients/${userId}/deactivate`, t.owner);
+    await t.call('POST', `/api/v1/clients/${userId}/erase`, t.owner, { confirm: true });
+    await expect(
+      t.h.db.user.update({ where: { id: userId }, data: { companyName: 'Acme' } }),
+    ).rejects.toThrow();
+    await expect(
+      t.h.db.user.update({ where: { id: userId }, data: { status: 'ACTIVE' } }),
+    ).rejects.toThrow();
+    await expect(
+      t.h.db.user.update({ where: { id: t.rahul.userId }, data: { erasedAt: t.h.clock.now() } }),
+    ).rejects.toThrow();
+  });
+
+  it('a client who accepted the first terms keeps working after the terms change', async () => {
+    const t = await setup();
+    const { userId, token } = await t.registerClient();
+    expect(CLIENT_TERMS_HISTORY).toHaveLength(2);
+    await t.h.db.consentRecord.updateMany({
+      where: { userId },
+      data: { consentVersion: CLIENT_TERMS_HISTORY[0] },
+    });
+    expect((await t.newRequest(token)).statusCode).toBe(201);
+    const ownerId = (await t.h.db.user.findFirstOrThrow({ where: { role: 'OWNER' } })).id;
+    expect(
+      (await t.call('POST', '/api/v1/chats/direct', token, { userId: ownerId })).statusCode,
+    ).toBe(200);
   });
 
   it('the database refuses employee data on a client', async () => {

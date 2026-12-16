@@ -33,8 +33,10 @@ export const ClientRegisterResponseSchema = z.object({ userId: IdSchema });
 export type ClientRegisterResponse = z.infer<typeof ClientRegisterResponseSchema>;
 
 /** The client terms (their own text: a client is never tracked). [LEGAL] client approval pending. */
-export const CLIENT_TERMS_VERSION = 'client-2026-12-v1';
-export const CLIENT_TERMS_HISTORY = [CLIENT_TERMS_VERSION] as const;
+/** v2 (2026-12-16): how long data is kept and erasure on request. */
+export const CLIENT_TERMS_VERSION = 'client-2026-12-v2';
+/** Every version ever accepted (an account that accepted v1 keeps using chat). */
+export const CLIENT_TERMS_HISTORY = ['client-2026-12-v1', CLIENT_TERMS_VERSION] as const;
 export const CLIENT_TERMS_TEXT = [
   'Leaders Key client account',
   '',
@@ -47,7 +49,13 @@ export const CLIENT_TERMS_TEXT = [
   '',
   'Nothing on your computer or phone is tracked: no camera, location or activity.',
   '',
-  'Ask the owner if you want your account closed.',
+  'How long we keep it: your requests and chat messages are kept until the owner of Leaders ' +
+    'Key deletes them, or until you ask for your data to be erased.',
+  '',
+  'Closing your account and erasing your data: ask the owner. The owner closes the account, ' +
+    'and on your request erases your name, email, phone, company, password, requests and chat ' +
+    'messages. Erasing cannot be undone. Projects Leaders Key made from your accepted requests ' +
+    'stay with Leaders Key, without your details.',
 ].join('\n');
 
 export const ClientTermsSchema = z.object({ version: z.string(), text: z.string() });
@@ -61,11 +69,19 @@ export const ClientSchema = z.object({
   email: z.string(),
   phone: z.string().nullable(),
   status: z.enum(['ACTIVE', 'DEACTIVATED']),
+  /** Set once the owner erased the account's personal data (2026-12-16); it cannot come back. */
+  erasedAt: z.iso.datetime().nullable(),
   joinedAt: z.iso.date(),
   pendingRequests: z.number().int().min(0),
   requests: z.number().int().min(0),
 });
 export type Client = z.infer<typeof ClientSchema>;
+
+/** Owner: erase a removed client's personal data (cannot be undone, so the body must say so). */
+export const EraseClientBodySchema = z.object({ confirm: z.literal(true) }).strict();
+export type EraseClientBody = z.infer<typeof EraseClientBodySchema>;
+/** What an erased client is shown as in the owner's lists. */
+export const ERASED_CLIENT_NAME = 'Erased client';
 
 export const PROJECT_REQUEST_TITLE_MAX = 120;
 export const PROJECT_REQUEST_DESCRIPTION_MAX = 4000;

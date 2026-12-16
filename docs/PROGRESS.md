@@ -1145,6 +1145,20 @@ Client request: "while adding employee ask for full time and part time; part tim
 - **Security review** (2026-12-15): nothing critical or high; rules 8 and 9 hold, amounts are in no log, audit, socket or push. Fixed: (1) Medium: a part-timer's time-at-work limit is their hours + 1 hour, or + their break time if longer (2 Lunch + 4 Tea is 2 hours), and DAY_OVER_9H alerts store that limit in `workday_target_minutes`; (2) a finished code (used, revoked, expired) keeps no salary or rate (cleared in the same UPDATE; migration `20261215190000_part_time_checks` adds the check and clears old rows); (3) more database checks: 15-minute steps, terms only on invites, salary and rate limits, a rate only with a salary, a freelancer is always full time; (4) `planBreak` reads the work type and schedule again under the lock; (5) tests that sub-admins get 403 on the code list, invites, the schedule and the salary.
 - **Note:** the desktop agent builds its notice texts from the shared package: rebuild and reinstall the agents, or a part-timer's agent shows "Your 8 hours are done" at their own target time.
 
+## Change 2026-12-16: erase a removed client's data on request; the owner deletes chats
+The user's answers to two open decisions: "YES it should be erased on request, and how long chats are kept until the client wants". "The client" is Leaders Key (the owner), so chats are kept until the owner deletes one; a client or an employee who wants a chat gone asks the owner.
+
+**Built**
+- Data: migration `20261216050043_client_erasure`: `users.erased_at` and a CHECK (an erased user is a DEACTIVATED CLIENT with no phone or company).
+- Shared: client terms `client-2026-12-v2` (how long data is kept; closing and erasing), `CLIENT_TERMS_HISTORY` keeps v1 working; `ClientSchema.erasedAt`; `EraseClientBodySchema` `{ confirm: true }`; `ChatDeletedEventSchema` and `chat:deleted` in the owner, employee and client socket maps.
+- Server: `POST /clients/:id/erase` (owner only; removed clients only, 409 `CLIENT_NOT_REMOVED`): in one transaction deletes the client's requests, chats and messages and push subscriptions, clears invite notes, replaces name, email and password, nulls phone and company, signs out, audit `client.erased` with counts only; repeat is a no-op; Bring back gives 409 `CLIENT_ERASED`; projects stay. `DELETE /chats/:id` (owner only): deletes the chat, messages and read marks, audit `chat.deleted`, event `chat:deleted` to the owner and the members.
+- Web: Clients page **Erase data** for removed clients (a dialog listing what goes; "cannot be undone"), an **Erased** badge; Chats **Delete chat** for the owner with a confirm dialog; members' open chat says it is gone; `chat:deleted` refreshes chats for every role.
+
+**Tests**
+- `routes/clients.test.ts` +3: erase (strict body; employee and client 403; 409 before Remove; everything wiped, the project kept, login refused, no Bring back, no reset code, repeat is a no-op, audit without personal data, the email free again); the database CHECK; a v1 client keeps working.
+- `routes/chats.test.ts` +2: the owner deletes a DM (members and a sub-admin 403; messages and chat gone; event; 404 afterwards; a new chat starts empty; audit and logs without the text) and a project group.
+- `plugins/auth.test.ts`: the 2 new owner-only routes. Web `effects.test.ts` +1.
+
 ## Change 2026-12-16: colours with one meaning, grouped menus, Overview "Needs your attention"
 The user asked for alerts in red until acknowledged, green for updates and messages, and a clearer layout. Rules in docs/SCREENS.md, "Colours and layout".
 
@@ -1191,7 +1205,7 @@ Client request of 2026-12-15: "add one more option client so client can be added
 - Request minimums count characters as PostgreSQL does, so two emoji no longer pass Zod and then hit the database CHECK (a 500).
 - `/register/client`: 10 refused attempts (email taken, weak password) per claim token, then 429, so a client code cannot be used to test which emails have accounts.
 - Database triggers (migration `20261216031358_client_role_locked`): a role never changes to or from CLIENT; no device, work session or profile photo can belong to a client.
-- Open, a decision for you: a closed client account keeps the name, email, phone, company, requests and chats (Remove signs them out; nothing is erased). If clients may ask for their data to be erased, it needs an erase or anonymise action and a line in the client terms.
+- Decided 2026-12-16: a removed client's data is erased on request (see the change of that date).
 
 **Not included (agreed)**: files on requests, clients seeing tasks or employees, a client e2e test in Playwright (the API flow is covered by `clients.test.ts`).
 
@@ -1228,7 +1242,7 @@ Client request of 2026-12-15: "employees from the same department and working on
 - The web page uses a chat id from the address only when it is a UUID, and the API paths encode it.
 - The chat list loads only the two people of each chat and the viewer's projects once (it loaded every active person per chat).
 - Also fixed: paging used a time cursor that skipped messages in the same millisecond; `before` / `nextBefore` are now message ids.
-- Open, a decision for you: how long chats are kept (now forever, also after someone is removed; consent v8 names no period, unlike location's 13 months).
+- Decided 2026-12-16: chats are kept until the owner deletes them (Delete chat; see the change of that date).
 
 **Not included (agreed)**: files and pictures, editing or deleting messages, chat in the desktop agent, auto-delete.
 
@@ -1649,6 +1663,7 @@ Asked by the user: "If website is on but agent is not then don't count the time 
 - **Tests:** unit 953 (shared 120, face 14, server 429, agent 247, web 143). New: merge (late agent, within 3 min, replayed older heartbeat, no heartbeat), hours (late agent, never joined, waiting with grace, no flag), live board route (web start without agent, then the agent), web timer and session note, agent timer; e2e onboarding now plays the agent's heartbeat after Start day.
 
 ## Decisions
+- 2026-12-16, the user's answers: a removed client's data is erased on request (the owner presses Erase data; it cannot be undone; projects stay); chats are kept until the owner deletes them (no automatic clean-up). My calls: erase only after Remove; the erased account stays as "Erased client" so projects and audit rows still point at something; client terms v2 say this and v1 clients keep working; employee consent v8 is not changed (ask the client whether employees need a v9).
 - Phase 19 (2026-12-16), the user's answers: "Request + status"; clients see no employee names; a client can never become an employee; only the owner handles client requests. My calls: the same 10-minute single-use code for clients; client registration asks name, company (optional), email, password, phone (optional) and the client terms, with no face scan, job role, device or agent; Accept makes a project (no tasks) with a name and summary the owner writes for the team, since the client terms promise that only the owner reads the client's text (security review); Decline has an optional reason the client sees; progress = completed / all tasks, rounded down; at most 10 waiting requests and 20 requests per 15 minutes per client; the owner can give a client a password-reset code and Remove / Bring back a client.
 (Record decisions made with the client, e.g. answers to PRD open questions.)
 Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The ones that affect the build:
@@ -1733,11 +1748,12 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - [ ] Phase 19 [SETUP]: run `pnpm db:migrate` (clients, project requests), then restart `pnpm dev`.
 - [ ] Phase 19 [LEGAL]: send the client terms (`client-2026-12-v1`) to the client for approval.
 - [ ] Phase 19 [DECISION]: confirm my calls above (no face scan for clients, Accept makes a project with no tasks from the owner's own name and summary, progress by tasks, 10 waiting requests).
-- [ ] Phase 19 [DECISION]: should a removed client's data (name, email, phone, company, requests, chats) be erased on request? Today it is kept.
+- [ ] Change 2026-12-16 [SETUP]: run `pnpm db:migrate` (client erasure), then restart `pnpm dev`.
+- [ ] Change 2026-12-16 [LEGAL]: send client terms v2 (`client-2026-12-v2`) to the client for approval; ask whether employee consent needs a v9 about keeping and deleting chats.
+- [ ] Change 2026-12-16 [TEST] on a phone: delete a test chat; Remove and then Erase data for a test client.
 - [ ] Phase 19 [TEST] on a phone through the tunnel: Add new client, register in another browser, send a request, Accept, add two tasks and complete one (client sees 50%), chat both ways, Decline another with a reason, Remove the client (signed out at once).
 - [ ] Phase 18 [SETUP]: run `pnpm db:migrate` (chats, messages, read marks), then restart `pnpm dev`.
 - [ ] Phase 18 [LEGAL]: send consent v8 (chat; the owner can read every chat) to the client for approval. Every employee accepts it on the website or in the agent (the agent asks before signing in).
-- [ ] Phase 18 [DECISION]: how long chats are kept (now forever, also after someone is removed). If there is a period, it goes into the consent text and a cleanup job.
 - [ ] Phase 18 [TEST] on two phones through the tunnel: a same-department DM, a project group, a refused cross-department chat, All chats read-only for the owner, a push with the name and no text.
 - [ ] Field tracking [SETUP]: run `pnpm db:migrate` (point kind TRACK), then restart `pnpm dev`.
 - [ ] Field tracking [DECISION]: send consent v7 (field workers' route tracking, sub-admins see visits) to the client for approval; every employee accepts it again (field workers on My Day, others in the agent).

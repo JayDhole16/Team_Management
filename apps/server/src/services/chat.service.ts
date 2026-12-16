@@ -466,3 +466,34 @@ export async function markChatRead(
   if (access.member) await repos.chats.markRead(chat.id, viewer.id, ctx.clock());
   return chatUnreadCount(ctx, viewer);
 }
+
+/**
+ * DELETE /chats/:id, owner only (2026-12-16, the user's decision: chats are kept until the owner
+ * deletes them, e.g. when a client or an employee asks). Deletes the chat with every message and
+ * read mark; cannot be undone. A project group is made again (empty) when someone opens it.
+ * Only ids and the number of messages go to the audit row.
+ */
+export async function deleteChat(
+  ctx: ServiceContext,
+  owner: User,
+  chatId: string,
+): Promise<{ messagesDeleted: number }> {
+  const chat = await ctx.data.repos.chats.findById(chatId);
+  if (!chat) throw notFound('Chat');
+  const memberIds = await memberIdsOf(ctx.data.repos, chat);
+  const now = ctx.clock();
+  const messagesDeleted = await ctx.data.transaction(async (tx) => {
+    const count = await tx.chats.deleteChat(chat.id);
+    await tx.audit.record({
+      actorUserId: owner.id,
+      action: 'chat.deleted',
+      entity: 'chat',
+      entityId: chat.id,
+      meta: { kind: chat.kind, messagesDeleted: count },
+      at: now,
+    });
+    return count;
+  });
+  ctx.bus.emit('chat:deleted', { chatId: chat.id, memberIds, at: now.toISOString() });
+  return { messagesDeleted };
+}

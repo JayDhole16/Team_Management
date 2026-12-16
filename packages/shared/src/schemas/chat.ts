@@ -92,6 +92,9 @@ export const ChatMessageEventSchema = z.object({
   at: z.iso.datetime(),
 });
 
+/** Socket event (2026-12-16): the owner deleted a chat; pages showing it refresh. */
+export const ChatDeletedEventSchema = z.object({ chatId: IdSchema, at: z.iso.datetime() });
+
 /** "Rahul: hello" for the list (whitespace folded, at most 80 characters). */
 export function chatPreview(body: string): string {
   const flat = body.replace(/\s+/g, ' ').trim();

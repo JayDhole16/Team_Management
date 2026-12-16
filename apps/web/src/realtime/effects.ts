@@ -165,7 +165,9 @@ export function ownerEffects(e: OwnerEvent): RealtimeEffects {
         beep: false,
       };
     // Phase 18: ids only; the chat pages and the unread badge refetch (no toast: the badge says it).
+    // 2026-12-16: or the owner deleted a chat (the list drops it; an open one says it is gone).
     case 'chat:message':
+    case 'chat:deleted':
       return none('chats');
     // Phase 14: `task:changed` follows every status change and refreshes the same pages.
     case 'task:status-changed':
@@ -193,6 +195,7 @@ export const TEAM_ALERTS_PATH = '/me/team/alerts';
 export function clientEffects(e: ClientEvent): RealtimeEffects {
   switch (e.event) {
     case 'chat:message':
+    case 'chat:deleted':
       return none('chats');
     case 'request:changed':
       return {
@@ -273,6 +276,7 @@ export function employeeEffects(e: EmployeeEvent): RealtimeEffects {
       };
     // Phase 18: a new message in one of their chats (the badge and the open chat refetch).
     case 'chat:message':
+    case 'chat:deleted':
       return none('chats');
     case 'session:changed':
       // Started or stopped in another tab or the desktop agent: refresh the timer at once, and

@@ -147,8 +147,14 @@ Tags: [DECISION] ask the client · [SETUP] install or configure · [TEST] check 
 ## Phase 19 Clients (client request 2026-12-15)
 - [LEGAL] The client approves the client terms (`client-2026-12-v1`, shown on the client registration form): the request and chat text is stored, only the owner of Leaders Key reads and answers it, it is never used by the AI, clients are never tracked, and how to close the account. Changing the text needs a new version.
 - [SETUP] On the server PC: run `deploy\update.ps1` (or `update.sh`); it applies the `clients` migration. No agent rebuild is needed.
-- [DECISION] Confirm my calls (docs/PROGRESS.md, Phase 19 decisions): no face scan for clients; Accept makes a project with no tasks from a name and summary the owner writes (the team never sees the client's text); a closed client account is kept, not erased; the client's progress is completed tasks / all tasks; at most 10 waiting requests per client; a declined request's reason is optional and the client sees it.
+- [DECISION] Confirm my calls (docs/PROGRESS.md, Phase 19 decisions): no face scan for clients; Accept makes a project with no tasks from a name and summary the owner writes (the team never sees the client's text); a closed client account is kept until the client asks for it to be erased (since 2026-12-16: Erase data); the client's progress is completed tasks / all tasks; at most 10 waiting requests per client; a declined request's reason is optional and the client sees it.
 - [TEST] On a phone: More > Clients > Add new client, register with the code in another browser, send a request, Accept it on the phone, add two tasks to the new project, complete one: the client sees "In progress" and 50%. The client's Chat lists only the owner; their address bar on /owner or /me pages lands back on My projects.
+
+## Change 2026-12-16: erasing a client's data; deleting chats
+- [LEGAL] The client approves client terms v2 (`client-2026-12-v2`): data is kept until the owner deletes it or the client asks for it to be erased; erasing deletes the name, email, phone, company, password, requests and chat messages for good, while projects made from requests stay.
+- [LEGAL] Employee consent v8 says the owner can read every chat but not how long chats are kept or that the owner can delete a chat. If the client wants employees told, it needs consent v9 (every employee accepts it again). Not done yet: say if you want it.
+- [SETUP] On the server PC: run `deploy\update.ps1` (or `update.sh`); it applies the `client_erasure` migration. No agent rebuild.
+- [TEST] On a phone: delete a test chat (the other person's open chat says it is gone); Remove a test client, then Erase data: their card says Erased, they cannot log in, and their project stays on Projects.
 
 ## After delivery (tell the client)
 - Keep the GPU PC updated and on UPS power; check backups monthly.

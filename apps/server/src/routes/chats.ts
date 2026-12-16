@@ -12,6 +12,7 @@ import {
   chatContacts,
   chatMessages,
   chatUnreadCount,
+  deleteChat,
   listAllChats,
   listChats,
   markChatRead,
@@ -39,6 +40,12 @@ export function registerChatRoutes(app: FastifyInstance, ctx: ServiceContext) {
   app.get('/api/v1/chats/all', owner, async (request) => ({
     data: await listAllChats(ctx, currentUser(request)),
   }));
+
+  // 2026-12-16: the owner deletes a chat and all its messages (kept until then).
+  app.delete('/api/v1/chats/:id', owner, async (request) => {
+    const { id } = IdParams.parse(request.params);
+    return { data: await deleteChat(ctx, currentUser(request), id) };
+  });
 
   app.get('/api/v1/chats/unread-count', anyone, async (request) => ({
     data: await chatUnreadCount(ctx, currentUser(request)),

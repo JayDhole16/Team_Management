@@ -9,7 +9,7 @@ import {
   type ChatUnread,
 } from '@lk/shared';
 import { z } from 'zod';
-import { apiGet, apiPost } from './client';
+import { apiDelete, apiGet, apiPost } from './client';
 import { toQuery } from './query';
 
 // Phase 18: chat. Every query key starts with 'chats' so one socket event refreshes them all.
@@ -50,3 +50,10 @@ export const sendChatMessage = (chatId: string, body: string) =>
 
 export const markChatRead = (chatId: string): Promise<ChatUnread> =>
   apiPost(`/chats/${encodeURIComponent(chatId)}/read`, ChatUnreadSchema, {});
+
+/** Owner only: deletes the chat and every message in it, for everyone. Cannot be undone. */
+export const deleteChat = (chatId: string): Promise<{ messagesDeleted: number }> =>
+  apiDelete(
+    `/chats/${encodeURIComponent(chatId)}`,
+    z.object({ messagesDeleted: z.number().int().nonnegative() }),
+  );

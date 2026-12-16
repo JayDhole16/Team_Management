@@ -335,6 +335,16 @@ describe('chat (Phase 18)', () => {
       expect(fx).toEqual({ invalidate: ['chats'], toast: null, beep: false });
     }
   });
+  it('a deleted chat refreshes the chat pages quietly, for every role', () => {
+    const deleted = { chatId: ID, at: AT };
+    for (const fx of [
+      ownerEffects({ event: 'chat:deleted', payload: deleted }),
+      employeeEffects({ event: 'chat:deleted', payload: deleted }),
+      clientEffects({ event: 'chat:deleted', payload: deleted }),
+    ]) {
+      expect(fx).toEqual({ invalidate: ['chats'], toast: null, beep: false });
+    }
+  });
   it('a reconnect refetches chats', () => {
     expect(reconnectKeys('OWNER')).toContain('chats');
     expect(reconnectKeys('EMPLOYEE')).toContain('chats');

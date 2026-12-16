@@ -1,3 +1,4 @@
+import { ERASED_CLIENT_NAME } from '@lk/shared';
 import type { Prisma, ProjectRequestStatus } from '../generated/prisma/client';
 import type { Db } from './index';
 
@@ -13,6 +14,7 @@ const clientSelect = {
   email: true,
   phone: true,
   status: true,
+  erasedAt: true,
   joiningDate: true,
   projectRequests: { select: { status: true } },
 } satisfies Prisma.UserSelect;
@@ -28,6 +30,31 @@ export function createClientRepository(db: Db) {
         select: clientSelect,
         orderBy: [{ status: 'asc' }, { name: 'asc' }],
       }),
+
+    /**
+     * 2026-12-16: erases a removed client's personal data in place (the row stays for the ids in
+     * audit rows, consent records and projects). Use inside a transaction, after the chats went.
+     */
+    erasePersonalData: async (id: string, data: { passwordHash: string; at: Date }) => {
+      const requests = await db.projectRequest.deleteMany({ where: { clientId: id } });
+      // The owner's invite note may name the client.
+      await db.accessCode.updateMany({
+        where: { OR: [{ registeredUserId: id }, { targetUserId: id }] },
+        data: { note: null },
+      });
+      await db.user.update({
+        where: { id },
+        data: {
+          name: ERASED_CLIENT_NAME,
+          email: `erased-${id}@erased.invalid`,
+          phone: null,
+          companyName: null,
+          passwordHash: data.passwordHash,
+          erasedAt: data.at,
+        },
+      });
+      return { requestsDeleted: requests.count };
+    },
 
     findClient: (id: string): Promise<ClientRow | null> =>
       db.user.findFirst({ where: { id, role: 'CLIENT' }, select: clientSelect }),

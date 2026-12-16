@@ -257,6 +257,78 @@ describe('chat (Phase 18)', () => {
     expect((await t.call('GET', '/api/v1/chats/all', t.neha.accessToken)).statusCode).toBe(403);
   });
 
+  it('the owner deletes a chat with all its messages; nobody else can (employee and sub-admin get 403)', async () => {
+    const t = await setup({ logs: true });
+    const deleted: AppEvents['chat:deleted'][] = [];
+    t.h.app.serviceContext.bus.on('chat:deleted', (e) => deleted.push(e));
+    const dm = await t.openDirect(t.rahul.accessToken, t.priya.userId);
+    expect((await t.send(t.rahul.accessToken, dm.id, SECRET)).statusCode).toBe(201);
+    expect((await t.send(t.priya.accessToken, dm.id, 'theek hai')).statusCode).toBe(201);
+    await t.messages(t.priya.accessToken, dm.id);
+
+    // Members cannot delete their own chat; a sub-admin cannot either.
+    expect((await t.call('DELETE', `/api/v1/chats/${dm.id}`, t.rahul.accessToken)).statusCode).toBe(
+      403,
+    );
+    const depts = t.data(
+      await t.call('GET', '/api/v1/departments', t.owner),
+      DepartmentSchema.array(),
+    );
+    const dev = depts.find((d) => d.name === 'Development');
+    if (!dev) throw new Error('no Development department');
+    await t.call('PUT', `/api/v1/employees/${t.priya.userId}/sub-admin`, t.owner, {
+      departmentIds: [dev.id],
+    });
+    expect((await t.call('DELETE', `/api/v1/chats/${dm.id}`, t.priya.accessToken)).statusCode).toBe(
+      403,
+    );
+    expect(await t.h.db.chatMessage.count({ where: { chatId: dm.id } })).toBe(2);
+
+    const res = await t.call('DELETE', `/api/v1/chats/${dm.id}`, t.owner);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json<{ data: { messagesDeleted: number } }>().data.messagesDeleted).toBe(2);
+    expect(await t.h.db.chat.count({ where: { id: dm.id } })).toBe(0);
+    expect(await t.h.db.chatMessage.count({ where: { chatId: dm.id } })).toBe(0);
+    expect(deleted).toEqual([
+      {
+        chatId: dm.id,
+        memberIds: expect.arrayContaining([t.rahul.userId, t.priya.userId]) as unknown,
+        at: expect.any(String) as unknown,
+      },
+    ]);
+    // Gone for the members and the owner; their unread counts no longer include it.
+    const gone = await t.call('GET', `/api/v1/chats/${dm.id}/messages`, t.rahul.accessToken);
+    expect(gone.statusCode).toBe(404);
+    expect(await t.unread(t.priya.accessToken)).toBe(0);
+    expect((await t.call('DELETE', `/api/v1/chats/${dm.id}`, t.owner)).statusCode).toBe(404);
+    // A new chat between the same two starts empty.
+    const again = await t.openDirect(t.rahul.accessToken, t.priya.userId);
+    expect(again.id).not.toBe(dm.id);
+    expect((await t.messages(t.rahul.accessToken, again.id)).messages).toEqual([]);
+
+    // Audited without the text; the text is not logged.
+    const audit = await t.h.db.auditLog.findFirstOrThrow({ where: { action: 'chat.deleted' } });
+    expect(audit).toMatchObject({ entityId: dm.id, meta: { kind: 'DIRECT', messagesDeleted: 2 } });
+    expect(JSON.stringify(await t.h.db.auditLog.findMany())).not.toContain('password mat');
+    expect(t.h.logs.join('\n')).not.toContain('password mat');
+  });
+
+  it('the owner can delete a project group too', async () => {
+    const t = await setup();
+    const res = await t.call('POST', '/api/v1/chats/project', t.neha.accessToken, {
+      projectId: t.project.id,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const group = t.data(res, ChatSummarySchema);
+    await t.send(t.neha.accessToken, group.id, 'poster ready');
+    expect(
+      (await t.call('DELETE', `/api/v1/chats/${group.id}`, t.esha.accessToken)).statusCode,
+    ).toBe(403);
+    expect((await t.call('DELETE', `/api/v1/chats/${group.id}`, t.owner)).statusCode).toBe(200);
+    expect(await t.h.db.chatMessage.count({ where: { chatId: group.id } })).toBe(0);
+    expect((await t.call('DELETE', '/api/v1/chats/not-a-uuid', t.owner)).statusCode).toBe(400);
+  });
+
   it("a sub-admin chats with their department's people, even across job roles", async () => {
     const t = await setup();
     const depts = t.data(

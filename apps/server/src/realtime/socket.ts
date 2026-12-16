@@ -291,6 +291,12 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
         .to([OWNER_ROOM, ...e.memberIds.map(userRoom)])
         .emit('chat:message', { chatId: e.chatId, senderId: e.senderId, at: e.at }),
     ),
+    // 2026-12-16: a deleted chat disappears from the owner's and the members' pages.
+    ctx.bus.on('chat:deleted', (e) =>
+      io
+        .to([OWNER_ROOM, ...e.memberIds.map(userRoom)])
+        .emit('chat:deleted', { chatId: e.chatId, at: e.at }),
+    ),
     // Phase 19: ids and the status only, never the request text.
     ctx.bus.on('request:new', (e) =>
       owner.emit('request:new', { requestId: e.requestId, at: e.at }),

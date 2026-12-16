@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   CHATS_KEY,
+  deleteChat,
   fetchChatContacts,
   fetchChatMessages,
   fetchChatUnread,
@@ -222,6 +223,17 @@ function Conversation({ chatId, base }: { chatId: string; base: Base }) {
       void queryClient.invalidateQueries({ queryKey: [...CHATS_KEY, 'list'] });
     },
   });
+  const navigate = useNavigate();
+  const [deleting, setDeleting] = useState(false);
+  const remove = useMutation({
+    mutationFn: () => deleteChat(chatId),
+    onSuccess: async () => {
+      setDeleting(false);
+      queryClient.removeQueries({ queryKey: [...CHATS_KEY, 'messages', chatId] });
+      await queryClient.invalidateQueries({ queryKey: [...CHATS_KEY] });
+      await navigate(`${base}/chats`);
+    },
+  });
   const trimmed = text.trim();
   const tooLong = trimmed.length > CHAT_MESSAGE_MAX;
   function submit(e?: FormEvent) {
@@ -235,7 +247,19 @@ function Conversation({ chatId, base }: { chatId: string; base: Base }) {
   }
 
   if (latest.isPending) return <Spinner label="Loading messages…" />;
-  if (!latest.data) return <ErrorBox error={latest.error} />;
+  if (!latest.data) {
+    if (latest.error instanceof ApiError && latest.error.status === 404) {
+      return (
+        <Notice tone="grey">
+          This chat is not there any more: the owner may have deleted it.{' '}
+          <Link to={`${base}/chats`} className="font-medium text-blue-700 underline">
+            Back to chats
+          </Link>
+        </Notice>
+      );
+    }
+    return <ErrorBox error={latest.error} />;
+  }
   const chat = latest.data.chat;
 
   return (
@@ -249,6 +273,15 @@ function Conversation({ chatId, base }: { chatId: string; base: Base }) {
         </Link>
         <h2 className="truncate font-semibold">{chatTitle(chat)}</h2>
         {chat.kind === 'PROJECT' && <Badge tone="blue">Group</Badge>}
+        {base === '/owner' && (
+          <Button
+            variant="ghost"
+            className="ml-auto text-red-700"
+            onClick={() => setDeleting(true)}
+          >
+            Delete chat
+          </Button>
+        )}
       </div>
       <div
         className="max-h-[60vh] min-h-48 space-y-2 overflow-y-auto rounded-lg bg-gray-50 p-3"
@@ -314,6 +347,26 @@ function Conversation({ chatId, base }: { chatId: string; base: Base }) {
         </form>
       ) : (
         <Notice tone="grey">{chat.readOnlyReason ?? 'You cannot write in this chat.'}</Notice>
+      )}
+      {base === '/owner' && (
+        <Modal open={deleting} title="Delete this chat?" onClose={() => setDeleting(false)}>
+          <div className="space-y-3 text-sm text-gray-800">
+            <p>
+              <strong>{chatTitle(chat)}</strong> and every message in it are deleted for everyone in
+              the chat. This <strong>cannot be undone</strong>.
+            </p>
+            <p>Chats are kept until you delete them, so do this when you or they ask for it.</p>
+            <ErrorBox error={remove.error} />
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={() => setDeleting(false)}>
+                Cancel
+              </Button>
+              <Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate()}>
+                Delete for good
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
     </Card>
   );

@@ -2,6 +2,7 @@ import {
   ClientInviteBodySchema,
   AcceptRequestBodySchema,
   DeclineRequestBodySchema,
+  EraseClientBodySchema,
   IdSchema,
   OwnerRequestsQuerySchema,
   ProjectRequestBodySchema,
@@ -14,6 +15,7 @@ import {
   acceptRequest,
   createRequest,
   deactivateClient,
+  eraseClient,
   declineRequest,
   listClients,
   listMyRequests,
@@ -60,6 +62,13 @@ export function registerClientRoutes(app: FastifyInstance, ctx: ServiceContext) 
   app.get('/api/v1/project-requests/pending-count', owner, async () => ({
     data: await pendingRequestCount(ctx),
   }));
+
+  // 2026-12-16: erase a removed client's personal data on request (cannot be undone).
+  app.post('/api/v1/clients/:id/erase', owner, async (request) => {
+    const { id } = IdParams.parse(request.params);
+    EraseClientBodySchema.parse(request.body);
+    return { data: await eraseClient(ctx, currentUser(request).id, id) };
+  });
 
   app.post('/api/v1/project-requests/:id/accept', owner, async (request) => {
     const { id } = IdParams.parse(request.params);

@@ -101,6 +101,8 @@ export interface AppEvents {
     ownerIsMember: boolean;
     at: string;
   };
+  /** 2026-12-16: the owner deleted a chat (or erased a client with their chats). Ids only. */
+  'chat:deleted': { chatId: string; memberIds: string[]; at: string };
   /** Phase 17: one of the employee's slips was published (month only, never an amount). */
   'salary:published': { userId: string; month: string };
   /** Phase 17: the owner unlocked one of the employee's slips (month only). */

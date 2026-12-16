@@ -29,6 +29,10 @@ export const deactivateClient = (id: string): Promise<Client> =>
 export const reactivateClient = (id: string): Promise<Client> =>
   apiPost(`/clients/${encodeURIComponent(id)}/reactivate`, ClientSchema, {});
 
+/** Irreversible: wipes a removed client's details, requests and chats (they asked for it). */
+export const eraseClient = (id: string): Promise<Client> =>
+  apiPost(`/clients/${encodeURIComponent(id)}/erase`, ClientSchema, { confirm: true });
+
 export const listProjectRequests = (status?: ProjectRequestStatus): Promise<OwnerRequest[]> =>
   apiGet(`/project-requests${toQuery({ status })}`, z.array(OwnerRequestSchema));
 

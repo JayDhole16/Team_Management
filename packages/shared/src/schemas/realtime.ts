@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ChatMessageEventSchema } from './chat';
+import { ChatDeletedEventSchema, ChatMessageEventSchema } from './chat';
 import { RequestChangedEventSchema, RequestNewEventSchema } from './clients';
 import { IdleReasonSchema } from './alerts';
 import { DeviceModeSchema, IdSchema, WorkTypeSchema } from './common';
@@ -122,6 +122,7 @@ export const OwnerSocketEvents = {
   'client:registered': ClientRegisteredEventSchema,
   // Phase 18: a new chat message (ids only). The owner hears of every chat (they can read all).
   'chat:message': ChatMessageEventSchema,
+  'chat:deleted': ChatDeletedEventSchema,
   'status:changed': StatusChangedEventSchema,
   'idle:alert': IdleAlertEventSchema,
   'security:alert': SecurityAlertEventSchema,
@@ -138,6 +139,7 @@ export const OwnerSocketEvents = {
 export const EmployeeSocketEvents = {
   // Phase 18: a new message in one of their chats (ids only).
   'chat:message': ChatMessageEventSchema,
+  'chat:deleted': ChatDeletedEventSchema,
   'task:assigned': TaskAssignedEventSchema,
   'session:changed': SessionChangedEventSchema,
   'team:access-changed': TeamAccessChangedEventSchema,
@@ -161,6 +163,7 @@ export const EmployeeSocketEvents = {
 /** Phase 19: what a client's page hears. */
 export const ClientSocketEvents = {
   'chat:message': ChatMessageEventSchema,
+  'chat:deleted': ChatDeletedEventSchema,
   'request:changed': RequestChangedEventSchema,
 } as const;
 

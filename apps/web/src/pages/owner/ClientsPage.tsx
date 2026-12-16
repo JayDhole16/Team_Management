@@ -1,4 +1,4 @@
-import type { CodeCreated, OwnerRequest, ProjectRequestStatus } from '@lk/shared';
+import type { Client, CodeCreated, OwnerRequest, ProjectRequestStatus } from '@lk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -9,6 +9,7 @@ import {
   acceptProjectRequest,
   deactivateClient,
   declineProjectRequest,
+  eraseClient,
   listClients,
   listProjectRequests,
   reactivateClient,
@@ -240,6 +241,7 @@ function ClientsTab() {
   const [code, setCode] = useState<CodeCreated | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [erasing, setErasing] = useState<Client | null>(null);
 
   async function run(key: string, action: () => Promise<unknown>) {
     setBusy(key);
@@ -273,13 +275,20 @@ function ClientsTab() {
                   {c.companyName && <p className="text-sm text-gray-700">{c.companyName}</p>}
                 </div>
                 <Badge tone={c.status === 'ACTIVE' ? 'green' : 'grey'}>
-                  {c.status === 'ACTIVE' ? 'Active' : 'Removed'}
+                  {c.erasedAt ? 'Erased' : c.status === 'ACTIVE' ? 'Active' : 'Removed'}
                 </Badge>
               </div>
-              <p className="text-sm break-all text-gray-700">
-                {c.email}
-                {c.phone ? ` · ${c.phone}` : ''}
-              </p>
+              {c.erasedAt ? (
+                <p className="text-sm text-gray-700">
+                  Data erased on {formatDay(c.erasedAt)}. Their details, requests and chat are gone;
+                  projects made from their requests stay.
+                </p>
+              ) : (
+                <p className="text-sm break-all text-gray-700">
+                  {c.email}
+                  {c.phone ? ` · ${c.phone}` : ''}
+                </p>
+              )}
               <p className="text-xs text-gray-600">
                 Joined {formatDay(c.joinedAt)} · {c.requests} request{c.requests === 1 ? '' : 's'}
                 {c.pendingRequests > 0 ? ` (${c.pendingRequests} waiting)` : ''}
@@ -325,19 +334,65 @@ function ClientsTab() {
                     Remove
                   </Button>
                 </div>
-              ) : (
-                <Button
-                  variant="secondary"
-                  loading={busy === `back:${c.id}`}
-                  onClick={() => void run(`back:${c.id}`, () => reactivateClient(c.id))}
-                >
-                  Bring back
-                </Button>
+              ) : c.erasedAt ? null : (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="secondary"
+                    loading={busy === `back:${c.id}`}
+                    onClick={() => void run(`back:${c.id}`, () => reactivateClient(c.id))}
+                  >
+                    Bring back
+                  </Button>
+                  <Button variant="danger" onClick={() => setErasing(c)}>
+                    Erase data
+                  </Button>
+                </div>
               )}
             </Card>
           </li>
         ))}
       </ul>
+      <Modal
+        open={erasing !== null}
+        title="Erase this client's data?"
+        onClose={() => setErasing(null)}
+      >
+        {erasing && (
+          <div className="space-y-3 text-sm text-gray-800">
+            <p>
+              Do this when <strong>{erasing.name}</strong> asks for their data to be erased. It
+              deletes for good:
+            </p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>their name, email, phone number, company and password</li>
+              <li>all their project requests</li>
+              <li>your chat with them and every message in it</li>
+            </ul>
+            <p>
+              Projects you made from their requests stay, without their details. This{' '}
+              <strong>cannot be undone</strong>: they can only come back with a new code.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={() => setErasing(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                loading={busy === `erase:${erasing.id}`}
+                onClick={() => {
+                  const id = erasing.id;
+                  void run(`erase:${id}`, async () => {
+                    await eraseClient(id);
+                    setErasing(null);
+                  });
+                }}
+              >
+                Erase for good
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
       <Modal open={code !== null} title="Password-reset code" onClose={() => setCode(null)}>
         {code && (
           <CodePanel

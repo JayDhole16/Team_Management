@@ -9,8 +9,10 @@ import {
   type OwnerRequestsQuery,
   type ProjectRequestBody,
 } from '@lk/shared';
+import { randomBytes } from 'node:crypto';
 import type { User } from '../generated/prisma/client';
 import { dbDateToString } from '../lib/clock';
+import { hashPassword } from '../lib/passwords';
 import { AppError, forbidden, notFound, rateLimited } from '../lib/errors';
 import type { ClientRow, ProjectRequestRow } from '../repositories/client.repository';
 import { signOutEverywhere } from './auth.service';
@@ -29,14 +31,23 @@ const tooManyPending = () =>
 const alreadyDecided = () =>
   new AppError(409, 'REQUEST_ALREADY_DECIDED', 'This request was already answered.');
 
+const clientErased = () =>
+  new AppError(
+    409,
+    'CLIENT_ERASED',
+    "This client's data was erased. The account cannot come back.",
+  );
+
 function toClient(row: ClientRow): Client {
   return {
     id: row.id,
     name: row.name,
     companyName: row.companyName,
-    email: row.email,
+    // An erased account's placeholder address is not shown.
+    email: row.erasedAt ? '' : row.email,
     phone: row.phone,
     status: row.status,
+    erasedAt: row.erasedAt?.toISOString() ?? null,
     joinedAt: dbDateToString(row.joiningDate),
     pendingRequests: row.projectRequests.filter((r) => r.status === 'PENDING').length,
     requests: row.projectRequests.length,
@@ -102,6 +113,65 @@ export async function deactivateClient(
   return toClient(after);
 }
 
+/**
+ * Owner (2026-12-16, the user's decision): erases a removed client's personal data on the
+ * client's request: name, email, phone, company and password are overwritten, and their project
+ * requests and one-to-one chats (with every message) are deleted. Projects made from accepted
+ * requests stay. Cannot be undone; an erased account cannot be brought back. Repeating it is a
+ * no-op. Only ids go to the audit row.
+ */
+export async function eraseClient(
+  ctx: ServiceContext,
+  ownerId: string,
+  id: string,
+): Promise<Client> {
+  const now = ctx.clock();
+  // An unusable password (nobody knows it), hashed before the transaction (it is slow).
+  const passwordHash = await hashPassword(randomBytes(32).toString('base64url'));
+  const erased = await ctx.data.transaction(async (repos) => {
+    await repos.users.lockRow(id);
+    const before = await repos.clients.findClient(id);
+    if (!before) throw notFound('Client');
+    if (before.erasedAt) return null;
+    if (before.status !== 'DEACTIVATED') {
+      throw new AppError(
+        409,
+        'CLIENT_NOT_REMOVED',
+        'Remove the client first: their data can be erased only after the account is closed.',
+      );
+    }
+    const chatIds = await repos.chats.directChatIdsOf(id);
+    let messagesDeleted = 0;
+    for (const chatId of chatIds) messagesDeleted += await repos.chats.deleteChat(chatId);
+    const { requestsDeleted } = await repos.clients.erasePersonalData(id, {
+      passwordHash,
+      at: now,
+    });
+    // Nothing stays signed in or subscribed (Remove did this already; repeated to be sure).
+    await signOutEverywhere(repos, id, now);
+    await repos.accessCodes.revokeOpenForUser(id);
+    await repos.pushSubscriptions.deleteAllForUser(id);
+    await repos.audit.record({
+      actorUserId: ownerId,
+      action: 'client.erased',
+      entity: 'user',
+      entityId: id,
+      meta: { requestsDeleted, chatsDeleted: chatIds.length, messagesDeleted },
+      at: now,
+    });
+    return { chatIds };
+  });
+  if (erased) {
+    for (const chatId of erased.chatIds) {
+      ctx.bus.emit('chat:deleted', { chatId, memberIds: [id], at: now.toISOString() });
+    }
+    ctx.bus.emit('user:signed-out', { userId: id });
+  }
+  const after = await ctx.data.repos.clients.findClient(id);
+  if (!after) throw notFound('Client');
+  return toClient(after);
+}
+
 /** Owner: the client can log in again. */
 export async function reactivateClient(
   ctx: ServiceContext,
@@ -114,6 +184,7 @@ export async function reactivateClient(
     const before = await repos.clients.findClient(id);
     if (!before) throw notFound('Client');
     if (before.status === 'ACTIVE') return;
+    if (before.erasedAt) throw clientErased();
     await repos.users.update(id, { status: 'ACTIVE', deactivatedAt: null });
     await repos.audit.record({
       actorUserId: ownerId,

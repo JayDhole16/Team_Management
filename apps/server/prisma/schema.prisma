@@ -258,6 +258,8 @@ model User {
   tokenVersion          Int            @default(0) @map("token_version")
   /// Phase 19, clients only (optional): the client's company.
   companyName           String?        @map("company_name")
+  /// Set when the owner erased a removed client's personal data on request (2026-12-16).
+  erasedAt              DateTime?      @map("erased_at")
 
   jobRole            JobRole?              @relation(fields: [jobRoleId], references: [id])
   devices            Device[]

@@ -116,6 +116,26 @@ export function createChatRepository(db: Db) {
     createMessage: (data: { chatId: string; senderId: string; body: string; createdAt: Date }) =>
       db.chatMessage.create({ data, select: { id: true, createdAt: true } }),
 
+    /**
+     * 2026-12-16: deletes a chat with all its messages and read marks (no cascade in the schema,
+     * so in this order). Returns how many messages went. Use inside a transaction.
+     */
+    deleteChat: async (chatId: string): Promise<number> => {
+      const { count } = await db.chatMessage.deleteMany({ where: { chatId } });
+      await db.chatRead.deleteMany({ where: { chatId } });
+      await db.chat.deleteMany({ where: { id: chatId } });
+      return count;
+    },
+
+    /** The one-to-one chats a user is in (erasing a client deletes them). */
+    directChatIdsOf: async (userId: string): Promise<string[]> =>
+      (
+        await db.chat.findMany({
+          where: { kind: 'DIRECT', OR: [{ userAId: userId }, { userBId: userId }] },
+          select: { id: true },
+        })
+      ).map((c) => c.id),
+
     touch: (chatId: string, at: Date) =>
       db.chat.update({ where: { id: chatId }, data: { lastMessageAt: at } }),
 
