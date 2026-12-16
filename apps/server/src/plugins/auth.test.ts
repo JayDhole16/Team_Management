@@ -85,6 +85,14 @@ describe('RBAC on every route', () => {
         'PATCH /api/v1/alerts/:id/ack',
         'POST /api/v1/alerts/ack-all',
         'GET /api/v1/chats/all',
+        'POST /api/v1/codes/client-invite',
+        'GET /api/v1/clients',
+        'POST /api/v1/clients/:id/deactivate',
+        'POST /api/v1/clients/:id/reactivate',
+        'GET /api/v1/project-requests',
+        'GET /api/v1/project-requests/pending-count',
+        'POST /api/v1/project-requests/:id/accept',
+        'POST /api/v1/project-requests/:id/decline',
         'GET /api/v1/restriction',
         'PATCH /api/v1/restriction',
         'POST /api/v1/allowlist',
@@ -120,6 +128,37 @@ describe('RBAC on every route', () => {
     }
   });
 
+  it('clients (Phase 19) get only their own routes, chat, push and their profile', () => {
+    const clientRoutes = h.app.routeAuthTable
+      .filter((r) => r.auth !== 'public' && r.auth.includes('CLIENT') && r.method !== 'HEAD')
+      .map((r) => `${r.method} ${r.url}`)
+      .sort();
+    expect(clientRoutes).toEqual(
+      [
+        'GET /api/v1/auth/me',
+        'GET /api/v1/chats',
+        'GET /api/v1/chats/:id/messages',
+        'GET /api/v1/chats/contacts',
+        'GET /api/v1/chats/unread-count',
+        'GET /api/v1/client/requests',
+        'POST /api/v1/client/requests',
+        'POST /api/v1/chats/:id/messages',
+        'POST /api/v1/chats/:id/read',
+        'POST /api/v1/chats/direct',
+        'POST /api/v1/chats/project',
+        'GET /api/v1/push/config',
+        'POST /api/v1/push/subscribe',
+        'DELETE /api/v1/push/subscribe',
+      ].sort(),
+    );
+    // No client route takes the agent's device token.
+    expect(
+      h.app.routeAuthTable.filter(
+        (r) => r.auth !== 'public' && r.auth.includes('CLIENT') && r.device,
+      ),
+    ).toEqual([]);
+  });
+
   it('team routes (Phase 13) are for sub-admins only; push is for everyone signed in (Phase 18)', () => {
     const team = h.app.routeAuthTable
       .filter((r) => r.auth !== 'public' && r.auth.includes('MANAGER'))
@@ -148,9 +187,9 @@ describe('RBAC on every route', () => {
         .filter((r) => !r.startsWith('HEAD'))
         .sort(),
     ).toEqual([
-      'DELETE /api/v1/push/subscribe OWNER+EMPLOYEE',
-      'GET /api/v1/push/config OWNER+EMPLOYEE',
-      'POST /api/v1/push/subscribe OWNER+EMPLOYEE',
+      'DELETE /api/v1/push/subscribe OWNER+EMPLOYEE+CLIENT',
+      'GET /api/v1/push/config OWNER+EMPLOYEE+CLIENT',
+      'POST /api/v1/push/subscribe OWNER+EMPLOYEE+CLIENT',
     ]);
     // No route lets every employee in through MANAGER by mistake.
     expect(

@@ -7,11 +7,13 @@ import { remainingSec } from '../lib/timer';
 import { Button, ErrorBox, Notice } from './ui';
 
 const PURPOSE_TEXT: Record<CodeCreated['purpose'], string> = {
-  INVITE: 'Give this code to the new employee. They enter it under "Register as employee".',
+  INVITE: 'Give this code to the new employee. They enter it under "Register with a code".',
   PASSWORD_RESET:
     'Give this code to the employee. They enter it under "Forgot password" with a new password.',
   FACE_RESCAN:
     'Give this code to the employee. They enter it on their Profile page (Face re-scan) and scan their face again.',
+  CLIENT_INVITE:
+    'Give this code to the client. They open this website, press "Register with a code" and enter it.',
 };
 
 /**

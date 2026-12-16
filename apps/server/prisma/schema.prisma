@@ -14,6 +14,9 @@ datasource db {
 enum UserRole {
   OWNER
   EMPLOYEE
+  /// Phase 19: a client of Leaders Key. Chats only with the owner and sends project requests;
+  /// never tracked, no job role, device, face data or desktop agent.
+  CLIENT
 }
 
 enum UserStatus {
@@ -70,6 +73,14 @@ enum CodePurpose {
   INVITE
   PASSWORD_RESET
   FACE_RESCAN
+  /// Phase 19: registers a client (same rules as INVITE: hashed, single use, 10 minutes).
+  CLIENT_INVITE
+}
+
+enum ProjectRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
 }
 
 enum SessionEndReason {
@@ -245,6 +256,8 @@ model User {
   /// with; "sign out everywhere" (password reset, token reuse, deactivation) adds 1, so every
   /// older token stops working at once, including ones issued while the reset was running.
   tokenVersion          Int            @default(0) @map("token_version")
+  /// Phase 19, clients only (optional): the client's company.
+  companyName           String?        @map("company_name")
 
   jobRole            JobRole?              @relation(fields: [jobRoleId], references: [id])
   devices            Device[]
@@ -295,6 +308,9 @@ model User {
   directChatsB       Chat[]                @relation("ChatUserB")
   chatMessages       ChatMessage[]
   chatReads          ChatRead[]
+  /// Phase 19.
+  projectRequests    ProjectRequest[]      @relation("ProjectRequestClient")
+  requestsDecided    ProjectRequest[]      @relation("ProjectRequestDecidedBy")
 
   @@index([role, status])
   @@map("users")
@@ -590,6 +606,8 @@ model Project {
   tasks     Task[]
   /// Phase 18: the project's group chat (made when it is first opened).
   chat      Chat?
+  /// Phase 19: the client request this project was made from.
+  request   ProjectRequest?
 
   @@index([createdAt])
   @@index([managerId])
@@ -1121,4 +1139,28 @@ model ChatRead {
 
   @@id([chatId, userId])
   @@map("chat_reads")
+}
+
+/// Phase 19: a client asks the owner for a project. The owner accepts (a project is made from it)
+/// or declines (with an optional reason the client sees). The client sees only the status and,
+/// once accepted, the project's progress as a percentage: never task titles or employee names.
+model ProjectRequest {
+  id            String               @id @default(uuid()) @db.Uuid
+  clientId      String               @map("client_id") @db.Uuid
+  title         String
+  description   String
+  status        ProjectRequestStatus @default(PENDING)
+  declineReason String?              @map("decline_reason")
+  decidedAt     DateTime?            @map("decided_at")
+  decidedById   String?              @map("decided_by") @db.Uuid
+  projectId     String?              @unique @map("project_id") @db.Uuid
+  createdAt     DateTime             @map("created_at")
+
+  client    User     @relation("ProjectRequestClient", fields: [clientId], references: [id])
+  decidedBy User?    @relation("ProjectRequestDecidedBy", fields: [decidedById], references: [id])
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@index([clientId, createdAt])
+  @@index([status, createdAt])
+  @@map("project_requests")
 }

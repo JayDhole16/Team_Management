@@ -19,6 +19,10 @@ import { TeamLivePage } from '../pages/employee/team/TeamLivePage';
 import { TeamMemberPage } from '../pages/employee/team/TeamMemberPage';
 import { UpdatesPage as MyUpdatesPage } from '../pages/employee/UpdatesPage';
 import { ChatsPage } from '../pages/ChatsPage';
+import { ClientLayout } from '../layouts/ClientLayout';
+import { ClientProjectsPage } from '../pages/client/ClientProjectsPage';
+import { NewRequestPage } from '../pages/client/NewRequestPage';
+import { ClientsPage } from '../pages/owner/ClientsPage';
 import { CompletionPage } from '../pages/CompletionPage';
 import { HealthPage } from '../pages/HealthPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
@@ -91,6 +95,7 @@ export const router = createBrowserRouter([
           { path: 'completion', element: <CompletionPage /> },
           { path: 'updates', element: <UpdatesPage /> },
           // Phase 18.
+          { path: 'clients', element: <ClientsPage /> },
           { path: 'chats', element: <ChatsPage base="/owner" /> },
           { path: 'chats/:id', element: <ChatsPage base="/owner" /> },
           { path: 'more', element: <MorePage /> },
@@ -135,6 +140,22 @@ export const router = createBrowserRouter([
               { path: 'field-visits', element: <FieldVisitsPage team /> },
             ],
           },
+        ],
+      },
+    ],
+  },
+  {
+    // Phase 19: client pages (role CLIENT only; employees and the owner are sent home).
+    element: <RequireAccess role="CLIENT" />,
+    children: [
+      {
+        path: '/client',
+        element: <ClientLayout />,
+        children: [
+          { index: true, element: <ClientProjectsPage /> },
+          { path: 'new', element: <NewRequestPage /> },
+          { path: 'chats', element: <ChatsPage base="/client" /> },
+          { path: 'chats/:id', element: <ChatsPage base="/client" /> },
         ],
       },
     ],

@@ -32,7 +32,7 @@ import {
 } from '../components/ui';
 import { chatTime, chatTitle, filterContacts, unreadText } from '../lib/chat';
 
-type Base = '/owner' | '/me';
+type Base = '/owner' | '/me' | '/client';
 
 const UNREAD_KEY = [...CHATS_KEY, 'unread'] as const;
 
@@ -389,8 +389,10 @@ function NewChatModal({ open, onClose, base }: { open: boolean; onClose: () => v
         </div>
         <p className="text-xs text-gray-600">
           {base === '/owner'
-            ? 'You can message every employee, and every project group.'
-            : 'You can message people in your department, people who work on a project with you, your sub-admin and the owner.'}
+            ? 'You can message every employee and client, and every project group.'
+            : base === '/client'
+              ? 'You can message the owner of Leaders Key.'
+              : 'You can message people in your department, people who work on a project with you, your sub-admin and the owner.'}
         </p>
       </div>
     </Modal>

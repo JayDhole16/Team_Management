@@ -22,7 +22,13 @@ export function formatCode(code: string): string {
   return `${code.slice(0, 4)}-${code.slice(4)}`;
 }
 
-export const CodePurposeSchema = z.enum(['INVITE', 'PASSWORD_RESET', 'FACE_RESCAN']);
+export const CodePurposeSchema = z.enum([
+  'INVITE',
+  'PASSWORD_RESET',
+  'FACE_RESCAN',
+  /** Phase 19: registers a client. */
+  'CLIENT_INVITE',
+]);
 export type CodePurpose = z.infer<typeof CodePurposeSchema>;
 
 export const CodeStatusSchema = z.enum(['ACTIVE', 'CLAIMED', 'USED', 'EXPIRED', 'REVOKED']);

@@ -28,6 +28,11 @@ export const WORKING_ON_PER_USER = 120;
 export const TRACK_CALLS_PER_USER = 90;
 /** Phase 18: chat messages a person may send per 15 minutes. */
 export const CHAT_MESSAGES_PER_USER = 150;
+/** Phase 19: project requests a client may send in the window. */
+export const PROJECT_REQUESTS_PER_CLIENT = 20;
+/** Phase 19 review: refused client registration attempts (email taken, weak password) per claim
+ *  token, so a client code cannot be used to test which emails have accounts. */
+export const CLIENT_REGISTRATION_FAILURES_PER_TOKEN = 10;
 
 export interface Limiters {
   /** Failed logins per IP. */
@@ -53,6 +58,8 @@ export interface Limiters {
   track: FailureLimiter;
   /** Phase 18: chat messages sent, per person. */
   chat: FailureLimiter;
+  projectRequests: FailureLimiter;
+  clientRegistration: FailureLimiter;
 }
 
 export function createLimiters(env: Pick<Env, 'CLAIM_GLOBAL_FAILURE_CAP'>, now: Clock): Limiters {
@@ -70,6 +77,8 @@ export function createLimiters(env: Pick<Env, 'CLAIM_GLOBAL_FAILURE_CAP'>, now: 
     workingOn: perKey(WORKING_ON_PER_USER),
     track: perKey(TRACK_CALLS_PER_USER),
     chat: perKey(CHAT_MESSAGES_PER_USER),
+    projectRequests: perKey(PROJECT_REQUESTS_PER_CLIENT),
+    clientRegistration: perKey(CLIENT_REGISTRATION_FAILURES_PER_TOKEN),
   };
 }
 

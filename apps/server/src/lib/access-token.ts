@@ -51,7 +51,9 @@ export async function verifyAccessToken(
       currentDate: now,
     });
     if (typeof payload.sub !== 'string') return null;
-    if (payload.role !== 'OWNER' && payload.role !== 'EMPLOYEE') return null;
+    if (payload.role !== 'OWNER' && payload.role !== 'EMPLOYEE' && payload.role !== 'CLIENT') {
+      return null;
+    }
     if (typeof payload.exp !== 'number') return null;
     const tv = payload.tv;
     if (typeof tv !== 'number' || !Number.isInteger(tv) || tv < 0) return null;

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { employeeEffects, ownerEffects, reconnectKeys, TEAM_ALERTS_PATH } from './effects';
+import {
+  clientEffects,
+  employeeEffects,
+  ownerEffects,
+  reconnectKeys,
+  TEAM_ALERTS_PATH,
+} from './effects';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const AT = '2026-10-20T10:00:00.000Z';
@@ -328,5 +334,35 @@ describe('chat (Phase 18)', () => {
   it('a reconnect refetches chats', () => {
     expect(reconnectKeys('OWNER')).toContain('chats');
     expect(reconnectKeys('EMPLOYEE')).toContain('chats');
+  });
+});
+
+describe('clients (Phase 19)', () => {
+  it('the owner gets a toast for a new request and a new client, without a beep', () => {
+    const fx = ownerEffects({ event: 'request:new', payload: { requestId: ID, at: AT } });
+    expect(fx).toMatchObject({
+      invalidate: ['project-requests', 'clients'],
+      beep: false,
+      toast: { title: 'New project request', link: { to: '/owner/clients' } },
+    });
+    const reg = ownerEffects({
+      event: 'client:registered',
+      payload: { userId: ID, name: 'Anita Rao', companyName: 'Acme', at: AT },
+    });
+    expect(reg.toast?.body).toBe('Anita Rao · Acme');
+  });
+
+  it("a client's page refreshes chats and their requests", () => {
+    expect(
+      clientEffects({ event: 'chat:message', payload: { chatId: ID, senderId: ID, at: AT } }),
+    ).toEqual({ invalidate: ['chats'], toast: null, beep: false });
+    const fx = clientEffects({
+      event: 'request:changed',
+      payload: { requestId: ID, status: 'ACCEPTED', at: AT },
+    });
+    expect(fx.invalidate).toEqual(['client-requests']);
+    expect(fx.toast?.title).toBe('Request accepted');
+    expect(reconnectKeys('CLIENT')).toEqual(['chats', 'client-requests']);
+    expect(reconnectKeys('OWNER')).toEqual(expect.arrayContaining(['clients', 'project-requests']));
   });
 });

@@ -1,10 +1,16 @@
-import { ClaimBodySchema, RegisterCompleteBodySchema } from '@lk/shared';
+import { ClaimBodySchema, ClientRegisterBodySchema, RegisterCompleteBodySchema } from '@lk/shared';
 import type { FastifyInstance } from 'fastify';
 import { clientIp } from '../lib/client-ip';
 import { AppError } from '../lib/errors';
 import { assertCodeAttemptAllowed, failCodeAttempt } from '../services/code-attempts';
 import type { ServiceContext } from '../services/context';
-import { claim, complete, getConsent } from '../services/registration.service';
+import {
+  claim,
+  complete,
+  completeClient,
+  getClientTerms,
+  getConsent,
+} from '../services/registration.service';
 
 export function registerRegisterRoutes(app: FastifyInstance, ctx: ServiceContext) {
   const pub = { config: { auth: 'public' as const } };
@@ -40,5 +46,15 @@ export function registerRegisterRoutes(app: FastifyInstance, ctx: ServiceContext
     return reply
       .code(201)
       .send({ data: await complete(ctx, body, clientIp(request, ctx.env.CLIENT_IP_HEADER)) });
+  });
+
+  // Phase 19: a client finishes registration with the token from a claimed client code.
+  app.get('/api/v1/register/client-terms', pub, async () => {
+    return { data: getClientTerms() };
+  });
+
+  app.post('/api/v1/register/client', pub, async (request, reply) => {
+    const body = ClientRegisterBodySchema.parse(request.body);
+    return reply.code(201).send({ data: await completeClient(ctx, body) });
   });
 }

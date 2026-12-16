@@ -1,6 +1,6 @@
 import {
   INVALID_CODE_MESSAGE,
-  type ClaimResponse,
+  type EmployeeClaim,
   type DeviceMode,
   type FaceTemplate,
   type RegisterCompleteBody,
@@ -56,7 +56,7 @@ export interface ScannedFace {
 /** Kept in React state only: the password, token and face never go to browser storage. */
 export interface WizardState {
   step: Step;
-  claim: ClaimResponse | null;
+  claim: EmployeeClaim | null;
   details: Details;
   consentVersion: string | null;
   face: ScannedFace | null;
@@ -77,7 +77,7 @@ export const initialWizard: WizardState = {
 };
 
 export type WizardAction =
-  | { type: 'claimed'; claim: ClaimResponse }
+  | { type: 'claimed'; claim: EmployeeClaim }
   | { type: 'details'; details: Details }
   | { type: 'consent'; version: string }
   | { type: 'face_scanned'; face: ScannedFace }

@@ -49,6 +49,22 @@ describe('mayDirect (Phase 18, decided 2026-12-16)', () => {
     expect(mayDirect(owner, gone, true)).toBe(false);
   });
 
+  it('a client chats only with the owner (Phase 19)', () => {
+    const client = person('client', { role: 'CLIENT', departmentId: null });
+    expect(mayDirect(client, owner, false)).toBe(true);
+    expect(mayDirect(owner, client, false)).toBe(true);
+    expect(mayDirect(client, rahul, true)).toBe(false);
+    expect(mayDirect(rahul, client, true)).toBe(false);
+    const boss = person('boss', { managedDepartmentIds: [DEV] });
+    expect(mayDirect(boss, client, false)).toBe(false);
+    expect(mayDirect(client, person('client2', { role: 'CLIENT', departmentId: null }), true)).toBe(
+      false,
+    );
+    expect(directReadOnlyReason(owner, { ...client, status: 'DEACTIVATED' }, false)).toBe(
+      'This client account is closed.',
+    );
+  });
+
   it('read-only reasons', () => {
     expect(directReadOnlyReason(rahul, priya, false)).toBeNull();
     expect(directReadOnlyReason(rahul, neha, false)).toContain('no longer message');

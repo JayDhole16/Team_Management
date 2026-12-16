@@ -4,6 +4,7 @@ import {
   type CodeCreated,
   type CodeListItem,
   FULL_TIME,
+  type ClientInviteBody,
   type InviteBody,
   type WorkSchedule,
   type WorkType,
@@ -136,7 +137,23 @@ export async function issueInvite(
   });
 }
 
-/** PASSWORD_RESET or FACE_RESCAN code for one existing, active employee. */
+/** Phase 19: a code that registers a client (none of an employee invite's terms). */
+export async function issueClientInvite(
+  ctx: ServiceContext,
+  ownerId: string,
+  body: ClientInviteBody,
+): Promise<CodeCreated> {
+  return createCode(ctx, {
+    purpose: 'CLIENT_INVITE',
+    createdById: ownerId,
+    ...(body.note ? { note: body.note } : {}),
+  });
+}
+
+/**
+ * PASSWORD_RESET or FACE_RESCAN code for one existing, active employee. Phase 19: a client may
+ * get a PASSWORD_RESET code (never FACE_RESCAN: clients have no face data).
+ */
 export async function issueForEmployee(
   ctx: ServiceContext,
   ownerId: string,
@@ -144,7 +161,9 @@ export async function issueForEmployee(
   purpose: 'PASSWORD_RESET' | 'FACE_RESCAN',
 ): Promise<CodeCreated> {
   const user = await ctx.data.repos.users.findById(userId);
-  if (!user || user.role !== 'EMPLOYEE') throw notFound('Employee');
+  const allowed =
+    user?.role === 'EMPLOYEE' || (user?.role === 'CLIENT' && purpose === 'PASSWORD_RESET');
+  if (!user || !allowed) throw notFound('Employee');
   if (user.status !== 'ACTIVE') {
     throw new AppError(409, 'EMPLOYEE_DEACTIVATED', 'Reactivate the employee first.');
   }

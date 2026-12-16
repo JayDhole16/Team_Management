@@ -4,6 +4,7 @@ export * from './schemas/alerts';
 export * from './schemas/api';
 export * from './schemas/auth';
 export * from './schemas/chat';
+export * from './schemas/clients';
 export * from './schemas/codes';
 export * from './schemas/common';
 export * from './schemas/completion';

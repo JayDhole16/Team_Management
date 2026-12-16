@@ -5,6 +5,7 @@ import {
   workdayAlertTitle,
   workdayNoticeText,
   type WorkdayNoticeKind,
+  type ClientSocketEventMap,
   type EmployeeSocketEventMap,
   type OwnerSocketEventMap,
 } from '@lk/shared';
@@ -56,6 +57,10 @@ const NOTICE_STICKY: Record<WorkdayNoticeKind, boolean> = {
 type OwnerEvent = {
   [K in keyof OwnerSocketEventMap]: { event: K; payload: OwnerSocketEventMap[K] };
 }[keyof OwnerSocketEventMap];
+
+type ClientEvent = {
+  [K in keyof ClientSocketEventMap]: { event: K; payload: ClientSocketEventMap[K] };
+}[keyof ClientSocketEventMap];
 
 type EmployeeEvent = {
   [K in keyof EmployeeSocketEventMap]: { event: K; payload: EmployeeSocketEventMap[K] };
@@ -121,6 +126,33 @@ export function ownerEffects(e: OwnerEvent): RealtimeEffects {
       };
     case 'update:new':
       return none('updates', 'updates-unread');
+    // Phase 19: a client's project request (ids only) and a new client account.
+    case 'request:new':
+      return {
+        invalidate: ['project-requests', 'clients'],
+        toast: {
+          title: 'New project request',
+          body: 'A client sent a project request.',
+          tone: 'info',
+          link: { to: '/owner/clients', label: 'See requests' },
+          sticky: false,
+        },
+        beep: false,
+      };
+    case 'client:registered':
+      return {
+        invalidate: ['clients'],
+        toast: {
+          title: 'New client registered',
+          body: e.payload.companyName
+            ? `${e.payload.name} · ${e.payload.companyName}`
+            : e.payload.name,
+          tone: 'info',
+          link: { to: '/owner/clients?tab=clients', label: 'See clients' },
+          sticky: false,
+        },
+        beep: false,
+      };
     // Phase 18: ids only; the chat pages and the unread badge refetch (no toast: the badge says it).
     case 'chat:message':
       return none('chats');
@@ -146,9 +178,35 @@ export const TEAM_MEMBERS_KEY = ['team-members'] as const;
 export const TEAM_ALERTS_PATH = '/me/team/alerts';
 
 /** After a reconnect: events may have been missed while the socket was down. */
-export function reconnectKeys(role: 'OWNER' | 'EMPLOYEE'): string[] {
+/** Phase 19: a client hears of chat messages and of the owner's answer to a request. */
+export function clientEffects(e: ClientEvent): RealtimeEffects {
+  switch (e.event) {
+    case 'chat:message':
+      return none('chats');
+    case 'request:changed':
+      return {
+        invalidate: ['client-requests'],
+        toast: {
+          title: e.payload.status === 'ACCEPTED' ? 'Request accepted' : 'Request declined',
+          body:
+            e.payload.status === 'ACCEPTED'
+              ? 'Leaders Key accepted your project request.'
+              : 'Leaders Key answered your project request.',
+          tone: 'info',
+          link: { to: '/client', label: 'See requests' },
+          sticky: false,
+        },
+        beep: false,
+      };
+  }
+}
+
+export function reconnectKeys(role: 'OWNER' | 'EMPLOYEE' | 'CLIENT'): string[] {
+  if (role === 'CLIENT') return ['chats', 'client-requests'];
   return role === 'OWNER'
     ? [
+        'clients',
+        'project-requests',
         'live',
         'alerts',
         'alerts-open',

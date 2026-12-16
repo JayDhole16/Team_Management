@@ -144,8 +144,11 @@ Tags: [DECISION] ask the client · [SETUP] install or configure · [TEST] check 
 - [DECISION] Tell employees: they can message people of their own department and of their projects, the owner and their sub-admin; the owner can read every chat; there is no file sharing and no editing or deleting of messages.
 - [TEST] On two phones: Rahul (Development) messages Priya (Development); Neha (Graphics) cannot message Rahul until they share a project; the owner sees both in All chats but cannot write in them; a push says "From Rahul Sharma" without the text.
 
-## Phase 19 Clients (not started)
-- [DECISION] Confirm the plan before it starts: clients see no employee names, a client can never become an employee, only the owner handles client requests.
+## Phase 19 Clients (client request 2026-12-15)
+- [LEGAL] The client approves the client terms (`client-2026-12-v1`, shown on the client registration form): the request and chat text is stored, only the owner of Leaders Key reads and answers it, it is never used by the AI, clients are never tracked, and how to close the account. Changing the text needs a new version.
+- [SETUP] On the server PC: run `deploy\update.ps1` (or `update.sh`); it applies the `clients` migration. No agent rebuild is needed.
+- [DECISION] Confirm my calls (docs/PROGRESS.md, Phase 19 decisions): no face scan for clients; Accept makes a project with no tasks from a name and summary the owner writes (the team never sees the client's text); a closed client account is kept, not erased; the client's progress is completed tasks / all tasks; at most 10 waiting requests per client; a declined request's reason is optional and the client sees it.
+- [TEST] On a phone: More > Clients > Add new client, register with the code in another browser, send a request, Accept it on the phone, add two tasks to the new project, complete one: the client sees "In progress" and 50%. The client's Chat lists only the owner; their address bar on /owner or /me pages lands back on My projects.
 
 ## After delivery (tell the client)
 - Keep the GPU PC updated and on UPS power; check backups monthly.

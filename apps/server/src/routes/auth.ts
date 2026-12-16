@@ -61,9 +61,13 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServiceContext) {
     return reply.send({ data: { ok: true } });
   });
 
-  app.get('/api/v1/auth/me', { config: { auth: ['OWNER', 'EMPLOYEE'] } }, async (request) => {
-    return { data: toMe(currentUser(request)) };
-  });
+  app.get(
+    '/api/v1/auth/me',
+    { config: { auth: ['OWNER', 'EMPLOYEE', 'CLIENT'] } },
+    async (request) => {
+      return { data: toMe(currentUser(request)) };
+    },
+  );
 
   app.post('/api/v1/auth/password-reset/complete', pub, async (request) => {
     const body = PasswordResetCompleteBodySchema.parse(request.body);

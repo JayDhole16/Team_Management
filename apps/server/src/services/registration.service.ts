@@ -1,6 +1,11 @@
 import {
+  CLIENT_TERMS_TEXT,
+  CLIENT_TERMS_VERSION,
   FULL_TIME,
   checkPassword,
+  type ClientRegisterBody,
+  type ClientRegisterResponse,
+  type ClientTerms,
   CONSENT_TEXT,
   CONSENT_VERSION,
   PASSWORD_PROBLEM_MESSAGES,
@@ -13,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 import type { AccessCode } from '../generated/prisma/client';
 import { addMinutes, dateOnlyToDb, istDateString } from '../lib/clock';
 import { keyedHash, randomToken } from '../lib/crypto';
-import { AppError, badRequest, invalidCode } from '../lib/errors';
+import { AppError, badRequest, invalidCode, rateLimited } from '../lib/errors';
 import { hashPassword } from '../lib/passwords';
 import { isUniqueViolation } from '../repositories';
 import { hashCode } from './access-code.service';
@@ -64,7 +69,7 @@ export async function claim(
   if (won !== 1) return failCodeAttempt(ctx, FLOW, input.ip);
 
   const code = await ctx.data.repos.accessCodes.findByClaimTokenHash(claimTokenHash);
-  if (!code?.deviceMode) throw new Error('Claimed invite has no device mode');
+  if (!code) throw new Error('Claimed invite not found');
   await ctx.data.repos.audit.record({
     action: 'access_code.claimed',
     entity: 'access_code',
@@ -72,8 +77,14 @@ export async function claim(
     meta: { ip: input.ip },
     at: now,
   });
+  // Phase 19: a client code leads to the client wizard (no job role, device or face scan).
+  if (code.purpose === 'CLIENT_INVITE') {
+    return { kind: 'CLIENT', registrationToken, expiresAt: claimExpiresAt.toISOString() };
+  }
+  if (!code.deviceMode) throw new Error('Claimed invite has no device mode');
 
   return {
+    kind: 'EMPLOYEE',
     registrationToken,
     expiresAt: claimExpiresAt.toISOString(),
     deviceMode: code.deviceMode,
@@ -297,4 +308,104 @@ function replayResult(code: AccessCode): RegisterCompleteResponse | null {
     };
   }
   return null;
+}
+
+export function getClientTerms(): ClientTerms {
+  return { version: CLIENT_TERMS_VERSION, text: CLIENT_TERMS_TEXT };
+}
+
+/**
+ * Phase 19: registers a client with a claimed CLIENT_INVITE code, in ONE transaction (code USED,
+ * user, terms acceptance, audit). The same generic error as the employee flow for any code
+ * problem; a retry after success returns the same user.
+ */
+export async function completeClient(
+  ctx: ServiceContext,
+  body: ClientRegisterBody,
+): Promise<ClientRegisterResponse> {
+  const now = ctx.clock();
+  const tokenHash = keyedHash(ctx.env.CODE_HASH_SECRET, body.token);
+  const code = await ctx.data.repos.accessCodes.findByClaimTokenHash(tokenHash);
+  if (!code || code.purpose !== 'CLIENT_INVITE') throw invalidCode();
+  if (code.status === 'USED' && code.registeredUserId) return { userId: code.registeredUserId };
+  if (code.status !== 'CLAIMED' || !code.claimExpiresAt || code.claimExpiresAt <= now) {
+    throw invalidCode();
+  }
+  if (body.termsVersion !== CLIENT_TERMS_VERSION) {
+    throw badRequest(
+      'The terms have changed. Please read them again and accept.',
+      'TERMS_OUTDATED',
+    );
+  }
+  // A client is an outsider: refused attempts per token are limited, so one code cannot be used
+  // to test which emails have accounts.
+  const limiter = ctx.limiters.clientRegistration;
+  if (limiter.isBlocked(tokenHash)) throw rateLimited();
+  const problem = checkPassword(body.password, body.email);
+  if (problem) {
+    limiter.recordFailure(tokenHash);
+    throw badRequest(PASSWORD_PROBLEM_MESSAGES[problem], 'WEAK_PASSWORD');
+  }
+  if (await ctx.data.repos.users.findByEmail(body.email)) {
+    limiter.recordFailure(tokenHash);
+    throw emailTaken();
+  }
+  const passwordHash = await hashPassword(body.password);
+
+  const result = await ctx.data
+    .transaction(async (repos) => {
+      if ((await repos.accessCodes.useClaimed({ id: code.id, now })) !== 1) {
+        const current = await repos.accessCodes.findById(code.id);
+        if (current?.status === 'USED' && current.registeredUserId) {
+          return { userId: current.registeredUserId, created: false };
+        }
+        throw invalidCode();
+      }
+      const user = await repos.users.create({
+        email: body.email,
+        name: body.name,
+        companyName: body.companyName ?? null,
+        phone: body.phone ?? null,
+        joiningDate: dateOnlyToDb(istDateString(now)),
+        passwordHash,
+        role: 'CLIENT',
+        status: 'ACTIVE',
+        createdAt: now,
+      });
+      await repos.consent.create({
+        userId: user.id,
+        consentVersion: body.termsVersion,
+        acceptedAt: now,
+      });
+      await repos.accessCodes.setRegisteredUser(code.id, user.id);
+      await repos.audit.record({
+        actorUserId: user.id,
+        action: 'access_code.used',
+        entity: 'access_code',
+        entityId: code.id,
+        at: now,
+      });
+      await repos.audit.record({
+        actorUserId: user.id,
+        action: 'client.registered',
+        entity: 'user',
+        entityId: user.id,
+        meta: { termsVersion: body.termsVersion, hasCompany: body.companyName !== undefined },
+        at: now,
+      });
+      return { userId: user.id, created: true };
+    })
+    .catch((err: unknown) => {
+      if (isUniqueViolation(err)) throw emailTaken();
+      throw err;
+    });
+  if (result.created) {
+    ctx.bus.emit('client:registered', {
+      userId: result.userId,
+      name: body.name,
+      companyName: body.companyName ?? null,
+      at: now.toISOString(),
+    });
+  }
+  return { userId: result.userId };
 }

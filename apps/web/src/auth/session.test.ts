@@ -233,6 +233,7 @@ describe('decideAccess', () => {
 
   it('homeFor', () => {
     expect(homeFor('OWNER')).toBe('/owner');
+    expect(homeFor('CLIENT')).toBe('/client');
     expect(homeFor('EMPLOYEE')).toBe('/me');
   });
 });

@@ -3,6 +3,7 @@ import type { AuthSnapshot } from './session';
 
 /** Where each role lands after login. */
 export function homeFor(role: UserRole): string {
+  if (role === 'CLIENT') return '/client';
   return role === 'OWNER' ? '/owner' : '/me';
 }
 

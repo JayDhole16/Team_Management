@@ -3,7 +3,8 @@ import { NavLink } from 'react-router';
 
 const links = [
   { to: '/login', label: 'Login' },
-  { to: '/register', label: 'Register as employee' },
+  // Phase 19: employees and clients register with the owner's code.
+  { to: '/register', label: 'Register with a code' },
   { to: '/forgot-password', label: 'Forgot password' },
 ];
 

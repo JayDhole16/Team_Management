@@ -1,13 +1,6 @@
+import type { ClaimResponse, ClientClaim } from '@lk/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  useEffect,
-  useReducer,
-  useRef,
-  useState,
-  type Dispatch,
-  type FormEvent,
-  type ReactNode,
-} from 'react';
+import { useEffect, useReducer, useRef, useState, type Dispatch, type FormEvent } from 'react';
 import { Link, useBlocker } from 'react-router';
 import { ApiError } from '../../api/errors';
 import { claimCode, completeRegistration, fetchConsent } from '../../api/register';
@@ -16,6 +9,8 @@ import { Button, ErrorBox, Field, Notice, SelectField, Spinner } from '../../com
 import { WORK_TYPE_LABEL } from '../../lib/labels';
 import { formatTime } from '../../lib/time';
 import { PublicLayout } from '../public/PublicLayout';
+import { Checkbox } from './Checkbox';
+import { ClientRegistration } from './ClientRegistration';
 import { validateDetails, type DetailErrors } from './validateDetails';
 import {
   STEP_ORDER,
@@ -34,6 +29,13 @@ import {
  * in this component's memory; nothing is saved on the server until the last step succeeds.
  */
 export function RegisterPage() {
+  const [clientClaim, setClientClaim] = useState<ClientClaim | null>(null);
+  // Phase 19: a client code continues in the client wizard (no job role, device or face scan).
+  if (clientClaim) return <ClientRegistration claim={clientClaim} />;
+  return <EmployeeRegistration onClient={setClientClaim} />;
+}
+
+function EmployeeRegistration({ onClient }: { onClient: (claim: ClientClaim) => void }) {
   const [state, dispatch] = useReducer(wizardReducer, initialWizard);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -80,7 +82,9 @@ export function RegisterPage() {
             Finish by {formatTime(state.claim.expiresAt)}. Do not refresh or close this page.
           </p>
         )}
-        {state.step === 'code' && <CodeStep error={state.error} dispatch={dispatch} />}
+        {state.step === 'code' && (
+          <CodeStep error={state.error} dispatch={dispatch} onClient={onClient} />
+        )}
         {state.step === 'details' && <DetailsStep state={state} dispatch={dispatch} />}
         {state.step === 'consent' && <ConsentStep state={state} dispatch={dispatch} />}
         {state.step === 'face' && <FaceStep state={state} dispatch={dispatch} />}
@@ -92,7 +96,15 @@ export function RegisterPage() {
 
 type StepProps = { state: WizardState; dispatch: Dispatch<WizardAction> };
 
-function CodeStep({ error, dispatch }: { error: string | null; dispatch: Dispatch<WizardAction> }) {
+function CodeStep({
+  error,
+  dispatch,
+  onClient,
+}: {
+  error: string | null;
+  dispatch: Dispatch<WizardAction>;
+  onClient: (claim: ClientClaim) => void;
+}) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(error);
@@ -102,7 +114,9 @@ function CodeStep({ error, dispatch }: { error: string | null; dispatch: Dispatc
     setBusy(true);
     setMessage(null);
     try {
-      dispatch({ type: 'claimed', claim: await claimCode(code) });
+      const claim: ClaimResponse = await claimCode(code);
+      if (claim.kind === 'CLIENT') onClient(claim);
+      else dispatch({ type: 'claimed', claim });
     } catch (err) {
       setMessage(claimErrorMessage(err));
       setBusy(false);
@@ -391,33 +405,6 @@ function DoneStep({ state }: { state: WizardState }) {
       >
         Log in
       </Link>
-    </div>
-  );
-}
-
-function Checkbox({
-  checked,
-  onChange,
-  error,
-  children,
-}: {
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  error?: string | undefined;
-  children: ReactNode;
-}) {
-  return (
-    <div>
-      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-gray-900">
-        <input
-          type="checkbox"
-          className="h-5 w-5 shrink-0"
-          checked={checked}
-          onChange={(e) => onChange(e.target.checked)}
-        />
-        <span>{children}</span>
-      </label>
-      {error && <p className="text-sm text-red-700">{error}</p>}
     </div>
   );
 }

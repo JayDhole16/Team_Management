@@ -29,7 +29,8 @@ export function createAccessCodeRepository(db: Db) {
       const result = await db.accessCode.updateMany({
         where: {
           codeHash: args.codeHash,
-          purpose: 'INVITE',
+          // Phase 19: the same code box registers employees and clients.
+          purpose: { in: ['INVITE', 'CLIENT_INVITE'] },
           status: 'ACTIVE',
           expiresAt: { gt: args.now },
         },

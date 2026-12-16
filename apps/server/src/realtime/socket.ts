@@ -3,8 +3,7 @@ import {
   SOCKET_UNAUTHORIZED,
   TamperKindSchema,
   WorkdayAlertKindSchema,
-  type EmployeeSocketEventMap,
-  type OwnerSocketEventMap,
+  type SocketEventMap,
 } from '@lk/shared';
 import type { FastifyInstance } from 'fastify';
 import { Server, type Socket } from 'socket.io';
@@ -46,9 +45,7 @@ interface SocketData {
 }
 
 type ServerToClient = {
-  [K in keyof (OwnerSocketEventMap & EmployeeSocketEventMap)]: (
-    payload: (OwnerSocketEventMap & EmployeeSocketEventMap)[K],
-  ) => void;
+  [K in keyof SocketEventMap]: (payload: SocketEventMap[K]) => void;
 };
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- clients send nothing
@@ -293,6 +290,23 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
       io
         .to([OWNER_ROOM, ...e.memberIds.map(userRoom)])
         .emit('chat:message', { chatId: e.chatId, senderId: e.senderId, at: e.at }),
+    ),
+    // Phase 19: ids and the status only, never the request text.
+    ctx.bus.on('request:new', (e) =>
+      owner.emit('request:new', { requestId: e.requestId, at: e.at }),
+    ),
+    ctx.bus.on('request:changed', (e) =>
+      io
+        .to(userRoom(e.clientId))
+        .emit('request:changed', { requestId: e.requestId, status: e.status, at: e.at }),
+    ),
+    ctx.bus.on('client:registered', (e) =>
+      owner.emit('client:registered', {
+        userId: e.userId,
+        name: e.name,
+        companyName: e.companyName,
+        at: e.at,
+      }),
     ),
     ctx.bus.on('salary:published', (e) =>
       io.to(userRoom(e.userId)).emit('salary:published', { month: e.month }),

@@ -6,11 +6,12 @@ import { pushConfig, subscribePush, unsubscribePush } from '../services/push.ser
 
 /**
  * Phone push notifications for the owner (PRD O-14), sub-admins (alerts of their departments,
- * Phase 13) and, from Phase 18, every employee (new chat messages). Endpoints and keys are never
+ * Phase 13), from Phase 18 every employee (new chat messages) and, from Phase 19, clients (chat
+ * and answered requests). Endpoints and keys are never
  * logged.
  */
 export function registerPushRoutes(app: FastifyInstance, ctx: ServiceContext) {
-  const anyone = { config: { auth: ['OWNER', 'EMPLOYEE'] as const } };
+  const anyone = { config: { auth: ['OWNER', 'EMPLOYEE', 'CLIENT'] as const } };
 
   app.get('/api/v1/push/config', anyone, async () => {
     return { data: pushConfig(ctx) };

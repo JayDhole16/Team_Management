@@ -27,7 +27,8 @@ export async function completePasswordReset(
   if (problem) throw badRequest(PASSWORD_PROBLEM_MESSAGES[problem], 'WEAK_PASSWORD');
 
   const user = await ctx.data.repos.users.findByEmail(input.email);
-  if (!user || user.role !== 'EMPLOYEE' || user.status !== 'ACTIVE') {
+  // Phase 19: clients reset their password with an owner-issued code too.
+  if (!user || user.role === 'OWNER' || user.status !== 'ACTIVE') {
     // Same argon2 work and a similar DB round trip as the real path, so timing does not
     // reveal which emails exist.
     await hashPassword(input.newPassword);

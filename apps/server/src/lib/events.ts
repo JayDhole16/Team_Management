@@ -24,6 +24,22 @@ export interface AppEvents {
     workType: WorkType;
     at: string;
   };
+  /** Phase 19: a client registered with an owner-issued code. */
+  'client:registered': {
+    userId: string;
+    name: string;
+    companyName: string | null;
+    at: string;
+  };
+  /** Phase 19: a client sent a project request (the owner hears of it; never the text). */
+  'request:new': { requestId: string; clientName: string; at: string };
+  /** Phase 19: the owner accepted or declined a request (the client hears of it). */
+  'request:changed': {
+    requestId: string;
+    clientId: string;
+    status: 'ACCEPTED' | 'DECLINED';
+    at: string;
+  };
   /** Raised by the code, login and registration services. Stored as an alert, then
    *  announced as `alert:created`. `message` is written by the server, never user text. */
   'security:alert': {

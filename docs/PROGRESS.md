@@ -23,7 +23,7 @@ Update this at the end of every phase (the `/phase` command does it).
 | 17 | Salary slips and freelancer statements | done | 2026-12-11 | Owner sets each Office or Field worker's monthly salary, and each field worker's own rate per km with it. Slips are made as drafts on the 10th (owner only) and published to employees on the 12th, then locked. Pay = salary for Mon-Sat working days minus holidays, paid leave in full, the other days by the share of 8 h a day worked (capped), plus km x rate for field workers. Freelancers get a statement of tasks completed in the month. Bonus and deduction lines, unlock to correct, PDF download (pdf-lib). Owner Salary page and slip page, a Salary card on the Employee page, employee My salary. See "Phase 17" below. |
 | 11 | Packaging and deployment | done (on-site and device checks pending) | 2026-12-11 | Production Docker image (API + web app on one port) and `deploy/` (compose with PostgreSQL and a cloudflared container, `.env.production.example`, install/update/backup/restore scripts for Windows, `.sh` for Linux), docs/DEPLOYMENT.md with the server-PC checklist, public `/downloads` page with one-line install scripts (Mac ad-hoc signing, Windows per-user), agent installers 1.0.0 (`dist:win`, `dist:mac`, `installers:collect`), real client IP behind the tunnel (`CLIENT_IP_HEADER`). Dry run on this laptop passed. See "Phase 11" below. |
 | 18 | Chat | done | 2026-12-16 | One-to-one chats and one group per project, in the website (owner and employees). Who may write to whom is checked on the server: the owner with anyone, same department, a shared project, a sub-admin and their departments' employees; when that stops holding, the old chat is read-only. Text only (2,000 characters), unread badges, live refresh (ids only on the socket), push "From X" without the text, rate limit. The owner reads every chat (All chats, read-only). Consent v8. See "Phase 18" below. |
-| 19 | Clients | todo | | Client accounts that chat only with the owner and send project requests. Starts when the user says so. |
+| 19 | Clients | done | 2026-12-16 | Client accounts: the owner adds a client with the same 10-minute code (Add new employee asks Employee or Client, or Clients > Add new client); the client registers with name, company, email, password and the client terms (no face scan, never tracked). A client sends project requests, sees their status and, once accepted, the project's progress; chats only with the owner; never sees employees. The owner's Clients page: requests (Accept makes a project, Decline with an optional reason) and clients (Message, reset code, Remove / Bring back). See "Phase 19" below. |
 | 12 | Hardening and handover | todo | | |
 
 ## Phase 0 — Bootstrap monorepo (done 2026-10-18)
@@ -1145,6 +1145,40 @@ Client request: "while adding employee ask for full time and part time; part tim
 - **Security review** (2026-12-15): nothing critical or high; rules 8 and 9 hold, amounts are in no log, audit, socket or push. Fixed: (1) Medium: a part-timer's time-at-work limit is their hours + 1 hour, or + their break time if longer (2 Lunch + 4 Tea is 2 hours), and DAY_OVER_9H alerts store that limit in `workday_target_minutes`; (2) a finished code (used, revoked, expired) keeps no salary or rate (cleared in the same UPDATE; migration `20261215190000_part_time_checks` adds the check and clears old rows); (3) more database checks: 15-minute steps, terms only on invites, salary and rate limits, a rate only with a salary, a freelancer is always full time; (4) `planBreak` reads the work type and schedule again under the lock; (5) tests that sub-admins get 403 on the code list, invites, the schedule and the salary.
 - **Note:** the desktop agent builds its notice texts from the shared package: rebuild and reinstall the agents, or a part-timer's agent shows "Your 8 hours are done" at their own target time.
 
+## Phase 19 — Clients (done 2026-12-16)
+Client request of 2026-12-15: "add one more option client so client can be added and client can only chat with the admin and give project to the admin". The user chose "Request + status" and approved the plan: clients see no employee names, a client can never become an employee, only the owner handles client requests.
+
+**Built**
+- Data: migration `20261216024047_clients`: role CLIENT, code purpose CLIENT_INVITE, `users.company_name`, table `project_requests` (PENDING / ACCEPTED / DECLINED, link to the project made, ON DELETE RESTRICT). CHECKs: a client has no job role, device mode, face template or photo; company name only for clients; a client code carries no employee terms or target; request lengths and per-status columns.
+- Shared `schemas/clients.ts`: strict bodies (invite, registration, request, decline), client terms `client-2026-12-v1` with its text, views for the owner and the client, limits, events, `clientProgress` (completed / all tasks, rounded down so 100% only when all are done) and `clientRequestStatusText`. `/register/claim` answers a union `{ kind: 'EMPLOYEE' | 'CLIENT' }`.
+- Server:
+  - Codes: `POST /codes/client-invite` (the same random, hashed, single-use, 10-minute code and the same generic error); a client code works only with `POST /register/client`, an employee code only with `/register/complete`. A client gets a password-reset code, never a face re-scan code.
+  - `registration.service.completeClient`: one transaction (code used, user, consent record with the terms version, audit), replay-safe.
+  - `client.service.ts`, `client.repository.ts`, `routes/clients.ts`: owner list, Remove (signs out everywhere, revokes open codes, deletes push subscriptions) and Bring back; requests (at most 10 waiting, 20 per 15 minutes); Accept makes the project from the owner's name and summary and decides the request in one transaction (409 when already decided); Decline with an optional reason.
+  - Chat: `mayDirect` lets a client talk only with the owner; a client is never in a project group; the owner sees "Client · Company". Chat and push routes accept CLIENT; every other route refuses it (deny-by-default), including the agent login.
+  - Socket and push: `request:new` and `client:registered` to `owner`; `request:changed` to the client; pushes never carry the request text.
+- Web:
+  - Registration: the code step switches to `ClientRegistration` (details, terms, done) on a client code. The login link is now "Register with a code".
+  - Owner: Add new employee asks "Who are you adding?" Employee / Client; **Clients** page (Requests and Clients tabs, Accept, Decline with reason, Message, reset code, Remove, Bring back, Add new client); a menu badge for waiting requests (also on More on a phone).
+  - Client: `ClientLayout` with **My projects**, **New request** and **Chat**; realtime toasts and refetches; `/client` routes behind `RequireAccess role CLIENT`, `homeFor` sends a client there.
+
+**Tests**
+- `routes/clients.test.ts` (12): registration; code swap refused both ways; strict validation; a client refused on every other route and by the agent login; owner-only and client-only routes (employee 403); accept, project and progress (33%, then 100%); decline with reason and clients isolated from each other; validation, cap and rate limit; chat with the owner only; Remove, Bring back and reset code; pushes without the text; DB CHECKs.
+- `plugins/auth.test.ts`: the 8 owner-only client routes and the exact list of 14 routes a client may call. `chat-rules.test.ts` (client case), `register.test.ts` (union).
+- Web: `clientDetails.test.ts`, `effects.test.ts` (client and owner events), `session.test.ts` (home for a client). Shared `clients.test.ts` (3).
+
+- Review fixes: `clients.test.ts` +1 (a client code cannot test many emails) and more checks (accept body, the employee never sees the client's text, emoji minimums, unsafe names, the role and tracking triggers); shared `clients.test.ts` +3.
+
+**Security review** (2026-12-16): nothing Critical or High. Fixed:
+- Medium: Accept copied the client's title and description into the project, so employees with a task in it (and its sub-admin) read the client's own words, while the client terms say only the owner reads them. Accept now takes a name and summary the owner writes in an Accept dialog; the client's text stays in `project_requests` (owner only).
+- Names (employees and clients) refuse unsafe direction characters, like other user text, since a client's name shows in the owner's pushes and lists.
+- Request minimums count characters as PostgreSQL does, so two emoji no longer pass Zod and then hit the database CHECK (a 500).
+- `/register/client`: 10 refused attempts (email taken, weak password) per claim token, then 429, so a client code cannot be used to test which emails have accounts.
+- Database triggers (migration `20261216031358_client_role_locked`): a role never changes to or from CLIENT; no device, work session or profile photo can belong to a client.
+- Open, a decision for you: a closed client account keeps the name, email, phone, company, requests and chats (Remove signs them out; nothing is erased). If clients may ask for their data to be erased, it needs an erase or anonymise action and a line in the client terms.
+
+**Not included (agreed)**: files on requests, clients seeing tasks or employees, a client e2e test in Playwright (the API flow is covered by `clients.test.ts`).
+
 ## Phase 18 — Chat (done 2026-12-16)
 Client request of 2026-12-15: "employees from the same department and working on the same project can chat with each other, not only with the admin and sub-admin". The user's answers of 2026-12-16 are under Decisions.
 
@@ -1599,6 +1633,7 @@ Asked by the user: "If website is on but agent is not then don't count the time 
 - **Tests:** unit 953 (shared 120, face 14, server 429, agent 247, web 143). New: merge (late agent, within 3 min, replayed older heartbeat, no heartbeat), hours (late agent, never joined, waiting with grace, no flag), live board route (web start without agent, then the agent), web timer and session note, agent timer; e2e onboarding now plays the agent's heartbeat after Start day.
 
 ## Decisions
+- Phase 19 (2026-12-16), the user's answers: "Request + status"; clients see no employee names; a client can never become an employee; only the owner handles client requests. My calls: the same 10-minute single-use code for clients; client registration asks name, company (optional), email, password, phone (optional) and the client terms, with no face scan, job role, device or agent; Accept makes a project (no tasks) with a name and summary the owner writes for the team, since the client terms promise that only the owner reads the client's text (security review); Decline has an optional reason the client sees; progress = completed / all tasks, rounded down; at most 10 waiting requests and 20 requests per 15 minutes per client; the owner can give a client a password-reset code and Remove / Bring back a client.
 (Record decisions made with the client, e.g. answers to PRD open questions.)
 Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The ones that affect the build:
 - Q1: idle time is not deducted; show total logged hours and idle time separately.
@@ -1679,6 +1714,11 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 
 ## Manual checks pending
 (Things a human must verify on real devices.)
+- [ ] Phase 19 [SETUP]: run `pnpm db:migrate` (clients, project requests), then restart `pnpm dev`.
+- [ ] Phase 19 [LEGAL]: send the client terms (`client-2026-12-v1`) to the client for approval.
+- [ ] Phase 19 [DECISION]: confirm my calls above (no face scan for clients, Accept makes a project with no tasks from the owner's own name and summary, progress by tasks, 10 waiting requests).
+- [ ] Phase 19 [DECISION]: should a removed client's data (name, email, phone, company, requests, chats) be erased on request? Today it is kept.
+- [ ] Phase 19 [TEST] on a phone through the tunnel: Add new client, register in another browser, send a request, Accept, add two tasks and complete one (client sees 50%), chat both ways, Decline another with a reason, Remove the client (signed out at once).
 - [ ] Phase 18 [SETUP]: run `pnpm db:migrate` (chats, messages, read marks), then restart `pnpm dev`.
 - [ ] Phase 18 [LEGAL]: send consent v8 (chat; the owner can read every chat) to the client for approval. Every employee accepts it on the website or in the agent (the agent asks before signing in).
 - [ ] Phase 18 [DECISION]: how long chats are kept (now forever, also after someone is removed). If there is a period, it goes into the consent text and a cleanup job.

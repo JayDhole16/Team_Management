@@ -16,6 +16,7 @@ const chatInclude = {
 const personSelect = {
   id: true,
   name: true,
+  companyName: true,
   role: true,
   status: true,
   jobRole: {

@@ -59,8 +59,8 @@ const text = safeText;
 
 const TaskTitleSchema = text(2, 200);
 const TaskDescriptionSchema = text(1, 4000);
-const ProjectTitleSchema = text(2, 200);
-const ProjectSummarySchema = text(1, 4000);
+export const ProjectTitleSchema = text(2, 200);
+export const ProjectSummarySchema = text(1, 4000);
 export const BLOCKED_REASON_MIN = 3;
 export const BLOCKED_REASON_MAX = 500;
 export const PROJECT_MAX_TASKS = 40;

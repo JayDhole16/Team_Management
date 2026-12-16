@@ -60,7 +60,7 @@ test('owner invites, employee registers, and the work timer runs', async ({
   const empContext = await browser.newContext();
   const emp = await empContext.newPage();
   await emp.goto('/login');
-  await emp.getByRole('link', { name: 'Register as employee' }).click();
+  await emp.getByRole('link', { name: 'Register with a code' }).click();
 
   await emp.getByLabel('Access code').fill('ABCD-EFGH');
   await emp.getByRole('button', { name: 'Continue' }).click();

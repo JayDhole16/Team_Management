@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ChatMessageEventSchema } from './chat';
+import { RequestChangedEventSchema, RequestNewEventSchema } from './clients';
 import { IdleReasonSchema } from './alerts';
 import { DeviceModeSchema, IdSchema, WorkTypeSchema } from './common';
 import { LiveStatusSchema } from './live';
@@ -107,7 +108,18 @@ export const SessionChangedEventSchema = z.object({ at: z.iso.datetime() });
 /** To the employee: the owner changed which departments they are a sub-admin of (Phase 13). */
 export const TeamAccessChangedEventSchema = z.object({ at: z.iso.datetime() });
 
+/** Phase 19: a client registered (the owner's toast). */
+export const ClientRegisteredEventSchema = z.object({
+  userId: IdSchema,
+  name: z.string().max(200),
+  companyName: z.string().max(200).nullable(),
+  at: z.iso.datetime(),
+});
+
 export const OwnerSocketEvents = {
+  // Phase 19: a client sent a project request (ids only) / registered.
+  'request:new': RequestNewEventSchema,
+  'client:registered': ClientRegisteredEventSchema,
   // Phase 18: a new chat message (ids only). The owner hears of every chat (they can read all).
   'chat:message': ChatMessageEventSchema,
   'status:changed': StatusChangedEventSchema,
@@ -146,10 +158,19 @@ export const EmployeeSocketEvents = {
   'salary:changed': SalaryChangedEventSchema,
 } as const;
 
+/** Phase 19: what a client's page hears. */
+export const ClientSocketEvents = {
+  'chat:message': ChatMessageEventSchema,
+  'request:changed': RequestChangedEventSchema,
+} as const;
+
 export type OwnerSocketEventMap = {
   [K in keyof typeof OwnerSocketEvents]: z.infer<(typeof OwnerSocketEvents)[K]>;
 };
 export type EmployeeSocketEventMap = {
   [K in keyof typeof EmployeeSocketEvents]: z.infer<(typeof EmployeeSocketEvents)[K]>;
 };
-export type SocketEventMap = OwnerSocketEventMap & EmployeeSocketEventMap;
+export type ClientSocketEventMap = {
+  [K in keyof typeof ClientSocketEvents]: z.infer<(typeof ClientSocketEvents)[K]>;
+};
+export type SocketEventMap = OwnerSocketEventMap & EmployeeSocketEventMap & ClientSocketEventMap;

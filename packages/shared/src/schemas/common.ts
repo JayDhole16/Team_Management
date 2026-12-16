@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-export const UserRoleSchema = z.enum(['OWNER', 'EMPLOYEE']);
+/** Phase 19: CLIENT, a client of Leaders Key (project requests and chat with the owner only). */
+export const UserRoleSchema = z.enum(['OWNER', 'EMPLOYEE', 'CLIENT']);
 export type UserRole = z.infer<typeof UserRoleSchema>;
 
 export const UserStatusSchema = z.enum(['ACTIVE', 'DEACTIVATED']);
@@ -66,7 +67,13 @@ export const PhoneSchema = z
     return digits >= 7 && digits <= 15;
   }, 'Enter a valid phone number');
 
-export const PersonNameSchema = z.string().trim().min(2).max(80);
+/** Names show in pushes, toasts and lists, so they refuse unsafe characters too (Phase 19 review). */
+export const PersonNameSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(80)
+  .refine((v) => !hasUnsafeChars(v), 'Remove the special (invisible) characters');
 
 /** Calendar date without time, e.g. 2026-10-18 (interpreted in Asia/Kolkata). */
 export const DateOnlySchema = z.iso.date();

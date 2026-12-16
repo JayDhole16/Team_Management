@@ -1,6 +1,7 @@
 import {
   CHAT_MIN_CONSENT,
   CHAT_PAGE_SIZE,
+  CLIENT_TERMS_HISTORY,
   CONSENT_HISTORY,
   chatPreview,
   consentAtLeast,
@@ -42,14 +43,19 @@ function toPerson(row: ChatPersonRow): ChatPerson {
 
 function personLabel(row: ChatPersonRow): string | null {
   if (row.role === 'OWNER') return 'Owner';
+  if (row.role === 'CLIENT') return row.companyName ? `Client · ${row.companyName}` : 'Client';
   if (row.managedDepartments.length > 0) return 'Sub-admin';
   return row.jobRole?.label ?? null;
 }
 
-/** Employees may use chat only after accepting the terms that say the owner can read it. */
+/**
+ * Employees may use chat only after accepting the terms that say the owner can read it; clients
+ * after accepting the client terms (Phase 19, at registration).
+ */
 export async function chatConsentOk(repos: Repos, user: User): Promise<boolean> {
   if (user.role === 'OWNER') return true;
   const versions = await repos.consent.versionsOf(user.id);
+  if (user.role === 'CLIENT') return versions.some((v) => CLIENT_CONSENT_VERSIONS.includes(v));
   return versions.some((v) => consentAtLeast(v, CHAT_MIN_CONSENT));
 }
 
@@ -58,9 +64,14 @@ const CHAT_CONSENT_VERSIONS: readonly string[] = (CONSENT_HISTORY as readonly st
   (CONSENT_HISTORY as readonly string[]).indexOf(CHAT_MIN_CONSENT),
 );
 
-/** Of these people, those who may hear of chat messages: the owner and employees with v8. */
+const CLIENT_CONSENT_VERSIONS: readonly string[] = CLIENT_TERMS_HISTORY;
+
+/** Of these people, those who may hear of chat messages: the owner, employees with v8, clients. */
 async function withChatConsent(repos: Repos, ids: string[]): Promise<string[]> {
-  const ok = await repos.consent.usersWithAnyOf(ids, CHAT_CONSENT_VERSIONS);
+  const ok = await repos.consent.usersWithAnyOf(ids, [
+    ...CHAT_CONSENT_VERSIONS,
+    ...CLIENT_CONSENT_VERSIONS,
+  ]);
   const owners = await Promise.all(ids.map((id) => repos.users.findById(id)));
   return ids.filter((id, i) => ok.has(id) || owners[i]?.role === 'OWNER');
 }

@@ -50,7 +50,7 @@ Nothing is saved for the employee until Step 4 completes, so there are no half-c
 - **Employee detail:** edit role, work type (Phase 15: not while they are working; to Field signs out their desktop agents), device mode, idle interval, full or part time (2026-12-15; not for a freelancer); (R) "Issue password-reset code", (R) "Issue face re-scan code"; Deactivate (signs out everywhere, deletes face template, keeps history).
 
 ### New employee (login page)
-The login page has three links: **Login**, **Register as employee**, **Forgot password? (ask the owner for a reset code)**.
+The login page has three links: **Login**, **Register as employee** (renamed **Register with a code** in Phase 19, when client codes came), **Forgot password? (ask the owner for a reset code)**.
 
 | Step | Screen | Rules |
 |---|---|---|
@@ -100,3 +100,9 @@ A code can be used exactly once. Purposes: `INVITE`, (R) `PASSWORD_RESET`, (R) `
 - RBAC: employee token cannot call /codes/*; no token gets 401.
 - Playwright: owner generates code -> employee registers -> owner sees toast -> employee logs in and the timer starts.
 - Idempotency: retry of /register/complete returns the same result.
+
+## Clients (Phase 19, 2026-12-16)
+- **Owner:** Add new employee (or Clients, Add new client) has "Who are you adding? Employee / Client". A client code has only a note; it is a CLIENT_INVITE code with every rule above (random, hashed, single use, 10 minutes, rate-limited claim, one generic error). A database check stops a client code from carrying any employee term.
+- **Client:** the login page link is "Register with a code" (employees use it too). The same code box answers `kind: CLIENT`, and the client wizard follows: Your details (name, company optional, email, password twice, phone optional), Client terms (their own text: what is stored, only the owner reads it, nothing is tracked), Account ready (log in; no desktop agent). `POST /register/client` is strict (no role, job role or device can be sent) and creates the account in one transaction (code USED, user with role CLIENT, terms acceptance, audit); a retry after success returns the same account.
+- An employee code never finishes as a client and a client code never finishes as an employee (the same generic code error).
+- The owner can issue a password-reset code for a client (never a face re-scan code). Remove signs the client out everywhere and deletes their push subscriptions; their requests and chat stay.

@@ -1,10 +1,21 @@
-import { EmployeeSocketEvents, OwnerSocketEvents, type UserRole } from '@lk/shared';
+import {
+  ClientSocketEvents,
+  EmployeeSocketEvents,
+  OwnerSocketEvents,
+  type UserRole,
+} from '@lk/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { authSession } from '../auth/session';
 import { useToasts } from '../components/Toasts';
 import { useAlertSoundOptional } from './AlertSoundProvider';
-import { employeeEffects, ownerEffects, reconnectKeys, type RealtimeEffects } from './effects';
+import {
+  clientEffects,
+  employeeEffects,
+  ownerEffects,
+  reconnectKeys,
+  type RealtimeEffects,
+} from './effects';
 import { connectRealtime } from './socket';
 
 const ConnectedContext = createContext(false);
@@ -36,7 +47,12 @@ export function RealtimeProvider({ role, children }: { role: UserRole; children:
   useEffect(() => {
     let everConnected = false;
     const disconnect = connectRealtime({
-      events: role === 'OWNER' ? OwnerSocketEvents : EmployeeSocketEvents,
+      events:
+        role === 'OWNER'
+          ? OwnerSocketEvents
+          : role === 'CLIENT'
+            ? ClientSocketEvents
+            : EmployeeSocketEvents,
       getToken: () => authSession.getToken(),
       refresh: () => authSession.refresh(),
       onConnectedChange: (up) => {
@@ -53,7 +69,9 @@ export function RealtimeProvider({ role, children }: { role: UserRole; children:
         const fx =
           role === 'OWNER'
             ? ownerEffects({ event, payload } as Parameters<typeof ownerEffects>[0])
-            : employeeEffects({ event, payload } as Parameters<typeof employeeEffects>[0]);
+            : role === 'CLIENT'
+              ? clientEffects({ event, payload } as Parameters<typeof clientEffects>[0])
+              : employeeEffects({ event, payload } as Parameters<typeof employeeEffects>[0]);
         handle.current(fx);
       },
     });

@@ -43,6 +43,7 @@ export const CODE_PURPOSE_LABEL: Record<CodePurpose, string> = {
   INVITE: 'New employee',
   PASSWORD_RESET: 'Password reset',
   FACE_RESCAN: 'Face re-scan',
+  CLIENT_INVITE: 'New client',
 };
 
 export const CODE_STATUS: Record<CodeStatus, { label: string; tone: Tone }> = {

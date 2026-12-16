@@ -1,6 +1,6 @@
 import {
   ApiErrorSchema,
-  ClaimResponseSchema,
+  EmployeeClaimSchema,
   CONSENT_VERSION,
   FACE_DESCRIPTOR_LENGTH,
   FACE_MODEL_VERSION,
@@ -35,7 +35,7 @@ describe('POST /register/claim — code lifecycle', () => {
     });
     const res = await h.claim(code);
     expect(res.statusCode).toBe(200);
-    const data = ClaimResponseSchema.parse(res.json<{ data: unknown }>().data);
+    const data = EmployeeClaimSchema.parse(res.json<{ data: unknown }>().data);
     expect(data.deviceMode).toBe('COMPANY_MACBOOK');
     expect(data.presetJobRoleId).toBe(h.role('editor').id);
     expect(data.jobRoles).toHaveLength(6);

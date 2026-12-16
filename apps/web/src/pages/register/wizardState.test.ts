@@ -4,7 +4,7 @@ import {
   FACE_MODEL_VERSION,
   INVALID_CODE_MESSAGE,
   RegisterCompleteBodySchema,
-  type ClaimResponse,
+  type EmployeeClaim,
 } from '@lk/shared';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/errors';
@@ -23,7 +23,8 @@ import {
 
 const ROLE = '6f1c2c55-6a55-4c1b-9d55-0d6b0c0a0a10';
 
-const claim: ClaimResponse = {
+const claim: EmployeeClaim = {
+  kind: 'EMPLOYEE',
   registrationToken: 'reg-token',
   expiresAt: '2026-10-18T10:30:00.000Z',
   deviceMode: 'PERSONAL',

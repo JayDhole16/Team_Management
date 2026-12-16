@@ -205,14 +205,17 @@ export const CHAT_PUSH_GAP_MS = 60_000;
 const lastChatPush = new Map<string, number>();
 
 /** "New message from Rahul" (in a project group: "Rahul in Website"). Never the text. */
+/** Where each kind of user opens their chats. */
+export type ChatBase = '/owner' | '/me' | '/client';
+
 export function chatPushPayload(
   e: { chatId: string; senderName: string; projectTitle: string | null },
-  owner: boolean,
+  base: ChatBase,
 ): PushPayload {
   return {
     title: 'New message',
     body: e.projectTitle ? `${e.senderName} in ${e.projectTitle}` : `From ${e.senderName}`,
-    url: `${owner ? '/owner' : '/me'}/chats/${e.chatId}`,
+    url: `${base}/chats/${e.chatId}`,
     tag: `chat:${e.chatId}`,
   };
 }
@@ -242,13 +245,19 @@ export async function pushChatMessage(
   const ownerSubs = e.ownerIsMember ? await repos.pushSubscriptions.listForOwners() : [];
   const ownerIds = new Set(ownerSubs.map((s) => s.userId));
   const others = e.memberIds.filter((id) => id !== e.senderId && !ownerIds.has(id));
+  const clientIds = new Set(
+    (await Promise.all(others.map((id) => repos.users.findById(id))))
+      .filter((u) => u?.role === 'CLIENT')
+      .map((u) => u?.id),
+  );
   const subs = [
     ...ownerSubs
       .filter((s) => s.userId !== e.senderId)
-      .map((sub) => ({ sub, payload: JSON.stringify(chatPushPayload(e, true)) })),
+      .map((sub) => ({ sub, payload: JSON.stringify(chatPushPayload(e, '/owner')) })),
     ...(await repos.pushSubscriptions.listForUsers(others)).map((sub) => ({
       sub,
-      payload: JSON.stringify(chatPushPayload(e, false)),
+      // Phase 19: a client's link opens the client pages.
+      payload: JSON.stringify(chatPushPayload(e, clientIds.has(sub.userId) ? '/client' : '/me')),
     })),
   ].filter(({ sub }) => {
     const key = `${e.chatId}:${sub.userId}`;
@@ -274,4 +283,77 @@ export async function pushChatMessage(
   );
   for (const userId of pushedUsers) lastChatPush.set(`${e.chatId}:${userId}`, nowMs);
   return { sent };
+}
+
+/** Phase 19: the owner hears of a new project request (the client's name, never the text). */
+export function requestPushPayload(e: { requestId: string; clientName: string }): PushPayload {
+  return {
+    title: 'New project request',
+    body: `From ${e.clientName}`,
+    url: '/owner/clients',
+    tag: `request:${e.requestId}`,
+  };
+}
+
+/** Phase 19: the client hears that their request was answered. */
+export function requestDecidedPushPayload(e: {
+  requestId: string;
+  status: 'ACCEPTED' | 'DECLINED';
+}): PushPayload {
+  return {
+    title: e.status === 'ACCEPTED' ? 'Request accepted' : 'Request declined',
+    body: 'Open Leaders Key to see it.',
+    url: '/client',
+    tag: `request:${e.requestId}`,
+  };
+}
+
+async function sendToAll(
+  ctx: ServiceContext,
+  subs: { id: string; endpoint: string; p256dh: string; auth: string }[],
+  payload: PushPayload,
+): Promise<{ sent: number }> {
+  const sender = ctx.push;
+  if (!sender) return { sent: 0 };
+  const body = JSON.stringify(payload);
+  let sent = 0;
+  await Promise.all(
+    subs.map(async (sub) => {
+      const result = await sender.send(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        body,
+      );
+      if (result.ok) {
+        sent += 1;
+        await ctx.data.repos.pushSubscriptions.touch(sub.id, ctx.clock());
+      } else if (result.gone) {
+        await ctx.data.repos.pushSubscriptions.deleteById(sub.id);
+      }
+    }),
+  );
+  return { sent };
+}
+
+export async function pushProjectRequest(
+  ctx: ServiceContext,
+  e: { requestId: string; clientName: string },
+): Promise<{ sent: number }> {
+  if (!ctx.push) return { sent: 0 };
+  return sendToAll(
+    ctx,
+    await ctx.data.repos.pushSubscriptions.listForOwners(),
+    requestPushPayload(e),
+  );
+}
+
+export async function pushRequestDecided(
+  ctx: ServiceContext,
+  e: { requestId: string; clientId: string; status: 'ACCEPTED' | 'DECLINED' },
+): Promise<{ sent: number }> {
+  if (!ctx.push) return { sent: 0 };
+  return sendToAll(
+    ctx,
+    await ctx.data.repos.pushSubscriptions.listForUsers([e.clientId]),
+    requestDecidedPushPayload(e),
+  );
 }

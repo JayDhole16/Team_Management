@@ -16,7 +16,8 @@ export const ClaimBodySchema = z.object({ code: CodeInputSchema }).strict();
 export type ClaimBody = z.infer<typeof ClaimBodySchema>;
 
 /** Everything the wizard's details step needs. Device mode and work type are shown read-only. */
-export const ClaimResponseSchema = z.object({
+export const EmployeeClaimSchema = z.object({
+  kind: z.literal('EMPLOYEE'),
   registrationToken: z.string(),
   expiresAt: z.iso.datetime(),
   deviceMode: DeviceModeSchema,
@@ -26,6 +27,21 @@ export const ClaimResponseSchema = z.object({
   jobRoles: z.array(JobRoleSchema),
   faceEnrollmentRequired: z.boolean(),
 });
+export type EmployeeClaim = z.infer<typeof EmployeeClaimSchema>;
+
+/** Phase 19: a client code. The client wizard needs nothing else (no job role, device or face). */
+export const ClientClaimSchema = z.object({
+  kind: z.literal('CLIENT'),
+  registrationToken: z.string(),
+  expiresAt: z.iso.datetime(),
+});
+export type ClientClaim = z.infer<typeof ClientClaimSchema>;
+
+/** The same code box serves employees and clients; `kind` says which wizard follows. */
+export const ClaimResponseSchema = z.discriminatedUnion('kind', [
+  EmployeeClaimSchema,
+  ClientClaimSchema,
+]);
 export type ClaimResponse = z.infer<typeof ClaimResponseSchema>;
 
 /** The face step sends both or neither: the template and the one photo the employee confirmed. */

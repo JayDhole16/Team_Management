@@ -24,11 +24,12 @@ import type { ServiceContext } from '../services/context';
 const IdParams = z.object({ id: IdSchema });
 
 /**
- * Phase 18: chat for the owner and employees (sub-admins are employees). Who may chat with whom
+ * Phase 18: chat for the owner and employees (sub-admins are employees); Phase 19: clients. Who may chat with whom
  * is checked in services/chat.service.ts. Message text is never logged.
  */
 export function registerChatRoutes(app: FastifyInstance, ctx: ServiceContext) {
-  const anyone = { config: { auth: ['OWNER', 'EMPLOYEE'] as const } };
+  // Phase 19: clients too (the rules let them chat only with the owner).
+  const anyone = { config: { auth: ['OWNER', 'EMPLOYEE', 'CLIENT'] as const } };
   const owner = { config: { auth: ['OWNER'] as const } };
 
   app.get('/api/v1/chats', anyone, async (request) => ({
