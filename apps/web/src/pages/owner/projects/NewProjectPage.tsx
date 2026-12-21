@@ -1,26 +1,25 @@
-import { LLM_UNAVAILABLE_MESSAGE, type TaskPriority } from '@lk/shared';
+import { LLM_UNAVAILABLE_MESSAGE } from '@lk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useReducer, useRef, useState, type Dispatch } from 'react';
-import { Link, useBlocker, useNavigate } from 'react-router';
+import { useReducer, useRef, useState, type Dispatch } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { breakdownBrief, isAiFailure } from '../../../api/ai';
 import { listJobRoles } from '../../../api/jobRoles';
 import { createProject } from '../../../api/projects';
 import { PlainText, useInvalidateTasks } from '../../../components/TaskViews';
 import {
-  Badge,
   Button,
   Card,
   ErrorBox,
   Field,
   Notice,
   PageHeader,
-  SelectField,
   Spinner,
   TextAreaField,
 } from '../../../components/ui';
 import { useAiHealth } from '../../../hooks/useAiHealth';
-import { PRIORITY_OPTIONS } from '../../../lib/labels';
+import { useLeaveWarning } from '../../../hooks/useLeaveWarning';
 import { workBase, type WorkScope } from '../../../lib/workScope';
+import { DraftTaskCard } from './DraftTaskCard';
 import {
   draftReducer,
   hasErrors,
@@ -30,8 +29,6 @@ import {
   validateDraft,
   type DraftAction,
   type DraftErrors,
-  type DraftTask,
-  type DraftTaskPatch,
   type ProjectDraft,
 } from './projectDraft';
 
@@ -69,19 +66,11 @@ export function NewProjectPage({ scope = 'owner' }: { scope?: WorkScope }) {
     },
   });
 
-  const unsaved = hasUnsavedWork(draft);
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [unsaved]);
-  const blocker = useBlocker(() => unsaved && !leavingAfterSave.current);
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return;
-    if (window.confirm('Leave this page? The project is not saved yet.')) blocker.proceed();
-    else blocker.reset();
-  }, [blocker]);
+  useLeaveWarning(
+    hasUnsavedWork(draft),
+    'Leave this page? The project is not saved yet.',
+    leavingAfterSave,
+  );
 
   const briefTooShort = draft.brief.trim().length < 10;
 
@@ -244,79 +233,5 @@ function DraftEditor({
         </Button>
       </section>
     </>
-  );
-}
-
-function DraftTaskCard({
-  number,
-  task,
-  dispatch,
-  errors,
-  roles,
-}: {
-  number: number;
-  task: DraftTask;
-  dispatch: Dispatch<DraftAction>;
-  errors: { title?: string; descriptionTechnical?: string } | undefined;
-  roles: { id: string; label: string }[];
-}) {
-  const update = (patch: DraftTaskPatch) => dispatch({ type: 'task', key: task.key, patch });
-
-  return (
-    <Card className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="font-medium">Task {number}</h3>
-        <div className="flex items-center gap-2">
-          {task.needsReview && <Badge tone="amber">Check the role</Badge>}
-          <Button
-            variant="ghost"
-            aria-label={`Remove task ${number}`}
-            onClick={() => dispatch({ type: 'remove-task', key: task.key })}
-          >
-            Remove
-          </Button>
-        </div>
-      </div>
-      <Field
-        label="Task title"
-        value={task.title}
-        maxLength={200}
-        error={errors?.title}
-        onChange={(e) => update({ title: e.target.value })}
-      />
-      <TextAreaField
-        label="Task description"
-        rows={4}
-        maxLength={4000}
-        value={task.descriptionTechnical}
-        error={errors?.descriptionTechnical}
-        onChange={(e) => update({ descriptionTechnical: e.target.value })}
-      />
-      <div className="grid grid-cols-2 gap-3">
-        <SelectField
-          label="Role"
-          value={task.jobRoleId}
-          onChange={(e) => update({ jobRoleId: e.target.value })}
-        >
-          <option value="">No role</option>
-          {roles.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.label}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField
-          label="Priority"
-          value={task.priority}
-          onChange={(e) => update({ priority: e.target.value as TaskPriority })}
-        >
-          {PRIORITY_OPTIONS.map((p) => (
-            <option key={p.value} value={p.value}>
-              {p.label}
-            </option>
-          ))}
-        </SelectField>
-      </div>
-    </Card>
   );
 }

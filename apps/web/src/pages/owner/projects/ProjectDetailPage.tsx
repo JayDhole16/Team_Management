@@ -34,6 +34,7 @@ import { roleLabel } from '../../../lib/labels';
 import { formatDateTime } from '../../../lib/time';
 import { senderText, subAdminChoices, workBase, type WorkScope } from '../../../lib/workScope';
 import { AssignTaskModal } from '../AssignTaskModal';
+import { GenerateTasksCard } from './GenerateTasksCard';
 import { TaskFormModal, type TaskFormTarget } from './TaskFormModal';
 
 /**
@@ -114,6 +115,7 @@ export function ProjectDetailPage({ scope = 'owner' }: { scope?: WorkScope }) {
           </Button>
         </div>
         <ErrorBox error={remove.error} />
+        <GenerateTasksCard key={p.id} project={p} />
         {p.tasks.map((task) => {
           const unsent = task.assigneeId === null;
           const open = task.status !== 'COMPLETED';

@@ -182,9 +182,9 @@ function RequestCard({ request: r }: { request: OwnerRequest }) {
           }}
         >
           <p className="text-sm text-gray-700">
-            A project is made for your team; you add the tasks next. {r.client.name} sees its
-            progress as a percentage. Your team sees the name and summary below, never the
-            client&apos;s own text.
+            A project is made for your team. Next you add its tasks, by hand or with the AI&apos;s
+            help. {r.client.name} sees its progress as a percentage. Your team sees the name and
+            summary below, never the client&apos;s own text.
           </p>
           <Field
             label="Project name"

@@ -1145,6 +1145,15 @@ Client request: "while adding employee ask for full time and part time; part tim
 - **Security review** (2026-12-15): nothing critical or high; rules 8 and 9 hold, amounts are in no log, audit, socket or push. Fixed: (1) Medium: a part-timer's time-at-work limit is their hours + 1 hour, or + their break time if longer (2 Lunch + 4 Tea is 2 hours), and DAY_OVER_9H alerts store that limit in `workday_target_minutes`; (2) a finished code (used, revoked, expired) keeps no salary or rate (cleared in the same UPDATE; migration `20261215190000_part_time_checks` adds the check and clears old rows); (3) more database checks: 15-minute steps, terms only on invites, salary and rate limits, a rate only with a salary, a freelancer is always full time; (4) `planBreak` reads the work type and schedule again under the lock; (5) tests that sub-admins get 403 on the code list, invites, the schedule and the salary.
 - **Note:** the desktop agent builds its notice texts from the shared package: rebuild and reinstall the agents, or a part-timer's agent shows "Your 8 hours are done" at their own target time.
 
+## Change 2026-12-21: AI task suggestions for an accepted request; the request limit shown first
+Two rough edges in Phase 19: Accept left the owner with an empty project, and a client learned about the limit of 10 waiting requests only after writing a whole request. No migration.
+
+**Built**
+- Server: `POST /projects/:id/tasks/bulk` (owner and sub-admins in their scope; 1 to 40 tasks, one transaction, in order). `GET /client/requests/limit` (client only). The limit is the setting `CLIENT_PENDING_REQUESTS_MAX` (1 to 100, default 10).
+- Web: `GenerateTasksCard` on a project with no tasks, using the existing AI breakdown on the owner's own summary, which can be edited first. The client's request text is never put there. `DraftTaskCard` and `useLeaveWarning` are shared with New project. New request shows the limit at the top and turns Send off. The Accept dialog says what comes next.
+
+**Tests**: `routes/projects.test.ts` +2 (order, all or none, employee 403), `routes/subadmin-tasks.test.ts` (404 outside their projects), `routes/clients.test.ts` +1 (the limit as a setting), `plugins/auth.test.ts` (both routes), shared and web unit cases, and `e2e/client-requests.spec.ts` on desktop and phone with a fake Ollama.
+
 ## Change 2026-12-16: erase a removed client's data on request; the owner deletes chats
 The user's answers to two open decisions: "YES it should be erased on request, and how long chats are kept until the client wants". "The client" is Leaders Key (the owner), so chats are kept until the owner deletes one; a client or an employee who wants a chat gone asks the owner.
 
@@ -1663,6 +1672,7 @@ Asked by the user: "If website is on but agent is not then don't count the time 
 - **Tests:** unit 953 (shared 120, face 14, server 429, agent 247, web 143). New: merge (late agent, within 3 min, replayed older heartbeat, no heartbeat), hours (late agent, never joined, waiting with grace, no flag), live board route (web start without agent, then the agent), web timer and session note, agent timer; e2e onboarding now plays the agent's heartbeat after Start day.
 
 ## Decisions
+- 2026-12-21: the user approved AI task suggestions on an empty project and the waiting-request limit as a setting. My calls: the AI reads only the owner's summary, never the client's request; sub-admins get the card on projects they run; the limit is one number for all clients.
 - 2026-12-16, the user's answers: a removed client's data is erased on request (the owner presses Erase data; it cannot be undone; projects stay); chats are kept until the owner deletes them (no automatic clean-up). My calls: erase only after Remove; the erased account stays as "Erased client" so projects and audit rows still point at something; client terms v2 say this and v1 clients keep working; employee consent v8 is not changed (ask the client whether employees need a v9).
 - Phase 19 (2026-12-16), the user's answers: "Request + status"; clients see no employee names; a client can never become an employee; only the owner handles client requests. My calls: the same 10-minute single-use code for clients; client registration asks name, company (optional), email, password, phone (optional) and the client terms, with no face scan, job role, device or agent; Accept makes a project (no tasks) with a name and summary the owner writes for the team, since the client terms promise that only the owner reads the client's text (security review); Decline has an optional reason the client sees; progress = completed / all tasks, rounded down; at most 10 waiting requests and 20 requests per 15 minutes per client; the owner can give a client a password-reset code and Remove / Bring back a client.
 (Record decisions made with the client, e.g. answers to PRD open questions.)
@@ -1745,6 +1755,7 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 
 ## Manual checks pending
 (Things a human must verify on real devices.)
+- [ ] Change 2026-12-21 [TEST]: with the real AI model, accept a client request, Generate tasks, edit, save, send one.
 - [ ] Phase 19 [SETUP]: run `pnpm db:migrate` (clients, project requests), then restart `pnpm dev`.
 - [ ] Phase 19 [LEGAL]: send the client terms (`client-2026-12-v1`) to the client for approval.
 - [ ] Phase 19 [DECISION]: confirm my calls above (no face scan for clients, Accept makes a project with no tasks from the owner's own name and summary, progress by tasks, 10 waiting requests).

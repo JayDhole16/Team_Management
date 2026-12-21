@@ -144,6 +144,10 @@ describe('project draft', () => {
     });
   });
 
+  it('reset clears a saved or discarded draft', () => {
+    expect(run({ type: 'manual' }, { type: 'reset' })).toEqual(initialDraft);
+  });
+
   it('knows when leaving would lose work', () => {
     expect(hasUnsavedWork(initialDraft)).toBe(false);
     expect(hasUnsavedWork(run({ type: 'brief', value: '  ' }))).toBe(false);

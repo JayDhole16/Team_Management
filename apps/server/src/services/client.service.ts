@@ -1,8 +1,9 @@
 import {
-  PROJECT_REQUESTS_PENDING_MAX,
   clientProgress,
+  requestLimitText,
   type Client,
   type ClientRequest,
+  type ClientRequestLimit,
   type AcceptRequestBody,
   type DeclineRequestBody,
   type OwnerRequest,
@@ -22,12 +23,8 @@ import type { ServiceContext } from './context';
 // requests; a client sees their own requests and, once accepted, the project's stage and
 // percentage, never task titles or the people working on it. Request text is never logged.
 
-const tooManyPending = () =>
-  new AppError(
-    409,
-    'TOO_MANY_PENDING_REQUESTS',
-    `You have ${PROJECT_REQUESTS_PENDING_MAX} requests waiting for a reply. Please wait for the owner to answer them.`,
-  );
+const tooManyPending = (max: number) =>
+  new AppError(409, 'TOO_MANY_PENDING_REQUESTS', requestLimitText(max));
 const alreadyDecided = () =>
   new AppError(409, 'REQUEST_ALREADY_DECIDED', 'This request was already answered.');
 
@@ -199,7 +196,7 @@ export async function reactivateClient(
   return toClient(after);
 }
 
-/** Client: sends a project request to the owner. Rate-limited; at most 10 waiting at a time. */
+/** Client: sends a project request to the owner. Rate-limited, with a limit on how many wait. */
 export async function createRequest(
   ctx: ServiceContext,
   client: User,
@@ -207,12 +204,13 @@ export async function createRequest(
 ): Promise<ClientRequest> {
   requireClient(client);
   if (ctx.limiters.projectRequests.isBlocked(client.id)) throw rateLimited();
+  const max = ctx.env.CLIENT_PENDING_REQUESTS_MAX;
   const now = ctx.clock();
   const row = await ctx.data.transaction(async (repos) => {
     // Two requests at the same moment cannot both pass the limit.
     await repos.clients.lockClient(client.id);
-    if ((await repos.clients.countPending(client.id)) >= PROJECT_REQUESTS_PENDING_MAX) {
-      throw tooManyPending();
+    if ((await repos.clients.countPending(client.id)) >= max) {
+      throw tooManyPending(max);
     }
     const created = await repos.clients.createRequest({
       clientId: client.id,
@@ -263,6 +261,15 @@ async function withProgress(
 export async function listMyRequests(ctx: ServiceContext, client: User): Promise<ClientRequest[]> {
   requireClient(client);
   return withProgress(ctx, await ctx.data.repos.clients.listForClient(client.id));
+}
+
+/** Client: how many of their requests wait and how many may, so the page says it up front. */
+export async function requestLimit(ctx: ServiceContext, client: User): Promise<ClientRequestLimit> {
+  requireClient(client);
+  return {
+    waiting: await ctx.data.repos.clients.countPending(client.id),
+    max: ctx.env.CLIENT_PENDING_REQUESTS_MAX,
+  };
 }
 
 /** Owner: requests, waiting ones first. */

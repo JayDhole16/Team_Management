@@ -87,6 +87,12 @@ export const ProjectCreateBodySchema = z
   .strict();
 export type ProjectCreateBody = z.infer<typeof ProjectCreateBodySchema>;
 
+/** POST /projects/:id/tasks/bulk: several reviewed tasks at once (all are saved, or none). */
+export const ProjectTasksBodySchema = z
+  .object({ tasks: z.array(TaskCreateBodySchema).min(1).max(PROJECT_MAX_TASKS) })
+  .strict();
+export type ProjectTasksBody = z.infer<typeof ProjectTasksBodySchema>;
+
 export const ProjectPatchBodySchema = z
   .object({
     title: ProjectTitleSchema.optional(),

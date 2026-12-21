@@ -1,5 +1,5 @@
 import { fakeDescriptor } from '@lk/face';
-import { FACE_MODEL_VERSION } from '@lk/shared';
+import { CLIENT_TERMS_VERSION, FACE_MODEL_VERSION } from '@lk/shared';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 export const E2E_API_PORT = 4100;
@@ -54,7 +54,12 @@ export function uniqueEmail(tag: string): string {
 }
 
 /** Log in through the login page and wait for the role's home page. */
-export async function loginAs(page: Page, email: string, password: string, home: '/owner' | '/me') {
+export async function loginAs(
+  page: Page,
+  email: string,
+  password: string,
+  home: '/owner' | '/me' | '/client',
+) {
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
@@ -143,6 +148,54 @@ export async function createEmployeeViaApi(
   // Log the owner's API login out again so the refresh token does not linger.
   await request.post('/api/v1/auth/logout');
   return { email, password: EMPLOYEE_PASSWORD };
+}
+
+/** Phase 19: a client account through the API (owner code -> claim -> register). */
+export async function createClientViaApi(request: APIRequestContext, name: string) {
+  const code = await asOwner(request, async (token) => {
+    const res = await request.post('/api/v1/codes/client-invite', {
+      headers: { authorization: `Bearer ${token}` },
+      data: {},
+    });
+    expect(res.status()).toBe(201);
+    return ((await res.json()) as { data: { code: string } }).data.code;
+  });
+  const claim = await request.post('/api/v1/register/claim', { data: { code } });
+  expect(claim.ok()).toBeTruthy();
+  const token = ((await claim.json()) as { data: { registrationToken: string } }).data
+    .registrationToken;
+  const email = uniqueEmail('client');
+  const res = await request.post('/api/v1/register/client', {
+    data: {
+      token,
+      name,
+      email,
+      password: EMPLOYEE_PASSWORD,
+      termsAccepted: true,
+      termsVersion: CLIENT_TERMS_VERSION,
+    },
+  });
+  expect(res.status()).toBe(201);
+  return { email, password: EMPLOYEE_PASSWORD };
+}
+
+/** Phase 19: sends project requests as a client. */
+export async function sendRequestsViaApi(
+  request: APIRequestContext,
+  client: { email: string; password: string },
+  titles: string[],
+) {
+  const login = await request.post('/api/v1/auth/login', { data: client });
+  expect(login.ok()).toBeTruthy();
+  const token = ((await login.json()) as { data: { accessToken: string } }).data.accessToken;
+  for (const title of titles) {
+    const res = await request.post('/api/v1/client/requests', {
+      headers: { authorization: `Bearer ${token}` },
+      data: { title, description: `${title}: the client's private words.` },
+    });
+    expect(res.status()).toBe(201);
+  }
+  await request.post('/api/v1/auth/logout');
 }
 
 /** Signs in as the owner through the API, runs `fn` with the token, then signs out again. */

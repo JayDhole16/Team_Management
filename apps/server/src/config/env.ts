@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_FACE_DUPLICATE_THRESHOLD,
   DEFAULT_FACE_MATCH_THRESHOLD,
+  PROJECT_REQUESTS_PENDING_MAX,
   PlainLanguageSchema,
   SemverSchema,
 } from '@lk/shared';
@@ -73,6 +74,13 @@ const EnvSchema = LlmEnvSchema.extend({
   /** Average CPU over 2 min that counts as background work (renders, exports; PRD Q7). */
   IDLE_CPU_PERCENT: z.coerce.number().int().min(5).max(100).default(40),
   CLAIM_GLOBAL_FAILURE_CAP: z.coerce.number().int().min(10).default(50),
+  /** Project requests one client may have waiting for the owner's answer (Phase 19). */
+  CLIENT_PENDING_REQUESTS_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(PROJECT_REQUESTS_PENDING_MAX),
   /** A session whose agent goes silent this long is closed at its last heartbeat (PRD: 3 min). */
   SESSION_AUTOCLOSE_AFTER_SEC: z.coerce.number().int().min(60).max(3600).default(180),
   /** A session that never got an agent heartbeat is closed this many hours after it started. */

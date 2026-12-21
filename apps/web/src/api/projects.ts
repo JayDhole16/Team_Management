@@ -6,6 +6,7 @@ import {
   type ProjectCreateBody,
   type ProjectDetail,
   type ProjectPatchBody,
+  type ProjectTasksBody,
   type Task,
   type TaskCreateBody,
 } from '@lk/shared';
@@ -27,6 +28,10 @@ export const updateProject = (id: string, body: ProjectPatchBody): Promise<Proje
 
 export const addProjectTask = (id: string, body: TaskCreateBody): Promise<Task> =>
   apiPost(`${path(id)}/tasks`, TaskSchema, body);
+
+/** Several reviewed tasks at once: all are saved or none. */
+export const addProjectTasks = (id: string, body: ProjectTasksBody): Promise<ProjectDetail> =>
+  apiPost(`${path(id)}/tasks/bulk`, ProjectDetailSchema, body);
 
 /** Phase 14, owner only: give the project to a sub-admin, or take it back (`null`). */
 export const setProjectManager = (id: string, managerId: string | null): Promise<ProjectDetail> =>

@@ -38,7 +38,8 @@ export type DraftAction =
   | { type: 'field'; field: 'title' | 'summary'; value: string }
   | { type: 'task'; key: number; patch: DraftTaskPatch }
   | { type: 'remove-task'; key: number }
-  | { type: 'add-task' };
+  | { type: 'add-task' }
+  | { type: 'reset' };
 
 export const initialDraft: ProjectDraft = {
   brief: '',
@@ -119,6 +120,8 @@ export function draftReducer(state: ProjectDraft, action: DraftAction): ProjectD
         tasks: [...state.tasks, emptyTask(state.nextKey)],
         nextKey: state.nextKey + 1,
       };
+    case 'reset':
+      return initialDraft;
   }
 }
 

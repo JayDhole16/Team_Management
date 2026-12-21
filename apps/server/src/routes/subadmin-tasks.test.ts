@@ -262,6 +262,34 @@ describe('projects and tasks for sub-admins (Phase 14)', () => {
       assigneeId: rahul.userId,
     });
 
+    // Several tasks at once: only in a project they run.
+    const several = {
+      tasks: [
+        {
+          title: 'Footer',
+          descriptionTechnical: 'Build the footer.',
+          jobRoleId: null,
+          priority: 'LOW',
+          source: 'AI_BREAKDOWN',
+        },
+      ],
+    };
+    const other = await h.db.project.create({
+      data: {
+        title: 'Not theirs',
+        summaryTechnical: 'x',
+        createdById: (await h.db.user.findFirstOrThrow({ where: { role: 'OWNER' } })).id,
+      },
+    });
+    const outside = await call(
+      'POST',
+      `/api/v1/projects/${other.id}/tasks/bulk`,
+      lena.accessToken,
+      several,
+    );
+    expect(outside.statusCode).toBe(404);
+    expect(await h.db.task.count({ where: { projectId: other.id } })).toBe(0);
+
     const edit = await call('PATCH', `/api/v1/tasks/${cart.id}`, lena.accessToken, {
       priority: 'LOW',
     });

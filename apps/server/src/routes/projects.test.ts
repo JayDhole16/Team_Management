@@ -172,6 +172,81 @@ describe('projects', () => {
     expect(project.tasks.every((t) => t.project?.summaryTechnical.includes('COD'))).toBe(true);
   });
 
+  it('adds several reviewed tasks to an empty project, in order; all or none', async () => {
+    const made = await create({
+      title: 'Acme website',
+      summaryTechnical: 'Five pages.',
+      tasks: [],
+    });
+    const { id } = ProjectDetailSchema.parse(made.json<{ data: unknown }>().data);
+    const bulk = (payload: unknown, token = owner, projectId = id) =>
+      h.app.inject({
+        method: 'POST',
+        url: `/api/v1/projects/${projectId}/tasks/bulk`,
+        headers: bearer(token),
+        payload: payload as object,
+      });
+    // One unknown role: nothing is saved.
+    const bad = body().tasks.map((t, i) => (i === 2 ? { ...t, jobRoleId: randomUUID() } : t));
+    const refused = await bulk({ tasks: bad });
+    expect(refused.statusCode).toBe(400);
+    expect(ApiErrorSchema.parse(refused.json()).error.code).toBe('UNKNOWN_JOB_ROLE');
+    expect((await bulk({ tasks: [] })).statusCode).toBe(400);
+    expect((await bulk({ tasks: Array(41).fill(body().tasks[0]) })).statusCode).toBe(400);
+    expect((await bulk({ tasks: body().tasks, title: 'x' })).statusCode).toBe(400);
+    expect((await bulk({ tasks: body().tasks }, owner, randomUUID())).statusCode).toBe(404);
+    expect(await h.db.task.count()).toBe(0);
+
+    const res = await bulk({ tasks: body().tasks });
+    expect(res.statusCode, res.body).toBe(201);
+    const project = ProjectDetailSchema.parse(res.json<{ data: unknown }>().data);
+    expect(project.tasks.map((t) => t.title)).toEqual(['Cart page', 'Payment API', 'Banner']);
+    expect(project.counts.UNASSIGNED).toBe(3);
+    expect(project.summaryTechnical).toBe('Five pages.');
+
+    const rahul = await h.registerEmployee({ email: 'rahul@example.com' });
+    expect((await bulk({ tasks: body().tasks }, rahul.accessToken)).statusCode).toBe(403);
+    expect(await h.db.task.count()).toBe(3);
+  });
+
+  it('adding several tasks is atomic: a failure on a later one leaves none', async () => {
+    let calls = 0;
+    const failing = await createHarness({
+      data: (real): DataAccess => ({
+        repos: real.repos,
+        transaction: (fn) =>
+          real.transaction((repos) =>
+            fn({
+              ...repos,
+              tasks: {
+                ...repos.tasks,
+                create: async (data) => {
+                  calls += 1;
+                  if (calls === 2) throw new Error('simulated failure on the second task');
+                  return repos.tasks.create(data);
+                },
+              },
+            }),
+          ),
+      }),
+    });
+    const token = await failing.ownerToken();
+    const made = await create(
+      { title: 'Acme website', summaryTechnical: 'Five pages.', tasks: [] },
+      token,
+      failing.app,
+    );
+    const { id } = ProjectDetailSchema.parse(made.json<{ data: unknown }>().data);
+    const res = await failing.app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${id}/tasks/bulk`,
+      headers: bearer(token),
+      payload: { tasks: body(failing.role).tasks },
+    });
+    expect(res.statusCode).toBe(500);
+    expect(await failing.db.task.count()).toBe(0);
+  });
+
   it('404 for an unknown project; strict bodies', async () => {
     const missing = await h.app.inject({
       method: 'GET',

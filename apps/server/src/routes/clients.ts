@@ -22,6 +22,7 @@ import {
   listOwnerRequests,
   pendingRequestCount,
   reactivateClient,
+  requestLimit,
 } from '../services/client.service';
 import type { ServiceContext } from '../services/context';
 
@@ -84,6 +85,10 @@ export function registerClientRoutes(app: FastifyInstance, ctx: ServiceContext) 
 
   app.get('/api/v1/client/requests', client, async (request) => ({
     data: await listMyRequests(ctx, currentUser(request)),
+  }));
+
+  app.get('/api/v1/client/requests/limit', client, async (request) => ({
+    data: await requestLimit(ctx, currentUser(request)),
   }));
 
   app.post('/api/v1/client/requests', client, async (request, reply) => {

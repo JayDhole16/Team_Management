@@ -4,6 +4,7 @@ import type {
   ProjectDetail,
   ProjectManagerBody,
   ProjectPatchBody,
+  ProjectTasksBody,
   Task,
   TaskCreateBody,
   TaskStatusCounts,
@@ -171,6 +172,38 @@ export async function addProjectTask(
   });
   announceWork(ctx, task.id, projectId);
   return toTask(task, viewer, 0);
+}
+
+/**
+ * Several reviewed tasks at once (the AI's plan for a project that has none, e.g. one made from a
+ * client's request): all are saved or none, unsent, in the order they were written.
+ */
+export async function addProjectTasks(
+  ctx: ServiceContext,
+  viewer: WorkViewer,
+  projectId: string,
+  body: ProjectTasksBody,
+): Promise<ProjectDetail> {
+  const now = ctx.clock();
+  await findProject(ctx.data.repos, viewer, projectId);
+  await assertJobRolesExist(
+    ctx.data.repos,
+    body.tasks.map((t) => t.jobRoleId),
+  );
+  const detail = await ctx.data.transaction(async (repos) => {
+    for (const [index, task] of body.tasks.entries()) {
+      await repos.tasks.create({
+        ...task,
+        projectId,
+        createdById: viewer.userId,
+        // 1 ms apart, as in createProject: the page lists tasks in the order written.
+        createdAt: new Date(now.getTime() + index),
+      });
+    }
+    return projectDetail(repos, viewer, projectId, now);
+  });
+  announceWork(ctx, null, projectId);
+  return detail;
 }
 
 /**

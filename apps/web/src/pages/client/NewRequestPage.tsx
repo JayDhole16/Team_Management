@@ -2,12 +2,21 @@ import {
   PROJECT_REQUEST_DESCRIPTION_MAX,
   PROJECT_REQUEST_TITLE_MAX,
   ProjectRequestBodySchema,
+  requestLimitText,
 } from '@lk/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
-import { CLIENT_REQUESTS_KEY, sendProjectRequest } from '../../api/clients';
-import { Button, Card, ErrorBox, Field, PageHeader, TextAreaField } from '../../components/ui';
+import { CLIENT_REQUESTS_KEY, fetchRequestLimit, sendProjectRequest } from '../../api/clients';
+import {
+  Button,
+  Card,
+  ErrorBox,
+  Field,
+  Notice,
+  PageHeader,
+  TextAreaField,
+} from '../../components/ui';
 import { useToasts } from '../../components/Toasts';
 
 /** Phase 19: a client tells the owner about a project. The owner accepts or declines it. */
@@ -18,6 +27,12 @@ export function NewRequestPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [showErrors, setShowErrors] = useState(false);
+  // Said before they write a long request. If it cannot be read, the server still decides.
+  const limit = useQuery({
+    queryKey: [...CLIENT_REQUESTS_KEY, 'limit'],
+    queryFn: fetchRequestLimit,
+  });
+  const full = limit.data !== undefined && limit.data.waiting >= limit.data.max;
   const send = useMutation({
     mutationFn: sendProjectRequest,
     onSuccess: () => {
@@ -30,12 +45,16 @@ export function NewRequestPage() {
       });
       void navigate('/client');
     },
+    // Another tab may have used the last place: read the limit again.
+    onError: () =>
+      void queryClient.invalidateQueries({ queryKey: [...CLIENT_REQUESTS_KEY, 'limit'] }),
   });
   const titleOk = ProjectRequestBodySchema.shape.title.safeParse(title).success;
   const descriptionOk = ProjectRequestBodySchema.shape.description.safeParse(description).success;
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (full) return;
     if (!titleOk || !descriptionOk) {
       setShowErrors(true);
       return;
@@ -46,6 +65,7 @@ export function NewRequestPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="New project request" />
+      {full && limit.data && <Notice tone="amber">{requestLimitText(limit.data.max)}</Notice>}
       <Card>
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <Field
@@ -72,8 +92,8 @@ export function NewRequestPage() {
                 : undefined
             }
           />
-          <ErrorBox error={send.error} />
-          <Button type="submit" className="w-full" loading={send.isPending}>
+          {!full && <ErrorBox error={send.error} />}
+          <Button type="submit" className="w-full" loading={send.isPending} disabled={full}>
             Send request
           </Button>
         </form>

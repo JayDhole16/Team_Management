@@ -1,4 +1,5 @@
 import {
+  ClientRequestLimitSchema,
   ClientRequestSchema,
   ClientSchema,
   OwnerRequestSchema,
@@ -6,6 +7,7 @@ import {
   type AcceptRequestBody,
   type Client,
   type ClientRequest,
+  type ClientRequestLimit,
   type DeclineRequestBody,
   type OwnerRequest,
   type ProjectRequestBody,
@@ -52,6 +54,10 @@ export const declineProjectRequest = (
 /** The client's own requests. */
 export const listMyRequests = (): Promise<ClientRequest[]> =>
   apiGet('/client/requests', z.array(ClientRequestSchema));
+
+/** How many of them wait for an answer, and how many may. */
+export const fetchRequestLimit = (): Promise<ClientRequestLimit> =>
+  apiGet('/client/requests/limit', ClientRequestLimitSchema);
 
 export const sendProjectRequest = (body: ProjectRequestBody): Promise<ClientRequest> =>
   apiPost('/client/requests', ClientRequestSchema, body);

@@ -141,6 +141,7 @@ The token is a secret: whoever has it can run the client's tunnel. It is stored 
 | `OLLAMA_BASE_URL` | `http://host.docker.internal:11434`: Ollama on this PC, seen from Docker. |
 | `PLAIN_LANGUAGE` | `english` (default) or `hinglish` for the owner's plain-language text. |
 | `FACE_MATCH_THRESHOLD`, `FACE_DUPLICATE_THRESHOLD` | Face tuning (docs/PROGRESS.md, Phase 9). |
+| `CLIENT_PENDING_REQUESTS_MAX` | How many project requests one client may have waiting for an answer (1 to 100, default 10). |
 | `AGENT_MIN_VERSION` | Agents older than this must be reinstalled. |
 | `BACKUP_DIR`, `BACKUP_KEEP_DAYS` | Where nightly backups go, and how many days are kept. |
 | `JWT_SECRET`, `REFRESH_TOKEN_SECRET`, `CODE_HASH_SECRET`, `FACE_ENCRYPTION_KEY`, `POSTGRES_PASSWORD`, `VAPID_*` | Generated secrets. **Never change them** after the first start. A new `FACE_ENCRYPTION_KEY` makes every face scan and photo unreadable; new token secrets sign everyone out. |

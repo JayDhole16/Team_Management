@@ -6,6 +6,7 @@ import {
   ChatContactsSchema,
   ChatSummarySchema,
   ClientClaimSchema,
+  ClientRequestLimitSchema,
   ClientRequestSchema,
   ClientSchema,
   ClientTermsSchema,
@@ -32,8 +33,18 @@ const KEYS = {
   auth: 'tBHItJI5svbpez7KI4CCXg',
 };
 
-async function setup(opts: { push?: ReturnType<typeof fakePushSender>; logs?: boolean } = {}) {
-  const h = await createHarness({ captureLogs: opts.logs, push: opts.push?.sender ?? null });
+async function setup(
+  opts: {
+    push?: ReturnType<typeof fakePushSender>;
+    logs?: boolean;
+    env?: Record<string, string>;
+  } = {},
+) {
+  const h = await createHarness({
+    captureLogs: opts.logs,
+    push: opts.push?.sender ?? null,
+    env: opts.env,
+  });
   const rahul = await h.registerEmployee({
     email: 'rahul@example.com',
     body: { name: 'Rahul Sharma', jobRoleId: h.role('frontend_developer').id },
@@ -238,6 +249,7 @@ describe('clients (Phase 19)', () => {
         ['GET', '/api/v1/project-requests'],
         ['GET', '/api/v1/project-requests/pending-count'],
         ['GET', '/api/v1/client/requests'],
+        ['GET', '/api/v1/client/requests/limit'],
         ['POST', '/api/v1/client/requests'],
       ] as const) {
         const res = await t.call(method, url, token, method === 'POST' ? {} : undefined);
@@ -378,6 +390,28 @@ describe('clients (Phase 19)', () => {
       data: { status: 'DECLINED', decidedAt: t.h.clock.now() },
     });
     expect((await t.newRequest(token)).statusCode).toBe(429);
+  });
+
+  it('the limit on waiting requests is a server setting the client sees up front', async () => {
+    const t = await setup({ env: { CLIENT_PENDING_REQUESTS_MAX: '2' } });
+    const { token } = await t.registerClient();
+    const other = await t.registerClient('vikram@globex.example', 'Vikram Shah');
+    const limit = async (tok: string) =>
+      t.data(await t.call('GET', '/api/v1/client/requests/limit', tok), ClientRequestLimitSchema);
+    expect(await limit(token)).toEqual({ waiting: 0, max: 2 });
+    const first = t.data(await t.newRequest(token), ClientRequestSchema);
+    expect((await t.newRequest(token)).statusCode).toBe(201);
+    expect(await limit(token)).toEqual({ waiting: 2, max: 2 });
+    // Only their own count.
+    expect(await limit(other.token)).toEqual({ waiting: 0, max: 2 });
+    const capped = await t.newRequest(token);
+    expect(capped.statusCode).toBe(409);
+    expect(ApiErrorSchema.parse(capped.json()).error.message).toContain('You have 2 requests');
+    // Accepted requests do not count: the client can send the next one.
+    expect((await t.accept(first.id)).statusCode).toBe(200);
+    expect(await limit(token)).toEqual({ waiting: 1, max: 2 });
+    expect((await t.newRequest(token)).statusCode).toBe(201);
+    expect((await t.call('GET', '/api/v1/client/requests/limit', t.owner)).statusCode).toBe(403);
   });
 
   it('chat: a client talks only with the owner', async () => {

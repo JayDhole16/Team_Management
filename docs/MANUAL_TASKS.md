@@ -156,6 +156,10 @@ Tags: [DECISION] ask the client · [SETUP] install or configure · [TEST] check 
 - [SETUP] On the server PC: run `deploy\update.ps1` (or `update.sh`); it applies the `client_erasure` migration. No agent rebuild.
 - [TEST] On a phone: delete a test chat (the other person's open chat says it is gone); Remove a test client, then Erase data: their card says Erased, they cannot log in, and their project stays on Projects.
 
+## Change 2026-12-21: AI task suggestions for an accepted request; the request limit
+- [SETUP] On the server PC: run `deploy\update.ps1` (or `update.sh`). No migration and no agent rebuild. It adds `CLIENT_PENDING_REQUESTS_MAX=10` to `deploy\.env`; change it there if a client needs more waiting requests.
+- [TEST] Accept a client request, press **Generate tasks with AI** on the new project, change one suggestion, save, and send a task to an employee. Check the AI's suggestions with a real summary: the automatic tests use a fake AI.
+
 ## After delivery (tell the client)
 - Keep the GPU PC updated and on UPS power; check backups monthly.
 - After a macOS update, re-check the agent's permissions.

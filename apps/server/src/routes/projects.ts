@@ -3,6 +3,7 @@ import {
   ProjectCreateBodySchema,
   ProjectManagerBodySchema,
   ProjectPatchBodySchema,
+  ProjectTasksBodySchema,
   TaskCreateBodySchema,
 } from '@lk/shared';
 import type { FastifyInstance } from 'fastify';
@@ -11,6 +12,7 @@ import { currentUser, currentWorkViewer } from '../plugins/auth';
 import type { ServiceContext } from '../services/context';
 import {
   addProjectTask,
+  addProjectTasks,
   createProject,
   getProject,
   listProjects,
@@ -62,5 +64,13 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: ServiceContext)
     return reply
       .code(201)
       .send({ data: await addProjectTask(ctx, currentWorkViewer(request), id, body) });
+  });
+
+  app.post('/api/v1/projects/:id/tasks/bulk', ownerOrSubAdmin, async (request, reply) => {
+    const { id } = IdParams.parse(request.params);
+    const body = ProjectTasksBodySchema.parse(request.body);
+    return reply
+      .code(201)
+      .send({ data: await addProjectTasks(ctx, currentWorkViewer(request), id, body) });
   });
 }

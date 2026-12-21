@@ -85,8 +85,25 @@ export const ERASED_CLIENT_NAME = 'Erased client';
 
 export const PROJECT_REQUEST_TITLE_MAX = 120;
 export const PROJECT_REQUEST_DESCRIPTION_MAX = 4000;
-/** At most this many requests waiting for the owner per client. */
+/**
+ * At most this many requests waiting for the owner per client, unless the server's
+ * CLIENT_PENDING_REQUESTS_MAX says otherwise. Answered requests do not count.
+ */
 export const PROJECT_REQUESTS_PENDING_MAX = 10;
+
+/** GET /client/requests/limit: how many of the client's requests wait, and how many may. */
+export const ClientRequestLimitSchema = z.object({
+  waiting: z.number().int().min(0),
+  max: z.number().int().min(1),
+});
+export type ClientRequestLimit = z.infer<typeof ClientRequestLimitSchema>;
+
+/** What a client reads at the limit (the New request page and the server's refusal). */
+export function requestLimitText(max: number): string {
+  return max === 1
+    ? 'You have 1 request waiting for an answer from Leaders Key. You can send a new one when it is answered.'
+    : `You have ${max} requests waiting for an answer from Leaders Key. You can send a new one when one of them is answered.`;
+}
 
 /**
  * Like safeText, but the minimum counts characters as PostgreSQL does (code points), so two emoji

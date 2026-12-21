@@ -7,6 +7,7 @@ import {
   CLIENT_TERMS_TEXT,
   clientProgress,
   clientRequestStatusText,
+  requestLimitText,
 } from './clients';
 
 describe('client progress (Phase 19)', () => {
@@ -89,6 +90,11 @@ describe('client request text (Phase 19 review)', () => {
       AcceptRequestBodySchema.safeParse({ title: 'Acme site', summary: 'x', clientId: 'y' })
         .success,
     ).toBe(false);
+  });
+
+  it('says how many requests wait when no more can be sent', () => {
+    expect(requestLimitText(10)).toMatch(/^You have 10 requests waiting .* one of them/);
+    expect(requestLimitText(1)).toMatch(/^You have 1 request waiting /);
   });
 
   it('names refuse invisible direction characters', () => {
