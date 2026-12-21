@@ -213,6 +213,8 @@ export const TaskSchema = MyTaskSchema.extend({
   assigneeId: IdSchema.nullable(),
   assigneeName: z.string().nullable(),
   createdAt: z.iso.datetime(),
+  /** Whether this viewer may edit it: not completed, and for a sub-admin never sent by the owner. */
+  canEdit: z.boolean(),
 });
 export type Task = z.infer<typeof TaskSchema>;
 

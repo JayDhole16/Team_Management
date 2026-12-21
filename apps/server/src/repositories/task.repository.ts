@@ -2,11 +2,15 @@ import type { Prisma, TaskStatus } from '../generated/prisma/client';
 import type { TaskViewer } from '../lib/viewer';
 import type { Db } from './index';
 
-/** What every task read returns: the project summary, the assignee's and the writer's name. */
+/**
+ * What every task read returns: the project summary, the assignee's and the writer's name, and
+ * whether the owner ever sent it (`events`: at most one row; the owner's only events are sends).
+ */
 export const taskInclude = {
   project: { select: { id: true, title: true, summaryTechnical: true, managerId: true } },
   assignee: { select: { name: true, workType: true } },
   createdBy: { select: { name: true, role: true } },
+  events: { where: { byUser: { role: 'OWNER' } }, select: { id: true }, take: 1 },
 } satisfies Prisma.TaskInclude;
 
 export type TaskRow = Prisma.TaskGetPayload<{ include: typeof taskInclude }>;

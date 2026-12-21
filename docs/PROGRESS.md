@@ -974,7 +974,7 @@ Client change request of 2026-12-09; the user's answers of 2026-12-10 are under 
 - `pnpm lint` failed on line endings of files edited mid-review; reformatted.
 
 **Reviews, left as they are**
-- A sub-admin may edit (not only pass on) a task the owner sent to them; it follows "a sub-admin may change everything they see" and edits of sent tasks are audited. See Manual checks.
+- (Changed 2026-12-21: no longer allowed.) A sub-admin may edit (not only pass on) a task the owner sent to them; it follows "a sub-admin may change everything they see" and edits of sent tasks are audited. See Manual checks.
 - Revoking all of a sub-admin's grants keeps `manager_id` (they get 403 until access returns; the owner's project page says "no sub-admin access now"); a later grant to any department brings the project back. Remove clears it.
 - The AI limit is per user (60 calls / 15 min); several sub-admins can now queue work on the one GPU at once. A global cap belongs with Phase 12 hardening.
 - A revoke, takeback or job-role move that commits during an in-flight request can still let that one request through (the scope is read at its start).
@@ -1144,6 +1144,16 @@ Client request: "while adding employee ask for full time and part time; part tim
 - **Tests:** shared `schedule.test.ts` (14); server `schedule.test.ts` (4), part-time cases in `workday-rules.test.ts` and `salary-calc.test.ts`, `routes/part-time.test.ts` (invite -> registration copy, strict complete body, owner-only 403s, freelancer refusals, notices/alerts at their hours, short day), `routes/salary.test.ts` moved to the 1st; web `employeePatch`, `salary`, `workday` cases.
 - **Security review** (2026-12-15): nothing critical or high; rules 8 and 9 hold, amounts are in no log, audit, socket or push. Fixed: (1) Medium: a part-timer's time-at-work limit is their hours + 1 hour, or + their break time if longer (2 Lunch + 4 Tea is 2 hours), and DAY_OVER_9H alerts store that limit in `workday_target_minutes`; (2) a finished code (used, revoked, expired) keeps no salary or rate (cleared in the same UPDATE; migration `20261215190000_part_time_checks` adds the check and clears old rows); (3) more database checks: 15-minute steps, terms only on invites, salary and rate limits, a rate only with a salary, a freelancer is always full time; (4) `planBreak` reads the work type and schedule again under the lock; (5) tests that sub-admins get 403 on the code list, invites, the schedule and the salary.
 - **Note:** the desktop agent builds its notice texts from the shared package: rebuild and reinstall the agents, or a part-timer's agent shows "Your 8 hours are done" at their own target time.
+
+## Change 2026-12-21: a sub-admin cannot edit a task the owner sent
+The user's request: "sub admin can't edit tasks assigned by owner". It settles the open Phase 14 question and changes answer (1) of Phase 14. No migration.
+
+**Built**
+- Server: `mayEditSentTask` (`lib/viewer.ts`). "Sent by the owner" is read from the task's history (`task_status_events` by an OWNER user), so it also covers older tasks and stays true after a sub-admin passes the task on. `PATCH /tasks/:id` answers 403 `OWNER_TASK`; tasks carry `canEdit`.
+- Web: no **Edit** on those tasks for a sub-admin (project page and Team tasks), with "Only the owner can edit this task."
+- Unchanged for a sub-admin: passing the task on, editing tasks they sent themselves, and editing or deleting tasks not sent yet in a project they run.
+
+**Tests**: `routes/subadmin-tasks.test.ts` +1 (direct, passed on, and a project task before and after the owner sends it; the owner still edits), `e2e/subadmin-tasks.spec.ts` on desktop and phone.
 
 ## Change 2026-12-21: AI task suggestions for an accepted request; the request limit shown first
 Two rough edges in Phase 19: Accept left the owner with an empty project, and a client learned about the limit of 10 waiting requests only after writing a whole request. No migration.
@@ -1672,6 +1682,7 @@ Asked by the user: "If website is on but agent is not then don't count the time 
 - **Tests:** unit 953 (shared 120, face 14, server 429, agent 247, web 143). New: merge (late agent, within 3 min, replayed older heartbeat, no heartbeat), hours (late agent, never joined, waiting with grace, no flag), live board route (web start without agent, then the agent), web timer and session note, agent timer; e2e onboarding now plays the agent's heartbeat after Start day.
 
 ## Decisions
+- 2026-12-21, the user: a sub-admin cannot edit a task the owner assigned. My calls: "assigned" means sent by the owner at any time; passing it on stays allowed; an unsent task in a project given to a sub-admin stays theirs to prepare, also when the owner wrote it.
 - 2026-12-21: the user approved AI task suggestions on an empty project and the waiting-request limit as a setting. My calls: the AI reads only the owner's summary, never the client's request; sub-admins get the card on projects they run; the limit is one number for all clients.
 - 2026-12-16, the user's answers: a removed client's data is erased on request (the owner presses Erase data; it cannot be undone; projects stay); chats are kept until the owner deletes them (no automatic clean-up). My calls: erase only after Remove; the erased account stays as "Erased client" so projects and audit rows still point at something; client terms v2 say this and v1 clients keep working; employee consent v8 is not changed (ask the client whether employees need a v9).
 - Phase 19 (2026-12-16), the user's answers: "Request + status"; clients see no employee names; a client can never become an employee; only the owner handles client requests. My calls: the same 10-minute single-use code for clients; client registration asks name, company (optional), email, password, phone (optional) and the client terms, with no face scan, job role, device or agent; Accept makes a project (no tasks) with a name and summary the owner writes for the team, since the client terms promise that only the owner reads the client's text (security review); Decline has an optional reason the client sees; progress = completed / all tasks, rounded down; at most 10 waiting requests and 20 requests per 15 minutes per client; the owner can give a client a password-reset code and Remove / Bring back a client.
@@ -1904,7 +1915,7 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - [ ] Phase 13 [DECISION]: confirm with the client: (a) a sub-admin's Acknowledge closes the alert for the owner too (the owner sees who did it); (b) after a job-role move, the new department's sub-admin sees the employee's earlier history too.
 - [ ] Phase 13 [TEST]: Remove a test employee: gone from Employees and Live, cannot sign in; Employees → Removed employees → Bring back; issue a face re-scan code for them.
 - [ ] Phase 14 [SETUP]: restart `pnpm dev` so it loads the new code (the migration is already applied to the dev database). On another machine: `pnpm db:migrate`.
-- [ ] Phase 14 [DECISION]: confirm with the client that a sub-admin may edit (title, description, priority) a task the owner sent to them, not only pass it on (edits of sent tasks are audited).
+- [x] Phase 14 [DECISION]: may a sub-admin edit a task the owner sent to them? No (the user, 2026-12-21): only pass it on.
 - [ ] Phase 14 [TEST]: give a project to a sub-admin (project page → Sub-admin); as the sub-admin (Team projects) assign its tasks to employees of their department (the list shows only them and "(me)"); check the Completion page as owner, sub-admin and employee, on desktop and on a phone.
 - [ ] Phase 15 [LEGAL][BLOCKER for real use]: get consent v2026-12-v6 approved (`packages/shared/src/schemas/consent.ts`): field workers' location only at Start day, "Check in here" and End day, used for visits and travelling allowance, only the owner sees it, kept 13 months, Google receives a point when the owner opens it in Google Maps; freelancers' computers are not restricted; sub-admins in "Who sees this data". The agent asks every employee to accept it at its next start; field workers accept it on the website before their next Start day. The paper form must say the same. Do not invite real field workers before it is approved.
 - [ ] Phase 15 [SETUP]: restart `pnpm dev` so it loads the new code (the migration is already applied to the dev database). On another machine: `pnpm db:migrate`.

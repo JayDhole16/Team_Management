@@ -2,7 +2,7 @@ import type { User } from '../generated/prisma/client';
 import type { TaskViewer } from '../lib/viewer';
 import type { ServiceContext } from './context';
 
-export { mayReadOriginal, type TaskViewer, type WorkViewer } from '../lib/viewer';
+export { mayEditSentTask, mayReadOriginal, type TaskViewer, type WorkViewer } from '../lib/viewer';
 
 /**
  * For routes open to every signed-in user (GET /completion): a sub-admin is recognised by their

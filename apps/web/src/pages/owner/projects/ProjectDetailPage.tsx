@@ -135,6 +135,9 @@ export function ProjectDetailPage({ scope = 'owner' }: { scope?: WorkScope }) {
                 {task.assignedAt && ` · sent ${formatDateTime(task.assignedAt)}`}
               </p>
               {sender && <p className="text-xs text-gray-600">{sender}</p>}
+              {open && !task.canEdit && (
+                <p className="text-xs text-gray-600">Only the owner can edit this task.</p>
+              )}
               <PlainText text={task.descriptionTechnical} className="text-sm text-gray-800" />
               {task.status === 'BLOCKED' && task.blockedReason && (
                 <p className="rounded-lg bg-red-50 p-2 text-sm text-red-800">
@@ -159,7 +162,7 @@ export function ProjectDetailPage({ scope = 'owner' }: { scope?: WorkScope }) {
                     {unsent ? 'Assign' : 'Send to someone else'}
                   </Button>
                 )}
-                {open && (
+                {task.canEdit && (
                   <Button variant="secondary" onClick={() => setForm({ kind: 'edit', task })}>
                     Edit
                   </Button>

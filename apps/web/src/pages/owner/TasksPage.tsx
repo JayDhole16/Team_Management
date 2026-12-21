@@ -254,11 +254,16 @@ function TaskList({
                 </p>
               )}
               {scope === 'owner' && <SetPriceForm task={task} />}
+              {task.status !== 'COMPLETED' && !task.canEdit && (
+                <p className="mt-2 text-xs text-gray-600">Only the owner can edit this task.</p>
+              )}
               {task.status !== 'COMPLETED' && (
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button variant="secondary" onClick={() => onEdit(task)}>
-                    Edit
-                  </Button>
+                  {task.canEdit && (
+                    <Button variant="secondary" onClick={() => onEdit(task)}>
+                      Edit
+                    </Button>
+                  )}
                   <Button variant="secondary" onClick={() => onAssign(task)}>
                     Send to someone else
                   </Button>

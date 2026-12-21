@@ -10,14 +10,14 @@ import {
   type TaskStatusBody,
 } from '@lk/shared';
 import type { Prisma } from '../generated/prisma/client';
-import { badRequest, conflict, notFound } from '../lib/errors';
+import { AppError, badRequest, conflict, notFound } from '../lib/errors';
 import type { Repos } from '../repositories';
 import { taskScopeWhere } from '../repositories/task.repository';
 import type { ServiceContext } from './context';
 import { toMyTask, toTask } from './mappers';
 import { assertJobRolesExist } from './project.service';
 import { trackedForTasks } from './task-time.service';
-import type { WorkViewer } from './viewer';
+import { mayEditSentTask, type WorkViewer } from './viewer';
 
 /** The board shows every open task, plus at most this many completed ones (newest first). */
 export const COMPLETED_TASK_LIMIT = 500;
@@ -154,7 +154,11 @@ export async function createDirectTask(
   return toTask(task, viewer, 0);
 }
 
-/** The owner (or a sub-admin, in scope) edits a task that is not completed yet. */
+/**
+ * The owner (or a sub-admin, in scope) edits a task that is not completed yet. A task the owner
+ * sent is edited only by the owner (2026-12-21). If the owner sends it while a sub-admin is
+ * saving, the assignee guard below refuses the save.
+ */
 export async function updateTask(
   ctx: ServiceContext,
   viewer: WorkViewer,
@@ -164,6 +168,13 @@ export async function updateTask(
   const task = await findTask(ctx.data.repos, viewer, id);
   if (task.status === 'COMPLETED') {
     throw conflict('A completed task cannot be changed.', 'TASK_COMPLETED');
+  }
+  if (!mayEditSentTask(viewer, task.events.length > 0)) {
+    throw new AppError(
+      403,
+      'OWNER_TASK',
+      'The owner sent this task, so only the owner can edit it.',
+    );
   }
   await assertJobRolesExist(ctx.data.repos, [patch.jobRoleId]);
   const updated = await ctx.data.transaction(async (repos) => {

@@ -353,6 +353,55 @@ describe('projects and tasks for sub-admins (Phase 14)', () => {
     expect(passed.statusCode, passed.body).toBe(200);
   });
 
+  it('cannot edit a task the owner sent, also after passing it on; the owner can', async () => {
+    await giveProject(store.id, lena.userId);
+    const cart = taskOf(store, 'Cart page');
+    const edit = (id: string, token: string) =>
+      call('PATCH', `/api/v1/tasks/${id}`, token, { title: 'Changed' });
+    const refused = async (id: string) => {
+      const res = await edit(id, lena.accessToken);
+      expect(res.statusCode, res.body).toBe(403);
+      expect(errorCode(res)).toBe('OWNER_TASK');
+    };
+    const canEdit = async (id: string, token = lena.accessToken) =>
+      must((await board(token)).find((t) => t.id === id)).canEdit;
+
+    // A direct task from the owner: to an employee of theirs, and to the sub-admin.
+    await refused(rahulDirect.id);
+    expect(await canEdit(rahulDirect.id)).toBe(false);
+    expect(await canEdit(rahulDirect.id, owner)).toBe(true);
+    const own = data(await directTask(owner, lena.userId, 'Review PRs'), TaskSchema);
+    expect(own.canEdit).toBe(true); // the owner's own answer
+    await refused(own.id);
+
+    // Passing it on still works, but does not make it theirs to edit.
+    const passed = await call('POST', `/api/v1/tasks/${own.id}/assign`, lena.accessToken, {
+      assigneeId: rahul.userId,
+    });
+    expect(passed.statusCode, passed.body).toBe(200);
+    expect(data(passed, TaskSchema).canEdit).toBe(false);
+    await refused(own.id);
+
+    // An unsent project task is theirs to prepare, until the owner sends it.
+    expect((await edit(cart.id, lena.accessToken)).statusCode).toBe(200);
+    await call('POST', `/api/v1/tasks/${cart.id}/assign`, owner, { assigneeId: rahul.userId });
+    await refused(cart.id);
+    const detail = data(
+      await call('GET', `/api/v1/projects/${store.id}`, lena.accessToken),
+      ProjectDetailSchema,
+    );
+    expect(detail.tasks.map((t) => t.canEdit)).toEqual([false, true]);
+
+    // A direct task they wrote and sent stays theirs.
+    const theirs = data(await directTask(lena.accessToken, rahul.userId, 'Fix login'), TaskSchema);
+    expect(theirs.canEdit).toBe(true);
+    expect((await edit(theirs.id, lena.accessToken)).statusCode).toBe(200);
+
+    // Nothing was written by the refused edits; the owner still edits everything.
+    expect((await h.db.task.findUniqueOrThrow({ where: { id: own.id } })).title).toBe('Review PRs');
+    expect((await edit(own.id, owner)).statusCode).toBe(200);
+  });
+
   it('their own project is theirs to run; the owner can take it back', async () => {
     const created = await call('POST', '/api/v1/projects', lena.accessToken, {
       title: 'Payments API',

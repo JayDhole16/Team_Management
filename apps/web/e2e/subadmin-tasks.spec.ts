@@ -120,6 +120,26 @@ test('the owner gives a project to a sub-admin; each sees completion in their sc
   await expect(dialog).toBeHidden();
   await expect(taskCard(devTask).getByText('Pending')).toBeVisible();
   await expect(taskCard(devTask).getByText(devName)).toBeVisible();
+  // Sent by the sub-admin: still theirs to edit.
+  await expect(taskCard(devTask).getByRole('button', { name: 'Edit' })).toBeVisible();
+
+  // --- Owner sends the Graphics task: the sub-admin can no longer edit it (2026-12-21) ---
+  await expect(taskCard(designTask).getByRole('button', { name: 'Edit' })).toBeVisible();
+  const ownerCard = page.locator('section[aria-label="Tasks"] > *').filter({ hasText: designTask });
+  await ownerCard.getByRole('button', { name: 'Assign' }).click();
+  const ownerDialog = page.getByRole('dialog', { name: 'Assign task' });
+  await ownerDialog.getByLabel('Search by name').fill(tag);
+  await ownerDialog.getByRole('radio', { name: new RegExp(designerName) }).check();
+  await ownerDialog.getByRole('button', { name: 'Send with project summary' }).click();
+  await expect(ownerDialog).toBeHidden();
+  await expect(ownerCard.getByRole('button', { name: 'Edit' })).toBeVisible();
+  await leadPage.reload();
+  await expect(taskCard(designTask)).toContainText('Only the owner can edit this task.');
+  await expect(taskCard(designTask).getByRole('button', { name: 'Edit' })).toHaveCount(0);
+  await expect(
+    taskCard(designTask).getByRole('button', { name: 'Send to someone else' }),
+  ).toBeVisible();
+  await leadPage.screenshot({ path: testInfo.outputPath('locked.png'), fullPage: true });
 
   // --- Employee: starts and completes the task, then sees only their own completion ---
   const devContext = await browser.newContext(testInfo.project.use);
@@ -154,11 +174,9 @@ test('the owner gives a project to a sub-admin; each sees completion in their sc
   await expect(stat(leadPage, 'Done')).toHaveText('50%');
   const leadProject = leadPage.getByTestId('completion-project').filter({ hasText: projectTitle });
   await expect(leadProject).toContainText('1 of 2 done (50%)');
-  await expect(leadProject).toContainText('2 tasks: 1 not sent, 1 completed');
+  await expect(leadProject).toContainText('2 tasks: 1 pending, 1 completed');
   await expect(completionTasks(leadPage)).toHaveCount(2);
-  await expect(completionTasks(leadPage).filter({ hasText: designTask })).toContainText(
-    'Not sent yet',
-  );
+  await expect(completionTasks(leadPage).filter({ hasText: designTask })).toContainText('Pending');
   // The whole project brings Graphics into their choices; a filter only narrows what they see.
   await leadPage.getByLabel('Department').selectOption({ label: 'Graphics' });
   await expect(stat(leadPage, 'Tasks')).toHaveText('1');

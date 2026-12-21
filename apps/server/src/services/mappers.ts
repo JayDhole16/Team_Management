@@ -20,7 +20,7 @@ import type { ProgressUpdateRow } from '../repositories/progress-update.reposito
 import type { ProjectRow } from '../repositories/project.repository';
 import type { TaskRow } from '../repositories/task.repository';
 import { scheduleOf } from './schedule';
-import { mayReadOriginal, type TaskViewer } from './viewer';
+import { mayEditSentTask, mayReadOriginal, type TaskViewer } from './viewer';
 
 // Explicit field lists: password hashes, code hashes and face templates can never leak
 // into a response by accident.
@@ -154,6 +154,7 @@ export function toTask(task: TaskRow, viewer: TaskViewer, trackedMs: number): Ta
     assigneeId: task.assigneeId,
     assigneeName: task.assignee?.name ?? null,
     createdAt: task.createdAt.toISOString(),
+    canEdit: task.status !== 'COMPLETED' && mayEditSentTask(viewer, task.events.length > 0),
   };
 }
 
