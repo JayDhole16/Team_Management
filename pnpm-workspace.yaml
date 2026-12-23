@@ -7,3 +7,16 @@ onlyBuiltDependencies:
   - electron
   - esbuild
   - prisma
+
+# Patched versions of packages we only get through others, for known security advisories
+# (pnpm audit, 2026-12-21). Remove a line when the package that needs it asks for a newer one.
+overrides:
+  cross-spawn@7: ^7.1.1
+  effect@3: ^3.22.6
+  fast-uri@3: ^3.1.9
+  fast-uri@4: ^4.2.4
+  semver@5: ^5.7.3
+  semver@6: ^6.3.2
+  semver@7: ^7.8.6
+  tar@7: ^7.5.24
+  ws@8: ^8.23.4

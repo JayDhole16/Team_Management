@@ -253,6 +253,8 @@ Never run `docker compose down -v` or delete the `leaderskey_pgdata` volume: tha
 
 The same files work on Linux with Docker Engine. Use `bash deploy/install.sh`, `deploy/update.sh`, `deploy/restore.sh` and `scripts/backup.sh` (cron line inside).
 
+Moving the live system to AWS Lightsail, with the AI staying on the office PC: see docs/AWS_SETUP.md.
+
 Ollama must listen where containers can reach it but the network cannot:
 - `OLLAMA_HOST=172.17.0.1:11434` in Ollama's systemd service (`systemctl edit ollama`);
 - keep `OLLAMA_BASE_URL=http://host.docker.internal:11434` (the compose file maps it to the host);
