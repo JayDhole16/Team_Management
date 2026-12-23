@@ -155,32 +155,12 @@ export function AppShell({
   );
 }
 
-/** The logo in the top bar: the king, "Leaders Key" and the company's line under it. */
+/** The company logo in the top bar, on a white card so its navy words show on the navy bar. */
 function BrandLockup() {
   return (
-    <span className="flex shrink-0 items-center gap-2.5">
-      <BrandMark />
-      <span className="leading-tight">
-        <span className="block text-lg font-extrabold tracking-tight">
-          Leaders<span className="text-sky-400">Key</span>
-        </span>
-        <span className="hidden text-[11px] font-medium text-blue-100 sm:block">
-          A Perfect Media Solution
-        </span>
-      </span>
+    <span className="flex shrink-0 items-center rounded-xl bg-white px-2 py-1 shadow-sm ring-1 ring-white/30">
+      <img src="/brand/logo.png" alt="Leaders Key" className="h-10 w-auto sm:h-11" />
     </span>
-  );
-}
-
-/** The Leaders Key chess king (from the company logo); also on the login pages. */
-export function BrandMark({ size = 'md' }: { size?: 'md' | 'lg' }) {
-  return (
-    <img
-      src="/brand/king.png"
-      alt=""
-      aria-hidden
-      className={`shrink-0 object-contain ${size === 'lg' ? 'h-14 w-10' : 'h-10 w-7'}`}
-    />
   );
 }
 
