@@ -216,17 +216,17 @@ export function describeAlert(alert: {
           alert.workdayTargetMinutes ?? null,
         )
       : 'working hours alert';
-    return `${alert.employeeName ?? 'An employee'}: ${what}`;
+    return `${alert.employeeName ?? 'A team member'}: ${what}`;
   }
   if (alert.kind === 'TAMPER') {
     const parsed = TamperKindSchema.safeParse(alert.tamperKind);
     const what = parsed.success ? TAMPER_KIND_LABELS[parsed.data] : 'restricted mode problem';
-    return `${alert.employeeName ?? 'An employee'}: ${what}`;
+    return `${alert.employeeName ?? 'A team member'}: ${what}`;
   }
   if (alert.kind === 'IDLE') {
     const reason = alert.idleReason ? IDLE_REASON_LABELS[alert.idleReason] : 'idle check failed';
     const note = alert.message ? ` (${alert.message})` : '';
-    return `${alert.employeeName ?? 'An employee'}: ${reason}${note}`;
+    return `${alert.employeeName ?? 'A team member'}: ${reason}${note}`;
   }
   return alert.message ?? 'Security alert';
 }

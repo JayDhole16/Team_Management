@@ -400,7 +400,7 @@ Update this at the end of every phase (the `/phase` command does it).
   - Toasts: alert toasts stay until closed, info toasts 8 s.
   - Overview: Working/Idle/On break/Offline counts, team hours today, open alerts, recent alerts. The Employees list takes status and hours from `/live` (no more one request per employee). The Employee page has Idle events.
   - Employee: "New task assigned" toast.
-  - PWA: `manifest.webmanifest`, icons (`scripts/generate-icons.mjs`), `sw.js` (notifications only, no caching).
+  - PWA: `manifest.webmanifest`, icons (made from the Leaders Key logo, `public/icon-*.png`; the old `scripts/generate-icons.mjs` was removed 2026-12-23), `sw.js` (notifications only, no caching).
   - Navigation: phone tabs are Overview, Live, Alerts, Tasks, More (Updates, Employees, Projects, Invites under More; More shows the unread-updates badge).
 - **Dev simulator:** `pnpm sim:agent -- --email <e> [--idle-after 20 --reason NO_FACE --stop-after 60 --logout]` (password from `SIM_PASSWORD`). Local API only, refuses `NODE_ENV=production`, never prints the token. After an idle event it sends AWAY heartbeats, like the real agent while its prompt is open.
 - **Tests:**
@@ -504,7 +504,7 @@ Update this at the end of every phase (the `/phase` command does it).
     - The server address is fixed at build time and https-only, except in development and in test builds made with `AGENT_ALLOW_HTTP=1` (localhost or private LAN only).
     - Packaged builds set Electron fuses: no RunAsNode, no NODE_OPTIONS or inspector, asar only with an integrity check.
   - Scripts: `pnpm agent:dev` (renderer on :5180, main and preload rebuilt on change, Electron restarted), `pnpm --filter agent package` (unpacked, unsigned test build in `release/`; refuses without `AGENT_SERVER_URL`), `build`, `typecheck`, `test`.
-  - Icons from `scripts/generate-icons.mjs`: app icon, tray icon, black macOS menu-bar template.
+  - Icons from the Leaders Key logo (since 2026-12-23; `scripts/generate-icons.mjs` removed): app icon, tray icon, black macOS menu-bar template.
 - **Web:** `session:changed` refreshes My Day and My hours; reconnect refreshes them too. The owner's Employee page has "Device info" (computer, OS, agent version, last seen, signed in/out). Updated My Day text when the agent is not running.
 - **Tests**
   - 358 server in 34 files:
@@ -1145,6 +1145,19 @@ Client request: "while adding employee ask for full time and part time; part tim
 - **Security review** (2026-12-15): nothing critical or high; rules 8 and 9 hold, amounts are in no log, audit, socket or push. Fixed: (1) Medium: a part-timer's time-at-work limit is their hours + 1 hour, or + their break time if longer (2 Lunch + 4 Tea is 2 hours), and DAY_OVER_9H alerts store that limit in `workday_target_minutes`; (2) a finished code (used, revoked, expired) keeps no salary or rate (cleared in the same UPDATE; migration `20261215190000_part_time_checks` adds the check and clears old rows); (3) more database checks: 15-minute steps, terms only on invites, salary and rate limits, a rate only with a salary, a freelancer is always full time; (4) `planBreak` reads the work type and schedule again under the lock; (5) tests that sub-admins get 403 on the code list, invites, the schedule and the salary.
 - **Note:** the desktop agent builds its notice texts from the shared package: rebuild and reinstall the agents, or a part-timer's agent shows "Your 8 hours are done" at their own target time.
 
+## Change 2026-12-23: Leaders Key logo, Team members, search, numbered departments
+
+- The Leaders Key logo everywhere: top bar, login pages, app and phone icons, the desktop agent's icon and tray icons, and the salary slip PDF heading (`apps/server/assets/logo.png`; the old drawn key icons and `scripts/generate-icons.mjs` are gone).
+- New look like the reference: navy top bar and side menu with icons, coloured tiles with icons. Status colours: Working green, Idle yellow, On break blue, Day ended red, Offline red, alerts red; Pending tasks yellow.
+- Every word starts with a capital (one CSS rule); form fields, emails, codes and website/app rules keep their exact text.
+- "Employee" is "Team member" on every screen and in server messages (not in the consent or client terms text; URLs, API fields and the role value stay).
+- Owner search box in the top bar (Ctrl+K / ⌘K): team members, clients, projects, tasks. `GET /api/v1/search`, owner-only.
+- Departments: a numbered list; tap one to see its job roles; **Remove department** (archives it; only without job roles; can be brought back). Team members: a No. column.
+- Tests: `routes/search.test.ts` (3), the owner-only route list, the salary PDF checks the logo image, text expectations updated (unit and e2e).
+
+## Change 2026-12-21: dependency security update before the handover
+`pnpm audit --prod` listed 18 advisories (1 critical, 8 high), among them denial of service in Socket.IO's engine.io and ws, which face the public site. Updated react-router, socket.io (engine.io) and Vite; `overrides` in `pnpm-workspace.yaml` move packages we only get through others to their patched versions. Now `pnpm audit --prod` finds none. Still open: `tar`, `glob` and `minimatch`, used only by electron-builder (making installers) and ESLint on a developer's computer; their fixes are new major versions that those tools do not accept yet.
+
 ## Change 2026-12-21: a sub-admin cannot edit a task the owner sent
 The user's request: "sub admin can't edit tasks assigned by owner". It settles the open Phase 14 question and changes answer (1) of Phase 14. No migration.
 
@@ -1682,6 +1695,7 @@ Asked by the user: "If website is on but agent is not then don't count the time 
 - **Tests:** unit 953 (shared 120, face 14, server 429, agent 247, web 143). New: merge (late agent, within 3 min, replayed older heartbeat, no heartbeat), hours (late agent, never joined, waiting with grace, no flag), live board route (web start without agent, then the agent), web timer and session note, agent timer; e2e onboarding now plays the agent's heartbeat after Start day.
 
 ## Decisions
+- 2026-12-21, confirmed by the user for the handover: Leaders Key approved employee consent v6, v7 and v8 and client terms v2; on the office PC a backup restore was tested and backups are kept off the PC; app and website blocking was tested on a company MacBook; leaderskey.work was bought by Leaders Key at GoDaddy; the Leaders Key repository is github.com/leaderskey/Team-Management.
 - 2026-12-21, the user: a sub-admin cannot edit a task the owner assigned. My calls: "assigned" means sent by the owner at any time; passing it on stays allowed; an unsent task in a project given to a sub-admin stays theirs to prepare, also when the owner wrote it.
 - 2026-12-21: the user approved AI task suggestions on an empty project and the waiting-request limit as a setting. My calls: the AI reads only the owner's summary, never the client's request; sub-admins get the card on projects they run; the limit is one number for all clients.
 - 2026-12-16, the user's answers: a removed client's data is erased on request (the owner presses Erase data; it cannot be undone; projects stay); chats are kept until the owner deletes them (no automatic clean-up). My calls: erase only after Remove; the erased account stays as "Erased client" so projects and audit rows still point at something; client terms v2 say this and v1 clients keep working; employee consent v8 is not changed (ask the client whether employees need a v9).
@@ -1768,17 +1782,17 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 (Things a human must verify on real devices.)
 - [ ] Change 2026-12-21 [TEST]: with the real AI model, accept a client request, Generate tasks, edit, save, send one.
 - [ ] Phase 19 [SETUP]: run `pnpm db:migrate` (clients, project requests), then restart `pnpm dev`.
-- [ ] Phase 19 [LEGAL]: send the client terms (`client-2026-12-v1`) to the client for approval.
+- [x] Phase 19 [LEGAL]: send the client terms (`client-2026-12-v1`) to the client for approval. (Approved, the user, 2026-12-21.)
 - [ ] Phase 19 [DECISION]: confirm my calls above (no face scan for clients, Accept makes a project with no tasks from the owner's own name and summary, progress by tasks, 10 waiting requests).
 - [ ] Change 2026-12-16 [SETUP]: run `pnpm db:migrate` (client erasure), then restart `pnpm dev`.
-- [ ] Change 2026-12-16 [LEGAL]: send client terms v2 (`client-2026-12-v2`) to the client for approval; ask whether employee consent needs a v9 about keeping and deleting chats.
+- [x] Change 2026-12-16 [LEGAL]: send client terms v2 (`client-2026-12-v2`) to the client for approval; ask whether employee consent needs a v9 about keeping and deleting chats. (Approved, the user, 2026-12-21. Consent v9 is still open.)
 - [ ] Change 2026-12-16 [TEST] on a phone: delete a test chat; Remove and then Erase data for a test client.
 - [ ] Phase 19 [TEST] on a phone through the tunnel: Add new client, register in another browser, send a request, Accept, add two tasks and complete one (client sees 50%), chat both ways, Decline another with a reason, Remove the client (signed out at once).
 - [ ] Phase 18 [SETUP]: run `pnpm db:migrate` (chats, messages, read marks), then restart `pnpm dev`.
-- [ ] Phase 18 [LEGAL]: send consent v8 (chat; the owner can read every chat) to the client for approval. Every employee accepts it on the website or in the agent (the agent asks before signing in).
+- [x] Phase 18 [LEGAL]: send consent v8 (chat; the owner can read every chat) to the client for approval. Every employee accepts it on the website or in the agent (the agent asks before signing in). (Approved, the user, 2026-12-21.)
 - [ ] Phase 18 [TEST] on two phones through the tunnel: a same-department DM, a project group, a refused cross-department chat, All chats read-only for the owner, a push with the name and no text.
 - [ ] Field tracking [SETUP]: run `pnpm db:migrate` (point kind TRACK), then restart `pnpm dev`.
-- [ ] Field tracking [DECISION]: send consent v7 (field workers' route tracking, sub-admins see visits) to the client for approval; every employee accepts it again (field workers on My Day, others in the agent).
+- [x] Field tracking [DECISION]: send consent v7 (field workers' route tracking, sub-admins see visits) to the client for approval; every employee accepts it again (field workers on My Day, others in the agent). (Approved, the user, 2026-12-21.)
 - [ ] Field tracking [TEST] on a real Android phone and an iPhone through the tunnel: accept v7, Start day, walk or ride about 500 m with My Day open and watch "km today" rise; lock the phone for a minute (the gap is a straight line); take a break and move (not counted); End day. Then My travel, the owner's Field visits and a sub-admin's Team field visits.
 - [ ] Phase 17 [SETUP]: run `pnpm db:migrate` (adds salaries, pay settings, pay months, slips and lines), then restart `pnpm dev`.
 - [ ] Phase 17 [SETUP]: enter each Office and Field worker's monthly salary (Employees, the person, Salary); for each field worker also their travelling allowance per km in the same card.
@@ -1917,7 +1931,7 @@ Answers are recorded inline in docs/PRD.md section 5 (committed 2026-10-18). The
 - [ ] Phase 14 [SETUP]: restart `pnpm dev` so it loads the new code (the migration is already applied to the dev database). On another machine: `pnpm db:migrate`.
 - [x] Phase 14 [DECISION]: may a sub-admin edit a task the owner sent to them? No (the user, 2026-12-21): only pass it on.
 - [ ] Phase 14 [TEST]: give a project to a sub-admin (project page → Sub-admin); as the sub-admin (Team projects) assign its tasks to employees of their department (the list shows only them and "(me)"); check the Completion page as owner, sub-admin and employee, on desktop and on a phone.
-- [ ] Phase 15 [LEGAL][BLOCKER for real use]: get consent v2026-12-v6 approved (`packages/shared/src/schemas/consent.ts`): field workers' location only at Start day, "Check in here" and End day, used for visits and travelling allowance, only the owner sees it, kept 13 months, Google receives a point when the owner opens it in Google Maps; freelancers' computers are not restricted; sub-admins in "Who sees this data". The agent asks every employee to accept it at its next start; field workers accept it on the website before their next Start day. The paper form must say the same. Do not invite real field workers before it is approved.
+- [x] Phase 15 [LEGAL][BLOCKER for real use]: get consent v2026-12-v6 approved (`packages/shared/src/schemas/consent.ts`): field workers' location only at Start day, "Check in here" and End day, used for visits and travelling allowance, only the owner sees it, kept 13 months, Google receives a point when the owner opens it in Google Maps; freelancers' computers are not restricted; sub-admins in "Who sees this data". The agent asks every employee to accept it at its next start; field workers accept it on the website before their next Start day. The paper form must say the same. Do not invite real field workers before it is approved. (Approved, the user, 2026-12-21.)
 - [ ] Phase 15 [SETUP]: restart `pnpm dev` so it loads the new code (the migration is already applied to the dev database). On another machine: `pnpm db:migrate`.
 - [ ] Phase 15 [SETUP]: phones only give the location to an https page: `LK_TUNNEL=1 pnpm dev`, then `cloudflared tunnel --url http://localhost:5173`, and open the https address on the phone.
 - [ ] Phase 15 [TEST] real phone, field worker: invite a test Field worker (Add new employee → Field worker), register on the phone (face scan), accept the terms, Start day (allow location), check in at two places with names, End day. As the owner, Field visits shows 3 points and the km; "Open in map" opens the right places. Then block location for the site in the phone browser's settings, Start work again and End day: the day still counts and the points say "Location not available (blocked on the phone)".

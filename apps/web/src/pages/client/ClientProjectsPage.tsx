@@ -28,7 +28,7 @@ export function ClientProjectsPage() {
   const newButton = (
     <Link
       to="/client/new"
-      className="inline-flex min-h-11 items-center rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 shadow-sm px-4 text-sm font-medium text-white"
+      className="inline-flex min-h-11 items-center rounded-xl bg-blue-700 shadow-sm px-4 text-sm font-medium text-white"
     >
       New request
     </Link>

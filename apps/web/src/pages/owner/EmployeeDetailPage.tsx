@@ -78,7 +78,7 @@ export function EmployeeDetailPage() {
         to="/owner/employees"
         className="inline-flex min-h-11 items-center text-sm text-blue-800"
       >
-        ‹ All employees
+        ‹ All team members
       </Link>
       <PageHeader title={emp.name} actions={<StatusBadge status={emp.status} live={live} />} />
       <Profile emp={emp} roles={roles.data} departments={departments.data} />
@@ -87,7 +87,7 @@ export function EmployeeDetailPage() {
       {emp.workType !== 'FREELANCER' && (
         <PaidLeaveCard userId={emp.id} canAdd={emp.status === 'ACTIVE'} />
       )}
-      {/* Phase 17: also for a removed employee (their last month is still paid). */}
+      {/* Phase 17: also for a removed team member (their last month is still paid). */}
       <SalaryCard userId={emp.id} workType={emp.workType} />
       <Tasks userId={emp.id} />
       <Updates userId={emp.id} />
@@ -152,7 +152,9 @@ function Profile({
           {rows.map(([label, value]) => (
             <div key={label} className="contents">
               <dt className="text-gray-600">{label}</dt>
-              <dd className="text-gray-900 break-words">{value}</dd>
+              <dd className={`break-words text-gray-900 ${label === 'Email' ? 'normal-case' : ''}`}>
+                {value}
+              </dd>
             </div>
           ))}
         </dl>
@@ -262,7 +264,7 @@ function IdleEvents({ userId }: { userId: string }) {
           to={`/owner/alerts?show=all&employeeId=${userId}`}
           className="inline-flex min-h-11 items-center text-sm text-blue-800"
         >
-          See all alerts for this employee
+          See all alerts for this team member
         </Link>
       )}
     </Card>
@@ -606,7 +608,7 @@ function Actions({ emp }: { emp: Employee }) {
 
   function remove() {
     const ok = window.confirm(
-      `Remove ${emp.name}? They are signed out everywhere, their work session ends, their face scan is deleted and any sub-admin access is taken away. Their hours and history are kept, and you can bring them back from "Removed employees".`,
+      `Remove ${emp.name}? They are signed out everywhere, their work session ends, their face scan is deleted and any sub-admin access is taken away. Their hours and history are kept, and you can bring them back from "Removed team members".`,
     );
     if (ok) void run('remove', async () => refresh(await deactivateEmployee(emp.id)));
   }
@@ -632,7 +634,7 @@ function Actions({ emp }: { emp: Employee }) {
             Issue face re-scan code
           </Button>
           <Button variant="danger" loading={busy === 'remove'} onClick={remove}>
-            Remove employee
+            Remove team member
           </Button>
         </div>
       ) : (
@@ -696,8 +698,8 @@ function SubAdminAccess({
     <Card>
       <h2 className="mb-1 font-semibold">Sub-admin access</h2>
       <p className="mb-3 text-sm text-gray-700">
-        A sub-admin sees live status, alerts and working hours of the employees in the ticked
-        departments. They cannot change settings, see profile photos or add or remove employees.
+        A sub-admin sees live status, alerts and working hours of the team members in the ticked
+        departments. They cannot change settings, see profile photos or add or remove team members.
       </p>
       <ErrorBox error={error} />
       {departments && choices.length === 0 && <NoDepartmentsNotice />}

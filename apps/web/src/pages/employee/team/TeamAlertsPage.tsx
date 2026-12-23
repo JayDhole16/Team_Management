@@ -112,7 +112,7 @@ export function TeamAlertsPage() {
           ))}
         </SelectField>
         <SelectField
-          label="Employee"
+          label="Team member"
           value={filter.employeeId ?? ''}
           onChange={(e) => setFilter({ ...filter, employeeId: e.target.value || undefined })}
         >

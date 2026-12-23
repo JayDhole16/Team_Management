@@ -200,7 +200,7 @@ export function SalaryPage() {
         onClose={() => setConfirmPublish(false)}
       >
         <p className="text-sm text-gray-700">
-          Employees then see their slip and can download the PDF. Published slips are locked; to
+          Team members then see their slip and can download the PDF. Published slips are locked; to
           correct one later, open it and press Unlock.
         </p>
         <div className="mt-4 flex flex-col gap-2 sm:flex-row-reverse">

@@ -104,7 +104,7 @@ export function AddEmployeeModal({
   return (
     <Modal
       open={open}
-      title={who === 'CLIENT' ? 'Add new client' : 'Add new employee'}
+      title={who === 'CLIENT' ? 'Add new client' : 'Add new team member'}
       onClose={close}
     >
       {created ? (
@@ -117,7 +117,7 @@ export function AddEmployeeModal({
               [
                 [
                   'EMPLOYEE',
-                  'Employee',
+                  'Team member',
                   'Works for Leaders Key: hours, tasks and the rules below.',
                 ],
                 [
@@ -236,9 +236,9 @@ export function AddEmployeeModal({
                 label="Job role (optional)"
                 value={roleId}
                 onChange={(e) => setRoleId(e.target.value)}
-                hint="If you choose one, the employee cannot change it."
+                hint="If you choose one, the team member cannot change it."
               >
-                <option value="">Employee chooses</option>
+                <option value="">Team member chooses</option>
                 {roles.data?.map((role) => (
                   <option key={role.id} value={role.id}>
                     {role.label}

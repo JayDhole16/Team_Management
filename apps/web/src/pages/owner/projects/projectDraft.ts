@@ -141,7 +141,7 @@ export function validateDraft(state: ProjectDraft): DraftErrors {
   const errors: DraftErrors = { tasks: {} };
   if (state.title.trim().length < 2) errors.title = 'Give the project a name.';
   if (!state.summary.trim())
-    errors.summary = 'Write a short summary. Employees see it with each task.';
+    errors.summary = 'Write a short summary. Team members see it with each task.';
   for (const task of state.tasks) {
     const e: { title?: string; descriptionTechnical?: string } = {};
     if (task.title.trim().length < 2) e.title = 'Give the task a title.';

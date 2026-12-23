@@ -121,7 +121,7 @@ export function FieldVisitsPage({ team = false }: { team?: boolean }) {
           <EmptyState title="No field workers yet">
             {team
               ? 'Nobody in your departments is a field worker.'
-              : "Choose Field as the work type when you add an employee, or in an employee's settings."}
+              : "Choose Field as the work type when you add a team member, or in a team member's settings."}
           </EmptyState>
         ) : (
           <SelectField

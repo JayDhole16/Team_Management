@@ -107,7 +107,7 @@ export function parseExtraMinutes(
 /** Owner, Holidays: "Diwali added. Paid leave on that day was removed for 2 employees." */
 export function holidayAddedText(name: string, paidLeaveRemoved: number): string {
   if (paidLeaveRemoved === 0) return `${name} added.`;
-  const who = paidLeaveRemoved === 1 ? '1 employee' : `${paidLeaveRemoved} employees`;
+  const who = paidLeaveRemoved === 1 ? '1 team member' : `${paidLeaveRemoved} team members`;
   return `${name} added. Paid leave on that day was removed for ${who}.`;
 }
 

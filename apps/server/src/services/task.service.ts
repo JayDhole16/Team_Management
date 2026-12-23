@@ -49,8 +49,8 @@ async function findTask(repos: Repos, viewer: WorkViewer, id: string) {
 async function findAssignableEmployee(repos: Repos, viewer: WorkViewer, id: string) {
   const invalid =
     viewer.kind === 'owner'
-      ? badRequest('Choose an active employee.', 'INVALID_ASSIGNEE')
-      : badRequest('Choose an active employee of your departments.', 'INVALID_ASSIGNEE');
+      ? badRequest('Choose an active team member.', 'INVALID_ASSIGNEE')
+      : badRequest('Choose an active team member of your departments.', 'INVALID_ASSIGNEE');
   const user = await repos.users.findById(id);
   if (!user || user.role !== 'EMPLOYEE' || user.status !== 'ACTIVE') throw invalid;
   if (
@@ -255,7 +255,7 @@ export async function deleteTask(
   const task = await findTask(ctx.data.repos, viewer, id);
   const alreadySent = () =>
     conflict(
-      'This task was already sent to an employee, so it cannot be deleted.',
+      'This task was already sent to a team member, so it cannot be deleted.',
       'TASK_ASSIGNED',
     );
   if (task.assigneeId !== null) throw alreadySent();

@@ -9,6 +9,7 @@ import type {
   TaskStatus,
   WorkType,
 } from '@lk/shared';
+import type { IconName } from '../components/icons';
 import type { Tone } from '../components/ui';
 
 export const DEVICE_MODE_LABEL: Record<DeviceMode, string> = {
@@ -40,7 +41,7 @@ export const WORK_TYPE_HELP: Record<WorkType, string> = {
 };
 
 export const CODE_PURPOSE_LABEL: Record<CodePurpose, string> = {
-  INVITE: 'New employee',
+  INVITE: 'New team member',
   PASSWORD_RESET: 'Password reset',
   FACE_RESCAN: 'Face re-scan',
   CLIENT_INVITE: 'New client',
@@ -77,11 +78,12 @@ export function roleLabel(roles: JobRole[] | undefined, id: string | null): stri
   return roles?.find((r) => r.id === id)?.label ?? '…';
 }
 
-export const TASK_STATUS: Record<TaskStatus, { label: string; tone: Tone }> = {
-  PENDING: { label: 'Pending', tone: 'grey' },
-  IN_PROGRESS: { label: 'In progress', tone: 'blue' },
-  BLOCKED: { label: 'Blocked', tone: 'red' },
-  COMPLETED: { label: 'Completed', tone: 'green' },
+/** Pending yellow (waiting), In progress blue, Blocked red, Completed green (2026-12-23). */
+export const TASK_STATUS: Record<TaskStatus, { label: string; tone: Tone; icon: IconName }> = {
+  PENDING: { label: 'Pending', tone: 'amber', icon: 'pending' },
+  IN_PROGRESS: { label: 'In progress', tone: 'blue', icon: 'inProgress' },
+  BLOCKED: { label: 'Blocked', tone: 'red', icon: 'blocked' },
+  COMPLETED: { label: 'Completed', tone: 'green', icon: 'completion' },
 };
 
 export const PRIORITY: Record<TaskPriority, { label: string; tone: Tone }> = {

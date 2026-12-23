@@ -80,7 +80,7 @@ export function UpdatesPage() {
       />
       <div className="grid gap-3 sm:grid-cols-2 md:max-w-2xl">
         <SelectField
-          label="Employee"
+          label="Team member"
           value={filter.employeeId ?? ''}
           onChange={(e) => setFilter({ ...filter, employeeId: e.target.value || undefined })}
         >
@@ -105,7 +105,7 @@ export function UpdatesPage() {
       <ErrorBox error={updates.error ?? markAll.error ?? employees.error} />
       {updates.data && items.length === 0 && (
         <EmptyState title={filter.unreadOnly ? 'No unread updates' : 'No updates yet'}>
-          Updates from employees appear here.
+          Updates from team members appear here.
         </EmptyState>
       )}
       <ul className="space-y-3">

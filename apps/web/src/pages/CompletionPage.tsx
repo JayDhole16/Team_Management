@@ -104,7 +104,7 @@ export function CompletionPage() {
           )}
           {team && options && (
             <SelectField
-              label="Employee"
+              label="Team member"
               value={filters.employeeId}
               onChange={(e) => set({ employeeId: e.target.value })}
             >
@@ -252,7 +252,7 @@ function CompletionBody({ data, team }: { data: CompletionResult; team: boolean 
                 <tr>
                   <th className="px-3 py-2">Task</th>
                   <th className="px-3 py-2">Project</th>
-                  {team && <th className="px-3 py-2">Employee</th>}
+                  {team && <th className="px-3 py-2">Team member</th>}
                   {team && <th className="px-3 py-2">Department</th>}
                   <th className="px-3 py-2">Status</th>
                   <th className="px-3 py-2">Sent</th>

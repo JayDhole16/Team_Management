@@ -97,7 +97,7 @@ test('brief -> AI tasks -> edit -> assign -> employee completes -> owner sees it
 
   // --- Owner: the board shows it under Completed ---
   await page.goto('/owner/tasks');
-  await page.getByLabel('Employee').selectOption({ label: devName });
+  await page.getByLabel('Team member', { exact: true }).selectOption({ label: devName });
   await expectNoSideScroll(page);
   if (testInfo.project.name === 'phone') {
     await page.getByLabel('Show').selectOption({ label: 'Completed (1)' });
@@ -136,7 +136,7 @@ test('with Ollama stopped, the owner writes a project and a direct task by hand'
     ).toBeVisible();
     await page.getByRole('button', { name: 'Write it by hand' }).click();
     await page.getByLabel('Project name').fill(`Footer fixes ${tag}`);
-    await page.getByLabel('Summary for employees').fill('Small fixes in the website footer.');
+    await page.getByLabel('Summary for team members').fill('Small fixes in the website footer.');
     await page.getByLabel('Task title').fill(projectTask);
     await page.getByLabel('Task description').fill('Three links in the footer go to 404 pages.');
     await page.getByRole('button', { name: 'Save project' }).click();
@@ -156,7 +156,7 @@ test('with Ollama stopped, the owner writes a project and a direct task by hand'
     await page.goto('/owner/tasks');
     await page.getByRole('button', { name: 'Direct task' }).click();
     const direct = page.getByRole('dialog', { name: 'Direct task' });
-    await direct.getByLabel('Employee').selectOption({ label: `${devName} (Frontend Developer)` });
+    await direct.getByLabel('Team member', { exact: true }).selectOption({ label: `${devName} (Frontend Developer)` });
     await direct
       .getByLabel('What needs to be done? (plain words)')
       .fill('Contact page pe naya number daalo');
@@ -167,7 +167,7 @@ test('with Ollama stopped, the owner writes a project and a direct task by hand'
     await direct.getByLabel('Task description').fill('Replace the phone number on /contact.');
     await direct.getByRole('button', { name: 'Send task' }).click();
     await expect(direct).toBeHidden();
-    await page.getByLabel('Employee').selectOption({ label: devName });
+    await page.getByLabel('Team member', { exact: true }).selectOption({ label: devName });
     await expect(boardCard(page, directTask)).toBeVisible();
 
     // --- The employee gets both ---

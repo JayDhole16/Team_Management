@@ -32,7 +32,7 @@ const agentOutdated = (min: string) =>
     `This desktop agent is too old. Install version ${min} or newer from the downloads page.`,
   );
 const employeeOnly = () =>
-  new AppError(403, 'AGENT_EMPLOYEE_ONLY', 'The desktop agent is for employees only.');
+  new AppError(403, 'AGENT_EMPLOYEE_ONLY', 'The desktop agent is for team members only.');
 
 const hashDeviceToken = (ctx: ServiceContext, token: string) =>
   keyedHash(ctx.env.REFRESH_TOKEN_SECRET, token);
@@ -209,7 +209,7 @@ export async function listEmployeeDevices(
 ): Promise<DeviceView[]> {
   const repos = ctx.data.repos;
   const user = await repos.users.findById(employeeId);
-  if (!user || user.role !== 'EMPLOYEE') throw notFound('Employee');
+  if (!user || user.role !== 'EMPLOYEE') throw notFound('Team member');
   const now = ctx.clock();
   const devices = await repos.devices.listForUser(employeeId);
   return devices.map((d) => ({

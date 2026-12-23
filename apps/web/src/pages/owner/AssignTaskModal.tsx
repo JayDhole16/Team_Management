@@ -84,10 +84,10 @@ function AssignForm({ task, scope, onDone }: { task: Task; scope: WorkScope; onD
         </SelectField>
         <Field label="Search by name" value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
-      {employees.isPending && <Spinner label="Loading employees…" />}
+      {employees.isPending && <Spinner label="Loading team members…" />}
       <ErrorBox error={employees.error} />
       {employees.data && matches.length === 0 && (
-        <EmptyState title="No matching employee">
+        <EmptyState title="No matching team member">
           {jobRoleId
             ? scope === 'team'
               ? 'Nobody in your departments has this role. Choose “All roles” to see everyone you can send to; the owner sends tasks to other departments.'
@@ -97,7 +97,7 @@ function AssignForm({ task, scope, onDone }: { task: Task; scope: WorkScope; onD
       )}
       {matches.length > 0 && (
         <fieldset>
-          <legend className="sr-only">Employee</legend>
+          <legend className="sr-only">Team member</legend>
           <ul className="max-h-72 space-y-2 overflow-y-auto">
             {matches.map((emp) => (
               <li key={emp.id}>

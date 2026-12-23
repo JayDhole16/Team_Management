@@ -163,7 +163,7 @@ test('the employee gets a toast for a new task; the owner one for a registration
   const name = `Toast ${testInfo.project.name} ${Date.now() % 100_000}`;
   const employee = await createEmployeeViaApi(request, { name });
   await expect(page.getByTestId('toast').filter({ hasText: name })).toContainText(
-    'New employee registered',
+    'New team member registered',
   );
 
   // The employee, signed in elsewhere, gets a toast when the owner sends a task.

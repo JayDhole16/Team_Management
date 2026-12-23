@@ -206,9 +206,9 @@ export async function setManagedDepartments(
     // A Remove of the same employee at the same moment waits (or this waits for it).
     await repos.users.lockRow(userId);
     const user = await repos.users.findEmployeeRow(userId);
-    if (!user || user.role !== 'EMPLOYEE') throw notFound('Employee');
+    if (!user || user.role !== 'EMPLOYEE') throw notFound('Team member');
     if (user.status !== 'ACTIVE') {
-      throw new AppError(409, 'EMPLOYEE_REMOVED', 'Bring this employee back first.');
+      throw new AppError(409, 'EMPLOYEE_REMOVED', 'Bring this team member back first.');
     }
     const current = new Set(user.managedDepartments.map((m) => m.departmentId));
     const target = new Set(body.departmentIds);

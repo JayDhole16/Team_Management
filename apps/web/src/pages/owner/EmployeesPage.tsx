@@ -46,7 +46,7 @@ export function EmployeesPage() {
   return (
     <div>
       <PageHeader
-        title="Employees"
+        title="Team members"
         description="Everyone on the team: role, device, status and hours. Tap a name for details."
         actions={
           <>
@@ -56,7 +56,7 @@ export function EmployeesPage() {
             >
               Pending invites
             </Link>
-            <Button onClick={() => setAdding(true)}>Add new employee</Button>
+            <Button onClick={() => setAdding(true)}>Add new team member</Button>
           </>
         }
       />
@@ -95,10 +95,10 @@ export function EmployeesPage() {
       </div>
       {!removedOnly && (
         <Button variant="ghost" className="mb-2 -ml-2" onClick={() => setStatus('DEACTIVATED')}>
-          Removed employees
+          Removed team members
         </Button>
       )}
-      {employees.isPending && <Spinner label="Loading employees…" />}
+      {employees.isPending && <Spinner label="Loading team members…" />}
       <ErrorBox error={employees.error ?? live.error ?? departments.error} />
       {removedOnly && employees.data && (
         <RemovedList
@@ -109,17 +109,18 @@ export function EmployeesPage() {
         />
       )}
       {!removedOnly && employees.data?.length === 0 && (
-        <EmptyState title="No employees here yet">
-          Press &ldquo;Add new employee&rdquo; to create a code for a new person.
+        <EmptyState title="No team members here yet">
+          Press &ldquo;Add new team member&rdquo; to create a code for a new person.
         </EmptyState>
       )}
       {!removedOnly && employees.data && employees.data.length > 0 && (
         <>
           {/* Phones: cards. */}
           <ul className="space-y-2 md:hidden">
-            {employees.data.map((emp) => (
+            {employees.data.map((emp, i) => (
               <li key={emp.id}>
                 <EmployeeCard
+                  serial={i + 1}
                   employee={emp}
                   roles={roles.data}
                   departments={departments.data}
@@ -133,6 +134,7 @@ export function EmployeesPage() {
           <table className="hidden w-full overflow-hidden rounded-xl bg-white text-left text-sm shadow-sm md:table">
             <thead className="bg-gray-50 text-xs text-gray-600 uppercase">
               <tr>
+                <th className="w-12 px-3 py-2">No.</th>
                 <th className="px-3 py-2">Name</th>
                 <th className="px-3 py-2">Role</th>
                 <th className="px-3 py-2">Department</th>
@@ -144,8 +146,9 @@ export function EmployeesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {employees.data.map((emp) => (
+              {employees.data.map((emp, i) => (
                 <tr key={emp.id} className="hover:bg-gray-50">
+                  <td className="px-3 py-2 font-semibold text-gray-500 tabular-nums">{i + 1}.</td>
                   <td className="px-3 py-2">
                     <Link
                       to={`/owner/employees/${emp.id}`}
@@ -224,12 +227,14 @@ function hoursText(
 }
 
 function EmployeeCard({
+  serial,
   employee,
   roles,
   departments,
   live,
   loaded,
 }: {
+  serial: number;
   employee: Employee;
   roles: JobRole[] | undefined;
   departments: Department[] | undefined;
@@ -242,7 +247,10 @@ function EmployeeCard({
       className="block rounded-xl border border-gray-200 bg-white p-3 shadow-sm"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="font-medium text-gray-900">{employee.name}</span>
+        <span className="flex min-w-0 items-center gap-2 font-medium text-gray-900">
+          <span className="text-sm font-semibold text-gray-500 tabular-nums">{serial}.</span>
+          <span className="break-words">{employee.name}</span>
+        </span>
         <StatusBadge status={employee.status} live={live} />
       </div>
       <p className="mt-1 text-sm text-gray-600">
@@ -286,10 +294,10 @@ function RemovedList({
     <section className="space-y-2" aria-labelledby="removed-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="removed-heading" className="font-semibold">
-          Removed employees
+          Removed team members
         </h2>
         <Button variant="ghost" onClick={onBack}>
-          Show active employees
+          Show active team members
         </Button>
       </div>
       {broughtBack && (
@@ -300,8 +308,8 @@ function RemovedList({
       )}
       <ErrorBox error={restore.error} />
       {employees.length === 0 && (
-        <EmptyState title="No removed employees">
-          Employees you remove are listed here. Their hours and history are kept.
+        <EmptyState title="No removed team members">
+          Team members you remove are listed here. Their hours and history are kept.
         </EmptyState>
       )}
       <ul className="space-y-2">

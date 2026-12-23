@@ -284,7 +284,7 @@ function ClientsTab() {
                   projects made from their requests stay.
                 </p>
               ) : (
-                <p className="text-sm break-all text-gray-700">
+                <p className="text-sm break-all text-gray-700 normal-case">
                   {c.email}
                   {c.phone ? ` · ${c.phone}` : ''}
                 </p>

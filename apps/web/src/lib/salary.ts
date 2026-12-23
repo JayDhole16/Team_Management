@@ -58,7 +58,7 @@ export function payMonthNote(m: PayMonth): string {
       : `Draft slips are made on ${formatDay(m.draftOn)} at midnight. You can make them now.`;
   }
   if (drafts === 0 && correcting === 0) {
-    return 'Published: employees can see their slips and download the PDF.';
+    return 'Published: team members can see their slips and download the PDF.';
   }
   if (drafts === 0) {
     return `${correcting} ${correcting === 1 ? 'slip is' : 'slips are'} being corrected: open it and press Publish now when ready.`;
@@ -66,7 +66,7 @@ export function payMonthNote(m: PayMonth): string {
   if (m.publishedAt) {
     return `${drafts} ${drafts === 1 ? 'slip is a draft' : 'slips are drafts'}: publish when ready (only you can see drafts).`;
   }
-  return `Drafts: only you can see them. They are published to employees on ${formatDay(m.publishOn)} at midnight.`;
+  return `Drafts: only you can see them. They are published to team members on ${formatDay(m.publishOn)} at midnight.`;
 }
 
 /** Why "Make draft slips" or "Recalculate all" left someone out. */

@@ -160,7 +160,7 @@ describe('salary texts', () => {
     );
     expect(payMonthNote(month())).toContain('You can make them now.');
     expect(payMonthNote(month({ slips: [summary('DRAFT')] }))).toBe(
-      'Drafts: only you can see them. They are published to employees on Sat, 12 Dec 2026 at midnight.',
+      'Drafts: only you can see them. They are published to team members on Sat, 12 Dec 2026 at midnight.',
     );
     expect(payMonthNote(month({ slips: [summary('PUBLISHED')] }))).toContain('Published');
     expect(

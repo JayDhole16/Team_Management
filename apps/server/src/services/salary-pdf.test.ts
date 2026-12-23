@@ -81,6 +81,8 @@ describe('salary PDF', () => {
     expect(doc.getTitle()).toBe('Salary slip 2026-11');
     const [page] = doc.getPages();
     expect(page?.getSize()).toEqual({ width: 595.28, height: 841.89 });
+    // The company logo is drawn in the heading.
+    expect(Buffer.from(bytes).toString('latin1')).toContain('/Subtype /Image');
   });
 
   it('a long statement continues on a second page', async () => {

@@ -29,7 +29,7 @@ export function EmployeeMorePage() {
       <PageHeader title="More" />
       <Card>
         <p className="font-medium">{user.name}</p>
-        <p className="text-sm text-gray-600">{user.email}</p>
+        <p className="text-sm text-gray-600 normal-case">{user.email}</p>
       </Card>
       <MenuList items={items} />
       <div className="md:hidden">

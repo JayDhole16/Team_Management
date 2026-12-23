@@ -499,7 +499,7 @@ export function deviceMismatch(
     // A personal-laptop employee signed in on a company MacBook's restricted macOS account: the
     // device type the owner set does not match. The owner must know.
     return status.platform === 'macos' && status.companySetup && status.userListed
-      ? 'Signed in on a company MacBook, but this employee is not set to Company MacBook'
+      ? 'Signed in on a company MacBook, but this team member is not set to Company MacBook'
       : null;
   }
   if (device.os !== 'macos' || status.platform !== 'macos') {

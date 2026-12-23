@@ -227,7 +227,7 @@ export async function setProjectManager(
       const user = await repos.users.findById(body.managerId);
       const grants = user ? await repos.departments.managedBy(user.id) : [];
       if (!user || user.role !== 'EMPLOYEE' || user.status !== 'ACTIVE' || grants.length === 0) {
-        throw badRequest('Choose an employee with sub-admin access.', 'INVALID_MANAGER');
+        throw badRequest('Choose a team member with sub-admin access.', 'INVALID_MANAGER');
       }
     }
     if (body.managerId !== project.managerId) {

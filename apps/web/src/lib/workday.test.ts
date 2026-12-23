@@ -152,8 +152,8 @@ describe('leaving work (decided 2026-12-11)', () => {
   it('the Holidays page says how much paid leave a holiday replaced', () => {
     expect(holidayAddedText('Diwali', 0)).toBe('Diwali added.');
     expect(holidayAddedText('Diwali', 1)).toBe(
-      'Diwali added. Paid leave on that day was removed for 1 employee.',
+      'Diwali added. Paid leave on that day was removed for 1 team member.',
     );
-    expect(holidayAddedText('Diwali', 3)).toContain('for 3 employees');
+    expect(holidayAddedText('Diwali', 3)).toContain('for 3 team members');
   });
 });

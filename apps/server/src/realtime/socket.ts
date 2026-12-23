@@ -193,7 +193,7 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
         to.emit('idle:alert', {
           alertId: alert.id,
           userId: alert.employeeId,
-          name: alert.employeeName ?? 'An employee',
+          name: alert.employeeName ?? 'A team member',
           reason: alert.idleReason,
           at: alert.at,
         });
@@ -203,7 +203,7 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
           to.emit('tamper:alert', {
             alertId: alert.id,
             userId: alert.employeeId,
-            name: alert.employeeName ?? 'An employee',
+            name: alert.employeeName ?? 'A team member',
             tamperKind: kind.data,
             at: alert.at,
           });
@@ -214,7 +214,7 @@ export function attachRealtime(app: FastifyInstance, ctx: ServiceContext) {
           to.emit('workday:alert', {
             alertId: alert.id,
             userId: alert.employeeId,
-            name: alert.employeeName ?? 'An employee',
+            name: alert.employeeName ?? 'A team member',
             workdayKind: kind.data,
             minutes: alert.workdayMinutes,
             targetMinutes: alert.workdayTargetMinutes,

@@ -8,6 +8,7 @@ import {
   updateJobRole,
 } from '../../api/departments';
 import { createJobRole, listJobRoles } from '../../api/jobRoles';
+import { Icon } from '../../components/icons';
 import {
   Badge,
   Button,
@@ -40,9 +41,9 @@ export function DepartmentsPage() {
     <div className="space-y-4">
       <PageHeader title="Departments" />
       <p className="text-sm text-gray-700 md:max-w-2xl">
-        Each job role belongs to a department, and an employee is in the department of their job
-        role. To make someone a sub-admin of a department, open their page under Employees. A
-        department can be archived once it has no job roles.
+        Each job role belongs to a department, and a team member is in the department of their job
+        role. Tap a department to see its job roles. To make someone a sub-admin of a department,
+        open their page under Team members. A department can be removed once it has no job roles.
       </p>
       <AddDepartment />
       {(departments.isPending || roles.isPending) && <Spinner label="Loading departments…" />}
@@ -52,25 +53,25 @@ export function DepartmentsPage() {
           {active.length === 0 && (
             <EmptyState title="No departments yet">Add the first one above.</EmptyState>
           )}
-          <ul className="grid gap-3 lg:grid-cols-2">
-            {active.map((d) => (
+          <ol className="space-y-3">
+            {active.map((d, i) => (
               <li key={d.id} data-testid="department-card">
-                <DepartmentCard dept={d} roles={roles.data} departments={active} />
+                <DepartmentCard dept={d} serial={i + 1} roles={roles.data} departments={active} />
               </li>
             ))}
-          </ul>
+          </ol>
           {loose.length > 0 && (
             <Card className="space-y-2">
               <h2 className="font-semibold">Job roles without a department</h2>
               <p className="text-sm text-gray-700">
-                Employees with these roles are in no department, so no sub-admin sees them.
+                Team members with these roles are in no department, so no sub-admin sees them.
               </p>
               <RoleList roles={loose} departments={active} />
             </Card>
           )}
           {archived.length > 0 && (
             <Card className="space-y-2">
-              <h2 className="font-semibold">Archived departments</h2>
+              <h2 className="font-semibold">Removed departments</h2>
               <ul className="space-y-2">
                 {archived.map((d) => (
                   <li key={d.id}>
@@ -92,7 +93,7 @@ function useRefreshDepartments() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: DEPARTMENTS_KEY }),
       queryClient.invalidateQueries({ queryKey: JOB_ROLES_KEY }),
-      // The department column and filter on Employees.
+      // The department column and filter on Team members.
       queryClient.invalidateQueries({ queryKey: ['employees'] }),
     ]);
 }
@@ -136,14 +137,17 @@ function AddDepartment() {
 
 function DepartmentCard({
   dept,
+  serial,
   roles,
   departments,
 }: {
   dept: Department;
+  serial: number;
   roles: JobRole[];
   departments: Department[];
 }) {
   const refresh = useRefreshDepartments();
+  const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(dept.name);
   const rename = useMutation({
@@ -153,84 +157,113 @@ function DepartmentCard({
       await refresh();
     },
   });
-  const archive = useMutation({
+  // "Remove" archives the department: it can be brought back from "Removed departments".
+  const remove = useMutation({
     mutationFn: () => updateDepartment(dept.id, { archived: true }),
     onSuccess: refresh,
   });
   const own = rolesIn(roles, dept.id);
   const managers = dept.managers.map((m) => m.name);
+  const panelId = `department-${dept.id}`;
 
   return (
     <Card className="space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="font-semibold break-words text-gray-900">{dept.name}</h2>
-          <p className="text-sm text-gray-600">
-            {dept.employeeCount === 1 ? '1 employee' : `${dept.employeeCount} employees`}
-            {' · '}
-            {managers.length > 0 ? `Sub-admin: ${listNames(managers)}` : 'No sub-admin'}
-          </p>
-        </div>
-        {!renaming && (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => setRenaming(true)}>
-              Rename
-            </Button>
-            {/* Only an empty department: new employees could still pick its job roles. */}
-            {own.length === 0 && (
+      <h2 className="text-gray-900">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen((o) => !o)}
+          className="flex min-h-11 w-full items-center gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-blue-600"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-800">
+            {serial}.
+          </span>
+          <span className="min-w-0 flex-1 font-semibold break-words">{dept.name}</span>
+          <Icon
+            name="chevronDown"
+            className={`h-5 w-5 shrink-0 text-blue-700 transition-transform ${open ? 'rotate-180' : ''}`}
+          />
+        </button>
+      </h2>
+      <p className="text-sm text-gray-600">
+        {own.length === 1 ? '1 job role' : `${own.length} job roles`}
+        {' · '}
+        {dept.employeeCount === 1 ? '1 team member' : `${dept.employeeCount} team members`}
+        {' · '}
+        {managers.length > 0 ? `Sub-admin: ${listNames(managers)}` : 'No sub-admin'}
+      </p>
+      {open && (
+        <div id={panelId} className="space-y-3 border-t border-gray-100 pt-3">
+          {own.length === 0 ? (
+            <p className="text-sm text-gray-600">No job roles yet.</p>
+          ) : (
+            <RoleList roles={own} departments={departments} />
+          )}
+          <AddJobRole departmentId={dept.id} />
+          {renaming ? (
+            <form
+              className="flex flex-col gap-2 sm:flex-row sm:items-end"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (name.trim().length >= 2) rename.mutate();
+              }}
+            >
+              <Field
+                label="Department name"
+                value={name}
+                maxLength={60}
+                onChange={(e) => setName(e.target.value)}
+                className="flex-1"
+              />
+              <div className="flex gap-2">
+                <Button type="submit" loading={rename.isPending} disabled={name.trim().length < 2}>
+                  Save
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setRenaming(false);
+                    setName(dept.name);
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
+              <Button variant="secondary" onClick={() => setRenaming(true)}>
+                Rename
+              </Button>
+              {/* Only an empty department: new team members could still pick its job roles. */}
               <Button
-                variant="ghost"
-                loading={archive.isPending}
+                variant="danger"
+                loading={remove.isPending}
+                disabled={own.length > 0}
                 onClick={() => {
-                  if (window.confirm(`Archive ${dept.name}? Its sub-admins lose access to it.`)) {
-                    archive.mutate();
+                  if (
+                    window.confirm(
+                      `Remove ${dept.name}? Its sub-admins lose access to it. You can bring it back later.`,
+                    )
+                  ) {
+                    remove.mutate();
                   }
                 }}
               >
-                Archive
+                <Icon name="trash" className="h-4 w-4" />
+                Remove department
               </Button>
-            )}
-          </div>
-        )}
-      </div>
-      {renaming && (
-        <form
-          className="flex flex-col gap-2 sm:flex-row sm:items-end"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name.trim().length >= 2) rename.mutate();
-          }}
-        >
-          <Field
-            label="Department name"
-            value={name}
-            maxLength={60}
-            onChange={(e) => setName(e.target.value)}
-            className="flex-1"
-          />
-          <div className="flex gap-2">
-            <Button type="submit" loading={rename.isPending} disabled={name.trim().length < 2}>
-              Save
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setRenaming(false);
-                setName(dept.name);
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </form>
+              {own.length > 0 && (
+                <p className="text-sm text-gray-600">
+                  To remove it, first move its job roles to another department.
+                </p>
+              )}
+            </div>
+          )}
+          <ErrorBox error={rename.error ?? remove.error} />
+        </div>
       )}
-      <ErrorBox error={rename.error ?? archive.error} />
-      {own.length === 0 ? (
-        <p className="text-sm text-gray-600">No job roles yet.</p>
-      ) : (
-        <RoleList roles={own} departments={departments} />
-      )}
-      <AddJobRole departmentId={dept.id} />
     </Card>
   );
 }
@@ -342,7 +375,7 @@ function ArchivedRow({ dept }: { dept: Department }) {
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="flex items-center gap-2">
         <span className="break-words">{dept.name}</span>
-        <Badge tone="grey">Archived</Badge>
+        <Badge tone="grey">Removed</Badge>
       </span>
       <Button variant="secondary" loading={restore.isPending} onClick={() => restore.mutate()}>
         Bring back
@@ -356,7 +389,7 @@ function ArchivedRow({ dept }: { dept: Department }) {
   );
 }
 
-/** Shown on an employee's page: why a department list may be empty. */
+/** Shown on a team member's page: why a department list may be empty. */
 export function NoDepartmentsNotice() {
   return <Notice tone="grey">No departments yet. Add them on the Departments page first.</Notice>;
 }

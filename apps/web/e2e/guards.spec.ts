@@ -13,7 +13,7 @@ test('an employee cannot open owner pages by URL, and owner content never flashe
     new MutationObserver(() => {
       for (const h of document.querySelectorAll('h1')) {
         const text = h.textContent?.trim() ?? '';
-        if (text === 'Employees' || text === 'Invites and codes' || text.startsWith('Hello, '))
+        if (text === 'Team members' || text === 'Invites and codes' || text.startsWith('Hello, '))
           w.__sawOwnerPage = true;
       }
       if (document.querySelector('a[href="/owner/invites"]')) w.__sawOwnerPage = true;

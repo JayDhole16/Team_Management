@@ -39,7 +39,11 @@ export function TeamMemberPage() {
               ).map(([label, value]) => (
                 <div key={label} className="contents">
                   <dt className="text-gray-600">{label}</dt>
-                  <dd className="break-words text-gray-900">{value}</dd>
+                  <dd
+                    className={`break-words text-gray-900 ${label === 'Email' ? 'normal-case' : ''}`}
+                  >
+                    {value}
+                  </dd>
                 </div>
               ))}
             </dl>

@@ -49,7 +49,7 @@ export function TeamGuard() {
   if (access.data.departments.length === 0) {
     return (
       <EmptyState title="No team access">
-        Team pages are for sub-admins. The owner gives this access on your employee page.
+        Team pages are for sub-admins. The owner gives this access on your team member page.
       </EmptyState>
     );
   }

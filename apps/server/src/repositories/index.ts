@@ -24,6 +24,7 @@ import {
   createPaySlipRepository,
   createSalaryRepository,
 } from './salary.repository';
+import { createSearchRepository } from './search.repository';
 import { createSessionGapRepository } from './session-gap.repository';
 import { createTamperEventRepository } from './tamper-event.repository';
 import { createTaskRepository } from './task.repository';
@@ -74,6 +75,7 @@ export function createRepos(db: Db) {
     paySlips: createPaySlipRepository(db),
     chats: createChatRepository(db),
     clients: createClientRepository(db),
+    search: createSearchRepository(db),
   };
 }
 export type Repos = ReturnType<typeof createRepos>;

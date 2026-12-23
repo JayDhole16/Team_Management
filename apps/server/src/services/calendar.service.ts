@@ -130,9 +130,9 @@ export async function removeHoliday(
 /** An employee who can have paid leave: not the owner (404), not a freelancer (409). */
 async function leaveEmployee(ctx: ServiceContext, userId: string) {
   const user = await ctx.data.repos.users.findById(userId);
-  if (!user || user.role !== 'EMPLOYEE') throw notFound('Employee');
+  if (!user || user.role !== 'EMPLOYEE') throw notFound('Team member');
   if (user.status !== 'ACTIVE') {
-    throw conflict('This employee was removed. Bring them back first.', 'EMPLOYEE_NOT_ACTIVE');
+    throw conflict('This team member was removed. Bring them back first.', 'EMPLOYEE_NOT_ACTIVE');
   }
   if (user.workType === 'FREELANCER') {
     throw conflict('Freelancers have no paid leave.', 'NO_PAID_LEAVE_FOR_FREELANCERS');
@@ -146,7 +146,7 @@ export async function listPaidLeave(
   year?: number,
 ): Promise<PaidLeaveList> {
   const user = await ctx.data.repos.users.findById(userId);
-  if (!user || user.role !== 'EMPLOYEE') throw notFound('Employee');
+  if (!user || user.role !== 'EMPLOYEE') throw notFound('Team member');
   const y = yearOf(ctx, year);
   const rows = await ctx.data.repos.paidLeaves.listBetween(userId, `${y}-01-01`, `${y}-12-31`);
   return { year: y, days: rows.map((r) => dbDateToString(r.day)) };
@@ -201,7 +201,7 @@ export async function removePaidLeave(
   day: string,
 ): Promise<{ ok: true }> {
   const user = await ctx.data.repos.users.findById(userId);
-  if (!user || user.role !== 'EMPLOYEE') throw notFound('Employee');
+  if (!user || user.role !== 'EMPLOYEE') throw notFound('Team member');
   const now = ctx.clock();
   await ctx.data.transaction(async (repos) => {
     if ((await repos.paidLeaves.remove(userId, day)) === 0) throw notFound('Paid leave day');

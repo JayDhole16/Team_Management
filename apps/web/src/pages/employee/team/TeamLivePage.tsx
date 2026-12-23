@@ -16,7 +16,7 @@ export function TeamLivePage() {
         cardHref={(userId) => `/me/team/members/${userId}`}
         empty={
           <EmptyState title="Nobody in your departments yet">
-            Employees appear here when their job role is in one of your departments.
+            Team members appear here when their job role is in one of your departments.
           </EmptyState>
         }
       >

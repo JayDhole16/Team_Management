@@ -1,6 +1,9 @@
 import { useEffect } from 'react';
+import { Link } from 'react-router';
 import { AttentionBar } from '../components/AttentionBar';
 import { SoundButton } from '../components/AlertViews';
+import { GlobalSearch } from '../components/GlobalSearch';
+import { Icon } from '../components/icons';
 import { ToastProvider } from '../components/Toasts';
 import { registerServiceWorker } from '../lib/push';
 import { AlertSoundProvider } from '../realtime/AlertSoundProvider';
@@ -42,6 +45,7 @@ function OwnerShell() {
     {
       to: '/owner/more',
       label: 'More',
+      icon: 'more',
       badge: moreCount,
       badgeTone: counts.pendingRequests ? 'amber' : 'green',
     },
@@ -50,8 +54,34 @@ function OwnerShell() {
     <AppShell
       nav={nav}
       tabs={tabs}
-      headerExtra={<SoundButton compact />}
+      search={<GlobalSearch />}
+      headerExtra={
+        <>
+          <SoundButton compact />
+          <AlertsBell count={counts.openAlerts} />
+        </>
+      }
       banner={<AttentionBar count={counts.openAlerts} to="/owner/alerts" />}
     />
+  );
+}
+
+/** The bell in the top bar: opens Alerts; a red dot while any alert is open. */
+function AlertsBell({ count }: { count: number | undefined }) {
+  const open = (count ?? 0) > 0;
+  return (
+    <Link
+      to="/owner/alerts"
+      className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white hover:bg-white/10"
+      aria-label={open ? `Alerts: ${count} open` : 'Alerts: none open'}
+    >
+      <Icon name="bell" className="h-6 w-6" />
+      {open && (
+        <span
+          aria-hidden
+          className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-[#0b2556]"
+        />
+      )}
+    </Link>
   );
 }

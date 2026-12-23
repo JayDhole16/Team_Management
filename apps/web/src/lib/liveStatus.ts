@@ -1,15 +1,16 @@
 import { LIVE_STATUS_LABELS, type LiveEmployee, type LiveStatus } from '@lk/shared';
+import type { IconName } from '../components/icons';
 import type { Tone } from '../components/ui';
 import { formatDateTime, istDate } from './time';
 
-/** Badge colours from docs/SCREENS.md: Working green, Idle amber, On break blue, Day ended and
- *  Offline grey. */
-export const LIVE_STATUS: Record<LiveStatus, { label: string; tone: Tone }> = {
-  WORKING: { label: LIVE_STATUS_LABELS.WORKING, tone: 'green' },
-  IDLE: { label: LIVE_STATUS_LABELS.IDLE, tone: 'amber' },
-  ON_BREAK: { label: LIVE_STATUS_LABELS.ON_BREAK, tone: 'blue' },
-  DAY_ENDED: { label: LIVE_STATUS_LABELS.DAY_ENDED, tone: 'grey' },
-  OFFLINE: { label: LIVE_STATUS_LABELS.OFFLINE, tone: 'grey' },
+/** Colours from docs/SCREENS.md (changed 2026-12-23 at the owner's request): Working green, Idle
+ *  yellow, On break blue, Day ended and Offline red. */
+export const LIVE_STATUS: Record<LiveStatus, { label: string; tone: Tone; icon: IconName }> = {
+  WORKING: { label: LIVE_STATUS_LABELS.WORKING, tone: 'green', icon: 'working' },
+  IDLE: { label: LIVE_STATUS_LABELS.IDLE, tone: 'amber', icon: 'idle' },
+  ON_BREAK: { label: LIVE_STATUS_LABELS.ON_BREAK, tone: 'blue', icon: 'pause' },
+  DAY_ENDED: { label: LIVE_STATUS_LABELS.DAY_ENDED, tone: 'red', icon: 'dayEnded' },
+  OFFLINE: { label: LIVE_STATUS_LABELS.OFFLINE, tone: 'red', icon: 'offline' },
 };
 
 export const LIVE_STATUS_ORDER: readonly LiveStatus[] = [

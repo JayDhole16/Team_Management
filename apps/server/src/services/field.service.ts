@@ -388,7 +388,7 @@ export async function fieldVisits(
 ): Promise<FieldVisits> {
   const { repos } = ctx.data;
   const user = await repos.users.findById(query.userId);
-  if (!user || user.role !== 'EMPLOYEE') throw notFound('Employee');
+  if (!user || user.role !== 'EMPLOYEE') throw notFound('Team member');
   let since: Date | undefined;
   if (viewer.kind !== 'owner') {
     const member =
@@ -397,7 +397,7 @@ export async function fieldVisits(
         : null;
     // A sub-admin sees the locations only of a worker who accepted v7, and only from then on.
     const consented = member ? await trackingConsentSince(repos, user.id) : null;
-    if (!member || !consented) throw notFound('Employee');
+    if (!member || !consented) throw notFound('Team member');
     since = consented;
   }
   const days = (await monthKmDays(repos, user.id, query.month, since)).reverse();

@@ -63,7 +63,7 @@ export function useInvalidateAlerts(scope: AlertScope = 'owner') {
 /** What happened, in plain words (server text only, rendered as text). */
 function alertHeadline(alert: Alert): string {
   if (alert.kind === 'IDLE' || alert.kind === 'TAMPER' || alert.kind === 'WORKDAY') {
-    return alert.employeeName ?? 'An employee';
+    return alert.employeeName ?? 'A team member';
   }
   return 'Security alert';
 }
@@ -108,7 +108,7 @@ const REQUEST_OUTCOME: Partial<Record<string, string>> = {
   APPROVED: 'Approved',
   USED: 'Approved (taken)',
   REJECTED: 'Rejected',
-  CANCELLED: 'Cancelled by the employee',
+  CANCELLED: 'Cancelled by the team member',
   EXPIRED: 'Not answered before the day ended',
 };
 
@@ -199,7 +199,7 @@ export function AlertCard({ alert, scope = 'owner' }: { alert: Alert; scope?: Al
           )}
           {alert.employeeAckAt && (
             <p className="text-xs text-gray-600">
-              {alert.employeeName ?? 'The employee'} answered &ldquo;Are you there?&rdquo; at{' '}
+              {alert.employeeName ?? 'The team member'} answered &ldquo;Are you there?&rdquo; at{' '}
               {formatDateTime(alert.employeeAckAt)}
             </p>
           )}
@@ -236,12 +236,17 @@ export function SoundButton({ compact = false }: { compact?: boolean }) {
   const enable = () => {
     void sound.enable().then((ok) => setFailed(!ok));
   };
+  // Compact = in the navy top bar: light text and outlines that read on navy.
   if (sound.state === 'on') {
     return (
       <button
         type="button"
         onClick={sound.test}
-        className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-green-800 hover:bg-green-50"
+        className={
+          compact
+            ? 'inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-green-300 hover:bg-white/10'
+            : 'inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-green-800 hover:bg-green-50'
+        }
         title="Alert sound is on. Tap to hear a test beep."
         data-testid="sound-on"
       >
@@ -251,14 +256,24 @@ export function SoundButton({ compact = false }: { compact?: boolean }) {
   }
   return (
     <span className="inline-flex items-center gap-2">
-      <Button
-        variant={sound.state === 'wanted' ? 'primary' : 'secondary'}
-        onClick={enable}
-        className={compact ? 'px-3' : ''}
-      >
-        {sound.state === 'wanted' ? 'Tap to turn sound back on' : 'Enable alerts'}
-      </Button>
-      {failed && <span className="text-xs text-red-700">This browser cannot play sound.</span>}
+      {compact ? (
+        <button
+          type="button"
+          onClick={enable}
+          className={`inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold ${sound.state === 'wanted' ? 'bg-amber-400 text-amber-950 hover:bg-amber-300' : 'border border-white/30 text-white hover:bg-white/10'}`}
+        >
+          {sound.state === 'wanted' ? 'Tap to turn sound back on' : 'Enable alerts'}
+        </button>
+      ) : (
+        <Button variant={sound.state === 'wanted' ? 'primary' : 'secondary'} onClick={enable}>
+          {sound.state === 'wanted' ? 'Tap to turn sound back on' : 'Enable alerts'}
+        </Button>
+      )}
+      {failed && (
+        <span className={`text-xs ${compact ? 'text-red-300' : 'text-red-700'}`}>
+          This browser cannot play sound.
+        </span>
+      )}
     </span>
   );
 }

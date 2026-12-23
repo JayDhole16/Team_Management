@@ -155,8 +155,8 @@ export async function alertDuplicateFace(
     kind: 'DUPLICATE_FACE',
     message:
       flow === 'registration'
-        ? `A new registration was refused: the face matches ${matched?.name ?? 'an existing employee'}. The invite code was cancelled.`
-        : `A face re-scan was refused: the face matches ${matched?.name ?? 'another employee'}.`,
+        ? `A new registration was refused: the face matches ${matched?.name ?? 'an existing team member'}. The invite code was cancelled.`
+        : `A face re-scan was refused: the face matches ${matched?.name ?? 'another team member'}.`,
     at: at.toISOString(),
   });
 }

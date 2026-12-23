@@ -20,7 +20,7 @@ import { closeOpenBreak, expireOpenRequests } from './workday.service';
 async function findEmployee(repos: Repos, id: string): Promise<EmployeeRow> {
   const user = await repos.users.findEmployeeRow(id);
   // The owner account is never managed through these endpoints.
-  if (!user || user.role !== 'EMPLOYEE') throw notFound('Employee');
+  if (!user || user.role !== 'EMPLOYEE') throw notFound('Team member');
   return user;
 }
 

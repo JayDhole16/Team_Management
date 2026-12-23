@@ -189,7 +189,7 @@ test('access rules: lists, mode switch, blocked attempts with Allow, tamper aler
 
   // The blocked website is listed for this employee; Allow adds it in one tap.
   await page.reload();
-  await page.getByLabel('Employee').selectOption({ label: name });
+  await page.getByLabel('Team member', { exact: true }).selectOption({ label: name });
   const attempt = page.getByTestId('attempt-list').locator('li').filter({ hasText: blocked });
   await expect(attempt).toContainText('Blocked');
   await expect(attempt).toContainText('3 times');
@@ -323,7 +323,7 @@ test('own laptops: starts On, Off, Log only, On again, a Windows app with publis
 
     // Allow adds the program with the publisher it was signed by.
     await page.reload();
-    await page.getByLabel('Employee').selectOption({ label: name });
+    await page.getByLabel('Team member', { exact: true }).selectOption({ label: name });
     const attempt = page.getByTestId('attempt-list').locator('li').filter({ hasText: blocked });
     await expect(attempt).toContainText('Windows app');
     await expect(attempt).toContainText('Signed by Blocker Inc');

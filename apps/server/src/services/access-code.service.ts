@@ -163,9 +163,9 @@ export async function issueForEmployee(
   const user = await ctx.data.repos.users.findById(userId);
   const allowed =
     user?.role === 'EMPLOYEE' || (user?.role === 'CLIENT' && purpose === 'PASSWORD_RESET');
-  if (!user || !allowed) throw notFound('Employee');
+  if (!user || !allowed) throw notFound('Team member');
   if (user.status !== 'ACTIVE') {
-    throw new AppError(409, 'EMPLOYEE_DEACTIVATED', 'Reactivate the employee first.');
+    throw new AppError(409, 'EMPLOYEE_DEACTIVATED', 'Reactivate the team member first.');
   }
   return createCode(ctx, { purpose, createdById: ownerId, targetUserId: userId });
 }

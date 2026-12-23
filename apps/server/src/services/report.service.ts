@@ -29,12 +29,12 @@ async function resolveTarget(
     const managed = await ctx.data.repos.departments.managedBy(viewer.id);
     if (managed.length === 0) throw forbidden();
     const ids = managed.map((m) => m.department.id);
-    if (!(await ctx.data.repos.users.findTeamMember(ids, userId))) throw notFound('Employee');
+    if (!(await ctx.data.repos.users.findTeamMember(ids, userId))) throw notFound('Team member');
     return userId;
   }
   if (!userId) throw badRequest('userId is required', 'USER_ID_REQUIRED');
   const user = await ctx.data.repos.users.findById(userId);
-  if (!user || user.role !== 'EMPLOYEE') throw notFound('Employee');
+  if (!user || user.role !== 'EMPLOYEE') throw notFound('Team member');
   return userId;
 }
 

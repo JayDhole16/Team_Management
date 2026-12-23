@@ -29,7 +29,7 @@ export const ENFORCE_CONFIRM =
 
 /** The own-laptop switch (Phase 10b), in plain words. */
 export const OWN_MODE_HELP: Record<RestrictionMode, string> = {
-  OFF: "Employees' own laptops are not restricted. Nothing on them is changed or logged.",
+  OFF: "Team members' own laptops are not restricted. Nothing on them is changed or logged.",
   LEARN:
     "During work sessions, own laptops log apps and websites that are not on the lists. Nothing is blocked. The laptop's proxy settings point at the agent only during the session.",
   ENFORCE:
@@ -37,7 +37,7 @@ export const OWN_MODE_HELP: Record<RestrictionMode, string> = {
 };
 
 export const OWN_ENFORCE_CONFIRM =
-  "Switch On for employees' own laptops? During work sessions, apps and websites not on the lists will be closed or blocked on every employee's own Windows or Mac laptop that runs the agent. Have you tried Log only first?";
+  "Switch On for team members' own laptops? During work sessions, apps and websites not on the lists will be closed or blocked on every team member's own Windows or Mac laptop that runs the agent. Have you tried Log only first?";
 
 /** When the main switch keeps the own-laptop switch from applying fully, say so. */
 export function ownEffectiveNote(main: RestrictionMode, own: RestrictionMode): string | null {

@@ -90,8 +90,8 @@ export function AccessRulesPage() {
       <Notice>
         Rules apply only during work sessions: never before Start day, on a break or after End day.{' '}
         <strong>Company MacBooks</strong> prepared with the setup script follow the first switch.
-        Employees&apos; <strong>own laptops</strong> (Windows or Mac) follow the second switch too,
-        and only after the employee accepted the current consent.
+        Team members&apos; <strong>own laptops</strong> (Windows or Mac) follow the second switch
+        too, and only after the team member accepted the current consent.
       </Notice>
       {settings.isPending && <Spinner label="Loading…" />}
       <ErrorBox error={settings.error} />
@@ -194,8 +194,8 @@ function OwnLaptopsCard({
     <Card className="space-y-3">
       <h2 className="font-semibold">Own laptops</h2>
       <p className="text-sm text-gray-700">
-        Employees&apos; own Windows and Mac laptops running the agent. Start with Log only and look
-        at what gets logged before you switch On.
+        Team members&apos; own Windows and Mac laptops running the agent. Start with Log only and
+        look at what gets logged before you switch On.
       </p>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Own laptops">
         {MODE_ORDER.map((m) => (
@@ -224,7 +224,7 @@ function OwnLaptopsCard({
         {summary}
       </p>
       <p className="text-xs text-gray-600">
-        If an employee quits the agent during a work session, their normal internet comes back and
+        If a team member quits the agent during a work session, their normal internet comes back and
         you get an alert.
       </p>
     </Card>
@@ -546,7 +546,7 @@ function BlockedAttempts() {
         </div>
         <div className="w-full sm:w-64">
           <SelectField
-            label="Employee"
+            label="Team member"
             value={filter.employeeId ?? ''}
             onChange={(e) => setFilter({ ...filter, employeeId: e.target.value || undefined })}
           >

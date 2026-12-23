@@ -10,12 +10,13 @@ import {
 } from 'react';
 import { Link } from 'react-router';
 import { errorMessage } from '../api/errors';
+import { Icon, type IconName } from './icons';
 
 type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
 const buttonVariants: Record<ButtonVariant, string> = {
   primary:
-    'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-sm shadow-blue-600/30 hover:from-blue-700 hover:to-violet-700 hover:shadow-md disabled:from-blue-300 disabled:to-violet-300 disabled:shadow-none',
+    'bg-blue-700 text-white shadow-sm shadow-blue-700/30 hover:bg-blue-800 hover:shadow-md disabled:bg-blue-300 disabled:shadow-none',
   secondary:
     'border border-gray-300 bg-white text-gray-900 shadow-sm hover:border-blue-300 hover:bg-blue-50/50 disabled:text-gray-400',
   danger:
@@ -150,7 +151,7 @@ export function SelectField({
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
     <section
-      className={`rounded-2xl border border-gray-200/80 bg-white/95 p-4 shadow-[0_1px_2px_rgb(15_23_42/0.04),0_4px_16px_-4px_rgb(79_70_229/0.10)] ${className}`}
+      className={`rounded-2xl border border-gray-200/80 bg-white/95 p-4 shadow-[0_1px_2px_rgb(15_23_42/0.04),0_4px_16px_-4px_rgb(29_78_216/0.10)] ${className}`}
     >
       {children}
     </section>
@@ -218,23 +219,23 @@ export function CountBadge({
 
 /** Tinted tiles: the colour says whether the number needs attention. */
 const tileTones: Record<Tone, string> = {
-  green: 'border-green-200 bg-gradient-to-br from-green-50 to-emerald-100/70',
-  amber: 'border-amber-300 bg-gradient-to-br from-amber-50 to-orange-100/70',
-  blue: 'border-blue-200 bg-gradient-to-br from-blue-50 to-violet-100/70',
-  grey: 'border-gray-200/80 bg-white/90',
+  green: 'border-green-300 bg-gradient-to-br from-green-50 to-emerald-100/80',
+  amber: 'border-amber-300 bg-gradient-to-br from-yellow-50 to-amber-100/80',
+  blue: 'border-blue-200 bg-gradient-to-br from-blue-50 to-sky-100/80',
+  grey: 'border-gray-200 bg-white',
   red: 'border-red-300 bg-gradient-to-br from-red-50 to-rose-100/80 ring-1 ring-red-200',
 };
-/** The small dot beside a tile's label: its colour repeats the meaning. */
-const tileDots: Record<Tone, string> = {
-  green: 'bg-green-500',
-  amber: 'bg-amber-500',
-  blue: 'bg-blue-500',
-  grey: 'bg-gray-300',
-  red: 'bg-red-600 animate-pulse',
+/** The icon beside a tile's label: its colour repeats the meaning. */
+const tileIcons: Record<Tone, string> = {
+  green: 'text-green-700',
+  amber: 'text-amber-600',
+  blue: 'text-blue-700',
+  grey: 'text-blue-700',
+  red: 'text-red-700',
 };
 const tileValueTones: Record<Tone, string> = {
   green: 'text-green-800',
-  amber: 'text-amber-900',
+  amber: 'text-amber-800',
   blue: 'text-blue-800',
   grey: 'text-gray-900',
   red: 'text-red-800',
@@ -242,7 +243,8 @@ const tileValueTones: Record<Tone, string> = {
 
 /**
  * A number with its label (use inside a <dl>). With `to` the whole tile is a link (at least
- * 44 px tall); `hint` is a short line under the number ("Tap to see them").
+ * 44 px tall); `hint` is a short line under the number ("Tap to see them"). `icon` sits before
+ * the label in the tile's colour (or blue on a plain tile).
  */
 export function StatTile({
   label,
@@ -250,6 +252,7 @@ export function StatTile({
   tone = 'grey',
   to,
   hint,
+  icon,
   testId,
 }: {
   label: string;
@@ -257,27 +260,32 @@ export function StatTile({
   tone?: Tone;
   to?: string;
   hint?: string;
+  icon?: IconName | undefined;
   testId?: string;
 }) {
   const body = (
     <>
-      <dt className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
-        <span
-          aria-hidden
-          className={`inline-block h-2 w-2 shrink-0 rounded-full ${tileDots[tone]}`}
-        />
+      <dt className="flex items-center gap-2 text-sm font-semibold text-gray-800">
+        {icon ? (
+          <Icon name={icon} className={`h-6 w-6 ${tileIcons[tone]}`} />
+        ) : (
+          <span
+            aria-hidden
+            className={`inline-block h-2 w-2 shrink-0 rounded-full ${tone === 'grey' ? 'bg-gray-300' : tileIcons[tone].replace('text-', 'bg-')}`}
+          />
+        )}
         {label}
       </dt>
       <dd
-        className={`mt-1 text-2xl font-bold tracking-tight tabular-nums ${tileValueTones[tone]}`}
+        className={`mt-2 text-3xl font-extrabold tracking-tight tabular-nums ${tileValueTones[tone]}`}
         data-testid={testId}
       >
         {value}
       </dd>
-      {hint && <dd className="mt-0.5 text-xs text-gray-600">{hint}</dd>}
+      {hint && <dd className="mt-0.5 text-xs font-medium text-gray-700">{hint}</dd>}
     </>
   );
-  const box = `block rounded-2xl border p-3 shadow-sm ${tileTones[tone]}`;
+  const box = `block rounded-2xl border p-4 shadow-[0_1px_2px_rgb(15_23_42/0.05),0_6px_18px_-8px_rgb(29_78_216/0.18)] ${tileTones[tone]}`;
   return to ? (
     <div>
       <Link
@@ -359,7 +367,7 @@ export function SectionTitle({ id, children }: { id?: string; children: ReactNod
     <h2 id={id} className="flex items-center gap-2 text-base font-bold text-gray-900">
       <span
         aria-hidden
-        className="h-4 w-1 rounded-full bg-gradient-to-b from-blue-600 to-violet-500"
+        className="h-4 w-1 rounded-full bg-gradient-to-b from-blue-600 to-sky-500"
       />
       {children}
     </h2>

@@ -26,6 +26,7 @@ import { registerFieldRoutes } from './routes/field';
 import { registerHealthRoutes } from './routes/health';
 import { registerHolidayRoutes } from './routes/holidays';
 import { registerSalaryRoutes } from './routes/salary';
+import { registerSearchRoutes } from './routes/search';
 import { registerJobRoleRoutes } from './routes/job-roles';
 import { registerLiveRoutes } from './routes/live';
 import { registerMeRoutes } from './routes/me';
@@ -200,6 +201,7 @@ export function buildApp(deps: AppDeps, options: { logger?: FastifyServerOptions
   registerHolidayRoutes(app, ctx);
   registerSalaryRoutes(app, ctx);
   registerDownloadRoutes(app, ctx);
+  registerSearchRoutes(app, ctx);
   // Last: the catch-all for the built web app (production only).
   if (deps.env.WEB_DIST_DIR !== undefined) registerWebStaticRoutes(app, deps.env.WEB_DIST_DIR);
 

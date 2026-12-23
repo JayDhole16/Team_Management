@@ -24,9 +24,9 @@ function ClientShell() {
   // Phone notifications for chat messages and answered requests need the service worker.
   useEffect(() => registerServiceWorker(), []);
   const nav: NavItem[] = [
-    { to: '/client', label: 'My projects', end: true },
-    { to: '/client/new', label: 'New request' },
-    { to: '/client/chats', label: 'Chat', badge: chatUnread, badgeTone: 'green' },
+    { to: '/client', icon: 'folder', label: 'My projects', end: true },
+    { to: '/client/new', icon: 'plusCircle', label: 'New request' },
+    { to: '/client/chats', icon: 'chat', label: 'Chat', badge: chatUnread, badgeTone: 'green' },
   ];
   return <AppShell nav={nav} tabs={nav} />;
 }

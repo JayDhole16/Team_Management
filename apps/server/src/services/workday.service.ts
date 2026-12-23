@@ -688,7 +688,7 @@ export async function cancelBreakRequest(
 function closedMessage(status: BreakRequestStatus): string {
   switch (status) {
     case 'CANCELLED':
-      return 'The employee cancelled this request.';
+      return 'The team member cancelled this request.';
     case 'EXPIRED':
       return 'This request expired (the day ended).';
     case 'USED':

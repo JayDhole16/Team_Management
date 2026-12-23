@@ -50,7 +50,7 @@ export function LiveBoard({
       )}
       <dl
         className="grid grid-cols-2 gap-2 sm:grid-cols-5 md:max-w-3xl"
-        aria-label="Employees by status"
+        aria-label="Team members by status"
       >
         {/* Tinted like the status badges when anyone is in that status (Idle amber, Working
             green, On break blue). */}

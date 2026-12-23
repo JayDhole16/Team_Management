@@ -47,6 +47,7 @@ describe('RBAC on every route', () => {
         'POST /api/v1/codes/password-reset/:userId',
         'POST /api/v1/codes/face-rescan/:userId',
         'GET /api/v1/codes',
+        'GET /api/v1/search',
         'DELETE /api/v1/codes/:id',
         'GET /api/v1/employees',
         'GET /api/v1/employees/:id',

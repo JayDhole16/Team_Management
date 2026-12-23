@@ -107,7 +107,8 @@ export function ChatsPage({ base }: { base: Base }) {
           )}
           {owner && view === 'all' && (
             <p className="text-xs text-gray-600">
-              Every chat with a message. You can read chats between employees but not write in them.
+              Every chat with a message. You can read chats between team members but not write in
+              them.
             </p>
           )}
           <ErrorBox error={chats.error} />
@@ -445,7 +446,7 @@ function NewChatModal({ open, onClose, base }: { open: boolean; onClose: () => v
         </div>
         <p className="text-xs text-gray-600">
           {base === '/owner'
-            ? 'You can message every employee and client, and every project group.'
+            ? 'You can message every team member and client, and every project group.'
             : base === '/client'
               ? 'You can message the owner of Leaders Key.'
               : 'You can message people in your department, people who work on a project with you, your sub-admin and the owner.'}

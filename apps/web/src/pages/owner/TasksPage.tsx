@@ -95,7 +95,7 @@ export function TasksPage({ scope = 'owner' }: { scope?: WorkScope }) {
       <ScopeNav scope={scope} />
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3">
         <SelectField
-          label="Employee"
+          label="Team member"
           value={assigneeId}
           onChange={(e) => setAssigneeId(e.target.value)}
         >

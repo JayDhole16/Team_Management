@@ -116,10 +116,10 @@ export function ownerEffects(e: OwnerEvent): RealtimeEffects {
       return {
         invalidate: ['employees', 'live'],
         toast: {
-          title: 'New employee registered',
+          title: 'New team member registered',
           body: `${e.payload.name} · ${e.payload.jobRole ?? 'No role'} · ${DEVICE_MODE_LABEL[e.payload.deviceMode]}`,
           tone: 'info',
-          link: { to: `/owner/employees/${e.payload.userId}`, label: 'See employee' },
+          link: { to: `/owner/employees/${e.payload.userId}`, label: 'See team member' },
           sticky: false,
         },
         beep: false,
@@ -130,7 +130,7 @@ export function ownerEffects(e: OwnerEvent): RealtimeEffects {
         invalidate: ['updates', 'updates-unread'],
         toast: {
           title: 'New update',
-          body: 'An employee sent an update.',
+          body: 'A team member sent an update.',
           tone: 'message',
           link: { to: '/owner/updates', label: 'Open updates' },
           sticky: false,

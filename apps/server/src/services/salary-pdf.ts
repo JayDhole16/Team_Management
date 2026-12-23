@@ -6,9 +6,28 @@
 // heading, "Payslip for the month of ...", a boxed details table, Earnings (Master / Actual) beside
 // Deductions, totals, net pay in figures and in words, and "system generated" with the print date.
 // Only data the app has is shown (no bank account, PAN or UAN: the app does not store them).
+import { readFile } from 'node:fs/promises';
 import { salaryPdfFileName, type PaySlip, type WorkType } from '@lk/shared';
-import { PDFDocument, rgb, StandardFonts, type Color, type PDFFont, type PDFPage } from 'pdf-lib';
+import {
+  PDFDocument,
+  rgb,
+  StandardFonts,
+  type Color,
+  type PDFFont,
+  type PDFImage,
+  type PDFPage,
+} from 'pdf-lib';
 import { istDateString } from '../lib/clock';
+
+/** The Leaders Key logo (apps/server/assets), read once; null if the file is missing. */
+let logoBytes: Promise<Uint8Array | null> | undefined;
+function loadLogo(): Promise<Uint8Array | null> {
+  logoBytes ??= readFile(new URL('../../assets/logo.png', import.meta.url)).then(
+    (b) => new Uint8Array(b),
+    () => null,
+  );
+  return logoBytes;
+}
 
 const COMPANY = 'Leaders Key';
 const A4: [number, number] = [595.28, 841.89];
@@ -20,7 +39,7 @@ const INK = rgb(0.1, 0.1, 0.12);
 const MUTED = rgb(0.4, 0.4, 0.45);
 const LINE_COLOUR = rgb(0.55, 0.55, 0.6);
 const HEAD_FILL = rgb(0.93, 0.94, 0.98);
-const BRAND = rgb(0.31, 0.27, 0.9); // the website's indigo
+const BRAND = rgb(0.11, 0.31, 0.85); // the website's blue
 const RED = rgb(0.75, 0.1, 0.1);
 
 const WORK_TYPE: Record<WorkType, string> = {
@@ -298,16 +317,23 @@ class Page {
   }
 }
 
-function drawHeading(p: Page, slip: PaySlip, title: string) {
-  // Our own mark: an indigo square with "LK" (like the website's top bar).
+function drawHeading(p: Page, slip: PaySlip, title: string, logo: PDFImage | null) {
   const top = p.y;
-  p.page.drawRectangle({ x: MARGIN, y: top - 30, width: 30, height: 30, color: BRAND });
-  p.draw('LK', MARGIN + 15, top - 20, {
-    size: 12,
-    font: p.bold,
-    color: rgb(1, 1, 1),
-    align: 'center',
-  });
+  if (logo) {
+    // The company logo, as on the website.
+    const height = 40;
+    const width = (logo.width / logo.height) * height;
+    p.page.drawImage(logo, { x: MARGIN, y: top - height + 6, width, height });
+  } else {
+    // No logo file: a blue square with "LK".
+    p.page.drawRectangle({ x: MARGIN, y: top - 30, width: 30, height: 30, color: BRAND });
+    p.draw('LK', MARGIN + 15, top - 20, {
+      size: 12,
+      font: p.bold,
+      color: rgb(1, 1, 1),
+      align: 'center',
+    });
+  }
   p.draw(COMPANY.toUpperCase(), A4[0] / 2, top - 16, { size: 16, font: p.bold, align: 'center' });
   p.draw('Workforce system', A4[0] / 2, top - 28, { size: 8.5, color: MUTED, align: 'center' });
   p.y = top - 50;
@@ -423,10 +449,12 @@ export async function renderSlipPdf(
     await doc.embedFont(StandardFonts.HelveticaOblique),
   );
 
+  const logoPng = await loadLogo();
   drawHeading(
     p,
     slip,
     `${salary ? 'Payslip' : 'Statement'} for the month of ${pdfMonth(slip.month)}`,
+    logoPng ? await doc.embedPng(logoPng) : null,
   );
 
   const d = slip.details;

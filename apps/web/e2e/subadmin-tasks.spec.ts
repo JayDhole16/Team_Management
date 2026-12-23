@@ -69,7 +69,7 @@ test('the owner gives a project to a sub-admin; each sees completion in their sc
   await page.getByLabel('Describe the project in your own words').fill('Dukaan ka app banana hai');
   await page.getByRole('button', { name: 'Write it by hand' }).click();
   await page.getByLabel('Project name').fill(projectTitle);
-  await page.getByLabel('Summary for employees').fill('A small app for the shop.');
+  await page.getByLabel('Summary for team members').fill('A small app for the shop.');
   await page.getByLabel('Task title').fill(devTask);
   await page
     .getByLabel('Task description')
@@ -161,7 +161,7 @@ test('the owner gives a project to a sub-admin; each sees completion in their sc
   await expect(completionTasks(devPage)).toContainText(devTask);
   // An employee has no department or employee filter.
   await expect(devPage.getByLabel('Department')).toHaveCount(0);
-  await expect(devPage.getByLabel('Employee')).toHaveCount(0);
+  await expect(devPage.getByLabel('Team member', { exact: true })).toHaveCount(0);
   await expectNoSideScroll(devPage);
   await devContext.close();
 
@@ -182,7 +182,7 @@ test('the owner gives a project to a sub-admin; each sees completion in their sc
   await expect(stat(leadPage, 'Tasks')).toHaveText('1');
   await expect(completionTasks(leadPage)).toContainText(designTask);
   await leadPage.getByLabel('Department').selectOption({ label: 'All departments' });
-  await leadPage.getByLabel('Employee').selectOption({ label: devName });
+  await leadPage.getByLabel('Team member', { exact: true }).selectOption({ label: devName });
   await expect(stat(leadPage, 'Tasks')).toHaveText('1');
   await expect(stat(leadPage, 'Done')).toHaveText('100%');
   await expectNoSideScroll(leadPage);

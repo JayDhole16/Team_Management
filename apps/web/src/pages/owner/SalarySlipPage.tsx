@@ -36,12 +36,12 @@ const CONFIRM_TEXT: Record<
 > = {
   publish: {
     title: 'Publish this slip?',
-    body: 'The employee then sees it and can download the PDF. It is locked after that.',
+    body: 'The team member then sees it and can download the PDF. It is locked after that.',
     button: 'Publish',
   },
   unlock: {
     title: 'Unlock this slip to correct it?',
-    body: 'Until you publish it again, the employee sees "being corrected" instead of the amounts and the PDF.',
+    body: 'Until you publish it again, the team member sees "being corrected" instead of the amounts and the PDF.',
     button: 'Unlock',
   },
   delete: {
@@ -103,7 +103,7 @@ export function SalarySlipPage() {
             </p>
             {s.reopenedAt && draft && (
               <Notice tone="amber">
-                Unlocked to correct it. The employee sees "being corrected" until you publish it
+                Unlocked to correct it. The team member sees "being corrected" until you publish it
                 again.
               </Notice>
             )}

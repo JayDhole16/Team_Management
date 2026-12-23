@@ -27,16 +27,16 @@ test('owner invites, employee registers, and the work timer runs', async ({
   if (testInfo.project.name === 'phone') {
     // Phone tab bar: Overview, Live, Alerts, Tasks, More (Employees is under More).
     await page.getByTestId('tab-bar').getByRole('link', { name: 'More' }).click();
-    await page.getByRole('main').getByRole('link', { name: 'Employees', exact: true }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Team members', exact: true }).click();
   } else {
     await page
       .getByRole('navigation', { name: 'Main' })
-      .getByRole('link', { name: 'Employees', exact: true })
+      .getByRole('link', { name: 'Team members', exact: true })
       .click();
   }
-  await expect(page.getByRole('heading', { name: 'Employees' })).toBeVisible();
-  await page.getByRole('button', { name: 'Add new employee' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Add new employee' });
+  await expect(page.getByRole('heading', { name: 'Team members' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add new team member' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add new team member' });
   await dialog.getByRole('button', { name: 'Generate code' }).click();
   await expect(dialog.getByText('Choose the device type.')).toBeVisible(); // required, no default
   await dialog.getByRole('radio', { name: /Personal laptop/ }).check();

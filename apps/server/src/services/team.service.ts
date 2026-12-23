@@ -58,7 +58,7 @@ export async function getTeamMember(
   id: string,
 ): Promise<TeamMember> {
   const row = await ctx.data.repos.users.findTeamMember(departmentIds, id);
-  if (!row) throw notFound('Employee');
+  if (!row) throw notFound('Team member');
   return toTeamMember(row);
 }
 

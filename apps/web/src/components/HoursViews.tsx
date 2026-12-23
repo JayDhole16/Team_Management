@@ -13,6 +13,7 @@ import {
   istMonth,
   shiftMonth,
 } from '../lib/time';
+import type { IconName } from './icons';
 import { Button, Card, EmptyState, ErrorBox, StatTile, type Tone } from './ui';
 
 export function MonthPicker({
@@ -122,14 +123,16 @@ export function Stat({
   tone,
   to,
   hint,
+  icon,
 }: {
   label: string;
   value: string;
   tone?: Tone;
   to?: string;
   hint?: string;
+  icon?: IconName;
 }) {
-  return <StatTile label={label} value={value} tone={tone} to={to} hint={hint} />;
+  return <StatTile label={label} value={value} tone={tone} to={to} hint={hint} icon={icon} />;
 }
 
 /**

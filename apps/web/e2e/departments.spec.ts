@@ -62,34 +62,44 @@ test('owner adds a department and a sub-admin; the sub-admin sees only that depa
   const deptName = `QA ${tag}`;
   await page.getByLabel('New department').fill(deptName);
   await page.getByRole('button', { name: 'Add department' }).click();
-  // Every card lists all departments in its "move role" menus: find a card by its heading.
-  const card = (name: string) =>
-    page
-      .getByTestId('department-card')
-      .filter({ has: page.getByRole('heading', { name, exact: true }) });
+  // Each department is a numbered row ("3. Development"); its job roles show once it is opened.
+  const heading = (name: string) =>
+    page.getByRole('heading', {
+      name: new RegExp(`^\\d+\\.\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`),
+    });
+  const card = (name: string) => page.getByTestId('department-card').filter({ has: heading(name) });
+  const openCard = async (name: string) => {
+    const toggle = card(name).getByRole('button', { expanded: false });
+    if ((await toggle.count()) > 0) await toggle.first().click();
+    await expect(card(name).getByRole('button', { expanded: true })).toBeVisible();
+  };
+  await expect(card(deptName)).toContainText('0 job roles');
+  await expect(card(deptName)).not.toContainText('No job roles yet.');
+  await openCard(deptName);
   await expect(card(deptName)).toContainText('No job roles yet.');
+  await openCard('Development');
   await expect(card('Development')).toContainText('Backend Developer');
 
-  // A new job role in the new department, moved to Development; the empty one is archived.
+  // A new job role in the new department, moved to Development; the empty one is removed.
   const roleName = `Tester ${tag}`;
   await card(deptName).getByRole('button', { name: 'Add job role' }).click();
   await card(deptName).getByLabel('New job role').fill(roleName);
   await card(deptName).getByRole('button', { name: 'Add', exact: true }).click();
   await expect(card(deptName)).toContainText(roleName);
-  await expect(card(deptName).getByRole('button', { name: 'Archive' })).toHaveCount(0);
+  await expect(card(deptName).getByRole('button', { name: 'Remove department' })).toBeDisabled();
   await card(deptName)
     .getByRole('combobox', { name: `Department of ${roleName}` })
     .selectOption({ label: 'Development' });
   await expect(card('Development')).toContainText(roleName);
   await expect(card(deptName)).toContainText('No job roles yet.');
   page.once('dialog', (dialog) => void dialog.accept());
-  await card(deptName).getByRole('button', { name: 'Archive' }).click();
+  await card(deptName).getByRole('button', { name: 'Remove department' }).click();
   await expect(card(deptName)).toHaveCount(0);
-  const archivedRow = page
+  const removedRow = page
     .locator('li')
     .filter({ hasText: deptName })
-    .filter({ hasText: 'Archived' });
-  await expect(archivedRow.getByRole('button', { name: 'Bring back' })).toBeVisible();
+    .filter({ hasText: 'Removed' });
+  await expect(removedRow.getByRole('button', { name: 'Bring back' })).toBeVisible();
   await expectNoSideScroll(page);
 
   // Owner: make the lead a sub-admin of Development.
@@ -172,7 +182,7 @@ test('Remove employee hides them; Bring back returns them', async ({ page, reque
   await loginAs(page, E2E_OWNER.email, E2E_OWNER.password, '/owner');
   await page.goto(`/owner/employees/${id}`);
   page.once('dialog', (dialog) => void dialog.accept());
-  await page.getByRole('button', { name: 'Remove employee' }).click();
+  await page.getByRole('button', { name: 'Remove team member' }).click();
   await expect(page.getByRole('button', { name: 'Bring back' })).toBeVisible();
 
   // They cannot log in while removed.
@@ -183,16 +193,16 @@ test('Remove employee hides them; Bring back returns them', async ({ page, reque
 
   // Hidden from the employee list; kept under "Removed employees".
   await page.goto('/owner/employees');
-  await expect(page.getByRole('heading', { level: 1, name: 'Employees' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Team members' })).toBeVisible();
   const listed = page.getByRole('main').getByText(name, { exact: true }).filter({ visible: true });
   await expect(page.getByRole('combobox', { name: 'Status' })).toHaveValue('ACTIVE');
   await expect(listed).toHaveCount(0);
-  await page.getByRole('button', { name: 'Removed employees' }).click();
+  await page.getByRole('button', { name: 'Removed team members' }).click();
   const row = page.locator('li').filter({ hasText: name });
   await expect(row).toBeVisible();
   await expectNoSideScroll(page);
   await row.getByRole('button', { name: 'Bring back' }).click();
   await expect(page.getByText(`${name} is back and can log in again.`)).toBeVisible();
-  await page.getByRole('button', { name: 'Show active employees' }).click();
+  await page.getByRole('button', { name: 'Show active team members' }).click();
   await expect(listed).toBeVisible();
 });

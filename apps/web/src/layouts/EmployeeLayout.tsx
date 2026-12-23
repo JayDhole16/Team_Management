@@ -16,38 +16,39 @@ import { AppShell, type NavItem } from './AppShell';
  * My tasks and My hours.
  */
 const ownNav: NavItem[] = [
-  { section: 'My work', to: '/me', label: 'My Day', end: true },
-  { section: 'My work', to: '/me/tasks', label: 'My tasks' },
-  { section: 'My work', to: '/me/completion', label: 'Completion' },
-  { section: 'My work', to: '/me/updates', label: 'Updates' },
-  { section: 'My work', to: '/me/chats', label: 'Chats' },
-  { section: 'Me', to: '/me/hours', label: 'My hours' },
-  { section: 'Me', to: '/me/salary', label: 'My salary' },
-  { section: 'Me', to: '/me/profile', label: 'Profile' },
+  { section: 'My work', to: '/me', icon: 'home', label: 'My Day', end: true },
+  { section: 'My work', to: '/me/tasks', icon: 'tasks', label: 'My tasks' },
+  { section: 'My work', to: '/me/completion', icon: 'completion', label: 'Completion' },
+  { section: 'My work', to: '/me/updates', icon: 'update', label: 'Updates' },
+  { section: 'My work', to: '/me/chats', icon: 'chat', label: 'Chats' },
+  { section: 'Me', to: '/me/hours', icon: 'clock', label: 'My hours' },
+  { section: 'Me', to: '/me/salary', icon: 'salary', label: 'My salary' },
+  { section: 'Me', to: '/me/profile', icon: 'user', label: 'Profile' },
 ];
 
 /** Phase 13/14: a sub-admin's team pages; red badge for open team alerts. */
 export function teamNav(openAlerts: number | undefined): NavItem[] {
   return [
-    { section: 'My team', to: '/me/team', label: 'Team live', end: true },
+    { section: 'My team', to: '/me/team', icon: 'activity', label: 'Team live', end: true },
     {
       section: 'My team',
       to: '/me/team/alerts',
+      icon: 'bell',
       label: 'Team alerts',
       badge: openAlerts,
       badgeTone: 'red',
     },
-    { section: 'My team', to: '/me/team/hours', label: 'Team hours' },
-    { section: 'My team', to: '/me/team/projects', label: 'Team projects' },
-    { section: 'My team', to: '/me/team/tasks', label: 'Team tasks' },
-    { section: 'My team', to: '/me/team/field-visits', label: 'Team field visits' },
+    { section: 'My team', to: '/me/team/hours', icon: 'clock', label: 'Team hours' },
+    { section: 'My team', to: '/me/team/projects', icon: 'folder', label: 'Team projects' },
+    { section: 'My team', to: '/me/team/tasks', icon: 'tasks', label: 'Team tasks' },
+    { section: 'My team', to: '/me/team/field-visits', icon: 'mapPin', label: 'Team field visits' },
   ];
 }
 
 export function EmployeeLayout() {
   return (
     <ToastProvider>
-      {/* The beep is only for sub-admins (team alerts); other employees never get one. */}
+      {/* The beep is only for sub-admins (team alerts); other team members never get one. */}
       <AlertSoundProvider>
         <RealtimeProvider role="EMPLOYEE">
           <EmployeeShell />
@@ -74,6 +75,7 @@ function EmployeeShell() {
   const chats: NavItem = {
     section: 'My work',
     to: '/me/chats',
+    icon: 'chat',
     label: 'Chats',
     badge: chatUnread,
     badgeTone: 'green',
@@ -84,7 +86,10 @@ function EmployeeShell() {
     user.workType === 'FIELD'
       ? ownNav.flatMap((item) =>
           item.to === '/me/hours'
-            ? [item, { section: 'Me', to: '/me/travel', label: 'My travel' }]
+            ? [
+                item,
+                { section: 'Me', to: '/me/travel', icon: 'travel' as const, label: 'My travel' },
+              ]
             : [item],
         )
       : ownNav
@@ -92,11 +97,11 @@ function EmployeeShell() {
   // Phase 18: the phone tabs of an employee who is not a sub-admin: My hours, My salary, Profile
   // and Completion are under More (Chats took a tab).
   const ownTabs: NavItem[] = [
-    { to: '/me', label: 'My Day', end: true },
-    { to: '/me/tasks', label: 'My tasks' },
-    { to: '/me/updates', label: 'Updates' },
+    { to: '/me', icon: 'home', label: 'My Day', end: true },
+    { to: '/me/tasks', icon: 'tasks', label: 'My tasks' },
+    { to: '/me/updates', icon: 'update', label: 'Updates' },
     chats,
-    { to: '/me/more', label: 'More' },
+    { to: '/me/more', icon: 'more', label: 'More' },
   ];
   if (!subAdmin) {
     return <AppShell nav={own} tabs={ownTabs} logoutWarning={employeeLogoutWarning} />;
@@ -104,11 +109,11 @@ function EmployeeShell() {
   const nav: NavItem[] = [...own, ...teamNav(open)];
   // Phase 18: Chats took the Updates tab (Updates is under More).
   const tabs: NavItem[] = [
-    { to: '/me', label: 'My Day', end: true },
-    { to: '/me/tasks', label: 'My tasks' },
+    { to: '/me', icon: 'home', label: 'My Day', end: true },
+    { to: '/me/tasks', icon: 'tasks', label: 'My tasks' },
     chats,
-    { to: '/me/team', label: 'Team', badge: open, badgeTone: 'red' },
-    { to: '/me/more', label: 'More' },
+    { to: '/me/team', icon: 'activity', label: 'Team', badge: open, badgeTone: 'red' },
+    { to: '/me/more', icon: 'more', label: 'More' },
   ];
   return (
     <AppShell

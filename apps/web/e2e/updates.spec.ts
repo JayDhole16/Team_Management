@@ -142,7 +142,7 @@ test('with the AI offline the employee sends the technical text and the owner is
 
     await loginAs(page, E2E_OWNER.email, E2E_OWNER.password, '/owner');
     await page.goto('/owner/updates');
-    await page.getByLabel('Employee').selectOption({ label: devName });
+    await page.getByLabel('Team member', { exact: true }).selectOption({ label: devName });
     const card = page.locator('li').filter({ hasText: devName });
     await expect(card.getByText(NO_PLAIN_VERSION_MESSAGE)).toBeVisible();
     await expect(card.getByText(technical)).toBeVisible(); // shown directly, no toggle

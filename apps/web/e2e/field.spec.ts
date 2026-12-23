@@ -33,7 +33,7 @@ async function fieldWorkerPage(
   return context.newPage();
 }
 
-async function openOwnerPage(page: Page, testInfo: TestInfo, name: 'Employees' | 'Field visits') {
+async function openOwnerPage(page: Page, testInfo: TestInfo, name: 'Team members' | 'Field visits') {
   if (testInfo.project.name === 'phone') {
     await page.getByTestId('tab-bar').getByRole('link', { name: 'More' }).click();
     await page.getByRole('main').getByRole('link', { name, exact: true }).click();
@@ -56,9 +56,9 @@ test('a field worker: invite, register, a day with check-ins, and the owner sees
 
   // --- The owner invites a field worker: no device type to choose ---
   await loginAs(page, E2E_OWNER.email, E2E_OWNER.password, '/owner');
-  await openOwnerPage(page, testInfo, 'Employees');
-  await page.getByRole('button', { name: 'Add new employee' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Add new employee' });
+  await openOwnerPage(page, testInfo, 'Team members');
+  await page.getByRole('button', { name: 'Add new team member' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add new team member' });
   await expect(dialog.getByRole('radio', { name: /Office worker/ })).toBeChecked();
   await dialog.getByRole('radio', { name: /Field worker/ }).check();
   await expect(dialog.getByRole('radio', { name: /Personal laptop/ })).toHaveCount(0);

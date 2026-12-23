@@ -27,8 +27,8 @@ export function LivePage() {
         live={live}
         cardHref={(userId) => `/owner/employees/${userId}`}
         empty={
-          <EmptyState title="No active employees yet">
-            Add an employee from the Employees page; they appear here once registered.
+          <EmptyState title="No active team members yet">
+            Add a team member from the Team members page; they appear here once registered.
           </EmptyState>
         }
       >

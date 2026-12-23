@@ -49,7 +49,7 @@ export function TeamHoursPage() {
       <ErrorBox error={members.error ?? live.error} />
       {members.data?.length === 0 && (
         <EmptyState title="Nobody here yet">
-          Employees appear here when their job role is in one of your departments.
+          Team members appear here when their job role is in one of your departments.
         </EmptyState>
       )}
       <ul className="grid gap-2 sm:grid-cols-2">

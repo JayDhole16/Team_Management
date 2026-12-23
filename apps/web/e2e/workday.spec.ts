@@ -151,7 +151,7 @@ test('the owner adds holidays and paid leave', async ({ page, request }, testInf
   await page.getByLabel('Name').fill('Founders Day');
   await page.getByRole('button', { name: 'Add holiday' }).click();
   await expect(page.getByTestId('holiday-added')).toHaveText(
-    'Founders Day added. Paid leave on that day was removed for 1 employee.',
+    'Founders Day added. Paid leave on that day was removed for 1 team member.',
   );
   await page.goto(`/owner/employees/${workerId}`);
   for (let y = now; y < year; y += 1) {

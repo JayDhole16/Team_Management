@@ -155,7 +155,8 @@ export function NewProjectPage({ scope = 'owner' }: { scope?: WorkScope }) {
             Save project
           </Button>
           <p className="text-xs text-gray-600">
-            Nothing is sent to employees yet. After saving, assign each task from the project page.
+            Nothing is sent to team members yet. After saving, assign each task from the project
+            page.
           </p>
         </Card>
       )}
@@ -203,8 +204,8 @@ function DraftEditor({
           onChange={(e) => dispatch({ type: 'field', field: 'title', value: e.target.value })}
         />
         <TextAreaField
-          label="Summary for employees"
-          hint="Employees see this summary with every task of the project."
+          label="Summary for team members"
+          hint="Team members see this summary with every task of the project."
           rows={5}
           maxLength={4000}
           value={draft.summary}

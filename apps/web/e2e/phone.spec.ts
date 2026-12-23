@@ -42,7 +42,7 @@ test('owner pages work at phone width with the bottom tab bar', async ({ page, b
     ['Tasks', /^Tasks$/],
     ['Updates', /^Updates/],
     ['Clients', /^Clients$/],
-    ['Employees', /^Employees$/],
+    ['Team members', /^Team members$/],
     ['Departments', /^Departments$/],
     ['Holidays', /^Holidays$/],
     ['Salary', /^Salary$/],
@@ -58,9 +58,9 @@ test('owner pages work at phone width with the bottom tab bar', async ({ page, b
 
   // Add new employee works on a phone; the code is big and the buttons easy to tap.
   await tabs.getByRole('link', { name: 'More' }).click();
-  await page.getByRole('main').getByRole('link', { name: 'Employees' }).click();
-  await page.getByRole('button', { name: 'Add new employee' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Add new employee' });
+  await page.getByRole('main').getByRole('link', { name: 'Team members' }).click();
+  await page.getByRole('button', { name: 'Add new team member' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add new team member' });
   await dialog.getByRole('radio', { name: /Company MacBook/ }).check();
   await dialog.getByRole('button', { name: 'Generate code' }).click();
   await expect(dialog.getByTestId('access-code')).toBeVisible();

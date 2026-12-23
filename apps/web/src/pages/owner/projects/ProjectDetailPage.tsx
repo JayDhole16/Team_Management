@@ -218,7 +218,7 @@ function SummaryCard({ project }: { project: ProjectDetail }) {
     return (
       <Card className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-semibold">Summary for employees</h2>
+          <h2 className="font-semibold">Summary for team members</h2>
           <Button variant="ghost" onClick={() => setEditing(true)}>
             Edit
           </Button>
@@ -237,7 +237,7 @@ function SummaryCard({ project }: { project: ProjectDetail }) {
         onChange={(e) => setTitle(e.target.value)}
       />
       <TextAreaField
-        label="Summary for employees"
+        label="Summary for team members"
         rows={5}
         maxLength={4000}
         value={summary}
@@ -288,8 +288,8 @@ function SubAdminCard({ project }: { project: ProjectDetail }) {
       <div>
         <h2 className="font-semibold">Sub-admin</h2>
         <p className="text-sm text-gray-600">
-          A sub-admin runs this project with you: they see all its tasks and send them to the
-          employees of their departments.
+          A sub-admin runs this project with you: they see all its tasks and send them to the team
+          members of their departments.
         </p>
       </div>
       {lostAccess && (
@@ -318,7 +318,7 @@ function SubAdminCard({ project }: { project: ProjectDetail }) {
       </SelectField>
       {loaded && subAdmins.length === 0 && (
         <p className="text-sm text-gray-600">
-          Nobody has sub-admin access yet. Give it on an employee’s page.
+          Nobody has sub-admin access yet. Give it on a team member’s page.
         </p>
       )}
       <ErrorBox error={save.error} />

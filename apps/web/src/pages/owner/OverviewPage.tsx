@@ -10,6 +10,7 @@ import { listUpdates } from '../../api/updates';
 import { useUser } from '../../auth/AuthProvider';
 import { AlertCard, useLive, useOpenAlertCount } from '../../components/AlertViews';
 import { Stat } from '../../components/HoursViews';
+import { Icon } from '../../components/icons';
 import { InboxLink, RecentUpdates, useUnreadUpdates } from '../../components/UpdateViews';
 import { Button, Card, ErrorBox, PageHeader, SectionTitle, TONE_FOR } from '../../components/ui';
 import { useOwnerCounts } from '../../layouts/ownerMenu';
@@ -74,15 +75,17 @@ export function OverviewPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Hello, ${user.name}`}
+        title={`Hello, ${user.name} 👋`}
         description="What needs you first, then how the team is doing today."
         actions={
           <>
-            <Link to="/owner/projects/new" className={NEW_PROJECT_LINK_CLASS}>
+            <Link to="/owner/projects/new" className={`${NEW_PROJECT_LINK_CLASS} gap-2`}>
+              <Icon name="plusCircle" />
               New project
             </Link>
             <Button variant="secondary" onClick={() => setAdding(true)}>
-              Add new employee
+              <Icon name="userPlus" className="mr-2 h-5 w-5" />
+              Add new team member
             </Button>
           </>
         }
@@ -94,6 +97,7 @@ export function OverviewPage() {
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           <Stat
             label="Open alerts"
+            icon="bell"
             value={n(alertCount)}
             tone={alertCount === undefined ? 'grey' : alertCount > 0 ? TONE_FOR.alert : 'green'}
             hint={alertCount === 0 ? 'All clear' : 'Acknowledge them on Alerts'}
@@ -101,24 +105,28 @@ export function OverviewPage() {
           />
           <Stat
             label="Unread updates"
+            icon="mail"
             value={n(updateCount)}
             tone={updateCount ? TONE_FOR.newMessage : 'grey'}
             to="/owner/updates"
           />
           <Stat
             label="Unread messages"
+            icon="chat"
             value={n(counts.unreadChats)}
             tone={counts.unreadChats ? TONE_FOR.newMessage : 'grey'}
             to="/owner/chats"
           />
           <Stat
             label="Client requests waiting"
+            icon="clients"
             value={n(counts.pendingRequests)}
             tone={counts.pendingRequests ? TONE_FOR.waiting : 'grey'}
             to="/owner/clients"
           />
           <Stat
             label="Invites waiting"
+            icon="mail"
             value={n(waiting)}
             tone={waiting ? TONE_FOR.info : 'grey'}
             to="/owner/invites"
@@ -137,6 +145,7 @@ export function OverviewPage() {
             <Stat
               key={status}
               label={LIVE_STATUS[status].label}
+              icon={LIVE_STATUS[status].icon}
               value={liveCounts ? String(liveCounts[status]) : '…'}
               tone={liveCounts && liveCounts[status] > 0 ? LIVE_STATUS[status].tone : 'grey'}
             />
@@ -145,10 +154,12 @@ export function OverviewPage() {
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           <Stat
             label="Team hours today"
+            icon="clock"
             value={teamToday === null ? '…' : formatHours(teamToday)}
           />
           <Stat
-            label="Active employees"
+            label="Active team members"
+            icon="clients"
             value={employees.data ? String(employees.data.length) : '…'}
             to="/owner/employees"
           />
@@ -168,8 +179,9 @@ export function OverviewPage() {
               <Stat
                 key={status}
                 label={TASK_STATUS[status].label}
+                icon={TASK_STATUS[status].icon}
                 value={n(count)}
-                tone={count ? TASK_STATUS[status].tone : 'grey'}
+                tone={TASK_STATUS[status].tone}
               />
             );
           })}
@@ -217,9 +229,10 @@ export function OverviewPage() {
       />
       <Link
         to="/owner/employees"
-        className="inline-flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium"
+        className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold shadow-sm hover:border-blue-300"
       >
-        See employees
+        <Icon name="clients" className="h-5 w-5 text-blue-700" />
+        See team members
       </Link>
       <AddEmployeeModal open={adding} onClose={() => setAdding(false)} />
     </div>

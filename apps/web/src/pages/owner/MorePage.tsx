@@ -13,7 +13,7 @@ export function MorePage() {
       <PageHeader title="More" />
       <Card>
         <p className="font-medium">{user.name}</p>
-        <p className="text-sm text-gray-600">{user.email}</p>
+        <p className="text-sm text-gray-600 normal-case">{user.email}</p>
       </Card>
       <MenuList items={[...items, { section: 'Setup', to: '/status', label: 'System status' }]} />
       <div className="md:hidden">

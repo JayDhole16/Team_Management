@@ -104,15 +104,15 @@ function DirectTaskForm({ scope, onDone }: { scope: WorkScope; onDone: () => voi
 
   return (
     <form onSubmit={onSubmit} className="space-y-3" noValidate>
-      {employees.isPending && <Spinner label="Loading employees…" />}
+      {employees.isPending && <Spinner label="Loading team members…" />}
       <ErrorBox error={employees.error} />
       <SelectField
-        label="Employee"
+        label="Team member"
         value={assigneeId}
         error={errors.assignee}
         onChange={(e) => setAssigneeId(e.target.value)}
       >
-        <option value="">Choose an employee</option>
+        <option value="">Choose a team member</option>
         {choices.map((emp) => (
           <option key={emp.id} value={emp.id}>
             {emp.name} ({roleLabel(roles.data, emp.jobRoleId)})
@@ -168,7 +168,7 @@ function DirectTaskForm({ scope, onDone }: { scope: WorkScope; onDone: () => voi
       {technical && (
         <div className="space-y-3 border-t border-gray-200 pt-3">
           <p className="text-sm text-gray-600">
-            This is what {employee?.name ?? 'the employee'} will see. Check and edit it.
+            This is what {employee?.name ?? 'the team member'} will see. Check and edit it.
           </p>
           <Field
             label="Task title"

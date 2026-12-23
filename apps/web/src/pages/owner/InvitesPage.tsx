@@ -36,7 +36,7 @@ export function InvitesPage() {
   const now = serverNow(useNow());
 
   const nameOf = (id: string | null) =>
-    id ? (employees.data?.find((e) => e.id === id)?.name ?? 'Employee') : null;
+    id ? (employees.data?.find((e) => e.id === id)?.name ?? 'Team member') : null;
 
   function onRevoke(code: CodeListItem) {
     if (window.confirm('Revoke this code? It will stop working immediately.'))
@@ -47,7 +47,7 @@ export function InvitesPage() {
     <div>
       <PageHeader
         title="Invites and codes"
-        actions={<Button onClick={() => setAdding(true)}>Add new employee</Button>}
+        actions={<Button onClick={() => setAdding(true)}>Add new team member</Button>}
       />
       {codes.isPending && <Spinner label="Loading…" />}
       <ErrorBox error={codes.error ?? revoke.error} />

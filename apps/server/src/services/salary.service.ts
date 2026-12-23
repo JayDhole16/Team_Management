@@ -96,7 +96,7 @@ function toSummary(row: PaySlipRow): PaySlipSummary {
 
 async function employeeOr404(repos: Repos, userId: string) {
   const user = await repos.salaries.findEmployee(userId);
-  if (!user || user.role !== 'EMPLOYEE') throw notFound('Employee');
+  if (!user || user.role !== 'EMPLOYEE') throw notFound('Team member');
   return user;
 }
 
@@ -307,7 +307,7 @@ async function recalcDraft(
   if (!slip) throw notFound('Slip');
   if (slip.status !== 'DRAFT') throw slipLocked();
   const user = await ctx.data.repos.salaries.findEmployee(slip.userId);
-  if (!user) throw notFound('Employee');
+  if (!user) throw notFound('Team member');
   const details = await compute(ctx, user, slip.month);
   if (typeof details === 'string') return details;
   return ctx.data.transaction(async (repos): Promise<RecalcResult> => {
@@ -545,7 +545,7 @@ export async function recalculateSlip(
   }
   if (result === 'NO_SALARY') {
     throw conflict(
-      'Enter the monthly salary (for a field worker also the rate per km) on the Employee page first.',
+      'Enter the monthly salary (for a field worker also the rate per km) on the Team member page first.',
       'NO_SALARY',
     );
   }

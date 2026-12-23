@@ -389,7 +389,7 @@ describe('restricted mode', () => {
       expect(h.events.alertsCreated).toHaveLength(1);
       expect(h.events.alertsCreated[0]?.alert).toMatchObject({
         tamperKind: 'DEVICE_MISMATCH',
-        message: 'Signed in on a company MacBook, but this employee is not set to Company MacBook',
+        message: 'Signed in on a company MacBook, but this team member is not set to Company MacBook',
       });
     });
 
