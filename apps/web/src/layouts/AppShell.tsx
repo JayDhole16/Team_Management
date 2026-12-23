@@ -80,7 +80,7 @@ export function AppShell({
   return (
     <div className="min-h-screen text-gray-900">
       <header className="sticky top-0 z-20 bg-gradient-to-r from-[#081a3d] via-[#0b2556] to-[#123a86] text-white shadow-md">
-        <div className="flex h-16 items-center gap-3 px-4">
+        <div className="flex h-16 items-center gap-3 px-4 md:h-20">
           {/* From 768 px: centred over the side menu below it (same 16rem width). */}
           <div className="flex shrink-0 md:-ml-4 md:w-64 md:justify-center">
             <BrandLockup />
@@ -106,7 +106,7 @@ export function AppShell({
       <div className="flex">
         <nav
           aria-label="Main"
-          className="sticky top-16 hidden max-h-[calc(100vh-4rem)] w-64 shrink-0 flex-col self-start overflow-y-auto bg-[#081a3d] p-3 text-white md:flex md:min-h-[calc(100vh-4rem)]"
+          className="sticky top-20 hidden max-h-[calc(100vh-5rem)] w-64 shrink-0 flex-col self-start overflow-y-auto bg-[#081a3d] p-3 text-white md:flex md:min-h-[calc(100vh-5rem)]"
         >
           <div className="flex-1 space-y-4">
             {groupBySection(nav).map((group, i) => (
@@ -158,15 +158,18 @@ export function AppShell({
   );
 }
 
-/** The company logo in the top bar, on a white card so its navy words show on the navy bar. */
+/**
+ * The company logo in the top bar, on a white card so its navy words show on the navy bar. As
+ * large as the bar allows (48 px tall on a phone, 64 px from 768 px), with a thin white edge.
+ */
 function BrandLockup() {
   return (
-    <span className="flex shrink-0 items-center rounded-xl bg-white px-2 py-1 shadow-sm ring-1 ring-white/30">
+    <span className="flex shrink-0 items-center rounded-xl bg-white px-1.5 py-0.5 shadow-sm ring-1 ring-white/30">
       <img
         src="/brand/logo-bar@2x.png"
         srcSet="/brand/logo-bar@2x.png 2x, /brand/logo-bar@3x.png 3x"
         alt="Leaders Key"
-        className="h-10 w-auto sm:h-11"
+        className="h-12 w-auto md:h-16"
       />
     </span>
   );
