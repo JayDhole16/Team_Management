@@ -159,7 +159,12 @@ export function AppShell({
 function BrandLockup() {
   return (
     <span className="flex shrink-0 items-center rounded-xl bg-white px-2 py-1 shadow-sm ring-1 ring-white/30">
-      <img src="/brand/logo.png" alt="Leaders Key" className="h-10 w-auto sm:h-11" />
+      <img
+        src="/brand/logo-bar@2x.png"
+        srcSet="/brand/logo-bar@2x.png 2x, /brand/logo-bar@3x.png 3x"
+        alt="Leaders Key"
+        className="h-10 w-auto sm:h-11"
+      />
     </span>
   );
 }
