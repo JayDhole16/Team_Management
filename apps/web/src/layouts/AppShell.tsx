@@ -81,7 +81,10 @@ export function AppShell({
     <div className="min-h-screen text-gray-900">
       <header className="sticky top-0 z-20 bg-gradient-to-r from-[#081a3d] via-[#0b2556] to-[#123a86] text-white shadow-md">
         <div className="flex h-16 items-center gap-3 px-4">
-          <BrandLockup />
+          {/* From 768 px: centred over the side menu below it (same 16rem width). */}
+          <div className="flex shrink-0 md:-ml-4 md:w-64 md:justify-center">
+            <BrandLockup />
+          </div>
           <div className="hidden min-w-0 flex-1 justify-center px-2 md:flex">{search}</div>
           <span className="ml-auto flex min-w-0 items-center gap-2 pl-2 sm:gap-3">
             {headerExtra}
