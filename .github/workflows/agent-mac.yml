@@ -1,0 +1,60 @@
+# Builds the macOS desktop agent (dmg + zip, Apple silicon and Intel) on a GitHub Mac, because
+# Apple's packaging and signing tools run only on macOS. Started by hand (Actions -> Build Mac
+# agent -> Run workflow, or `gh workflow run agent-mac.yml`). Signed ad-hoc like a local build
+# (electron-builder.yml: no Apple Developer account). Then download the "mac-agent" artifact and
+# put it in deploy/downloads on the server (docs/DEPLOYMENT.md "Agent installers").
+name: Build Mac agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: Public https address the agent connects to
+        required: true
+        default: https://leaderskey.work
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install (agent and its packages only)
+        run: pnpm install --frozen-lockfile --filter "agent..."
+
+      - name: Typecheck and unit tests
+        run: |
+          pnpm --filter agent typecheck
+          pnpm --filter agent test
+
+      - name: Build dmg and zip
+        env:
+          AGENT_SERVER_URL: ${{ inputs.server_url }}
+          # No signing certificate: keep the ad-hoc signature from electron-builder.yml.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm --filter agent dist:mac
+
+      - name: Checksums
+        working-directory: apps/agent/release
+        run: shasum -a 256 *.dmg *.zip | tee SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-agent
+          path: |
+            apps/agent/release/*.dmg
+            apps/agent/release/*.zip
+            apps/agent/release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
