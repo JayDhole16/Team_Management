@@ -113,7 +113,7 @@ export function DownloadsPage() {
               </ul>
               <p className="text-gray-600">
                 If Windows says &quot;Windows protected your PC&quot;, click <em>More info</em>,
-                then <em>Run anyway</em>. The installer is not signed with a paid certificate.
+                then <em>Run anyway</em>.
               </p>
             </div>
           </Card>
